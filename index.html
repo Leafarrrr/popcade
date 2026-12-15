@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <title>Overkiln</title>
+  <meta name="description" content="A roguelite block puzzle. Fill lines, fire the kiln, and build a workshop that breaks the thermometer.">
+  <meta name="theme-color" content="#141d23">
+  <meta name="color-scheme" content="dark">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Overkiln">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="preload" href="fonts/overkiln.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="kiln" aria-hidden="true"><i class="glow a"></i><i class="glow b"></i></div>
+
+  <div id="app">
+    <main id="play" hidden>
+      <header class="bar">
+        <div class="when"><b id="day">Monday</b><span id="slot">Dawn</span></div>
+        <div class="coins" id="coins" aria-label="Coins"></div>
+        <button class="round" id="menu" aria-label="Menu"></button>
+      </header>
+
+      <section class="gauge" aria-label="Kiln temperature">
+        <div class="read">
+          <output id="heat">0°</output>
+          <span class="goal">Target <b id="target">800°</b></span>
+        </div>
+        <div class="tube"><i id="fill"></i></div>
+        <p class="quirk" id="quirk" hidden></p>
+      </section>
+
+      <section class="sum" id="sum">
+        <div class="call" id="call"></div>
+        <div class="eq" id="eq" aria-label="Clay times fire">
+          <span class="clay"><b id="clay">0</b><small>Clay</small></span><i>×</i><span class="fire"><b id="fire">0</b><small>Fire</small></span>
+        </div>
+      </section>
+
+      <section class="shelf" id="shelf" aria-label="Tools and supplies"></section>
+
+      <div class="wrap" id="wrap"><canvas id="board" aria-label="Board"></canvas></div>
+
+      <div class="rack" id="rack">
+        <canvas id="tray" aria-label="Your tray"></canvas>
+        <div class="notice" id="notice" hidden></div>
+      </div>
+
+      <footer class="foot">
+        <button class="plate" id="bin"><span class="pic"></span><span><b id="tosses">3</b><small>Tosses</small></span></button>
+        <div class="trays" id="trays"></div>
+        <button class="plate" id="bag"><span class="pic"></span><span><b id="left">25</b><small>In bag</small></span></button>
+      </footer>
+    </main>
+
+    <div id="screen" hidden></div>
+  </div>
+
+  <canvas id="fx" aria-hidden="true"></canvas>
+  <div id="overlay" hidden></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <noscript><p class="nojs">Overkiln needs JavaScript to run.</p></noscript>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

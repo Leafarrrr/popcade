@@ -1,0 +1,13 @@
+{
+  "name": "overkiln",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A roguelite block puzzle about a tile kiln. Installable web app, no build step.",
+  "type": "module",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "test": "node tests/engine.test.mjs && node tests/replay.test.mjs",
+    "balance": "node tests/balance.mjs",
+    "font": "node tools/font.mjs"
+  }
+}
