@@ -3,7 +3,9 @@ import * as E from './engine.js';
 import { blockCanvas } from './art.js';
 import { FX, motion } from './fx.js';
 import { icon } from './icons.js';
+import { MAPS } from './maps.js';
 import { Play } from './play.js';
+import { hash } from './rng.js';
 import * as S from './screens.js';
 import { Shop } from './shop.js';
 import { buzz, sound } from './sound.js';
@@ -36,7 +38,7 @@ const app = {
     const { date, done, going } = S.titleState();
     if (done) S.dailyDone(this, date, done);
     else if (going) this.resume('daily');
-    else this.start({ seed: `daily-${date}`, daily: date });
+    else this.start({ seed: `daily-${date}`, daily: date, map: MAPS[hash(date) % MAPS.length].id }); // the same for everybody
   },
 
   resume(slot) {
@@ -54,7 +56,7 @@ const app = {
       if (run.daily) finishDaily(run);
       dropRun(this.slot);
     } else saveRun(this.slot, run);
-    if (opened.length) setTimeout(() => toast(`<b>New kit!</b>${opened[0].name} is ready for your next run.`, 3400), 1500);
+    if (opened.length) setTimeout(() => toast(`<b>New map!</b>${opened[0].name} is ready to play.`, 3400), 1500);
   },
 
   /** Back to the title. With `then`, something else opens over it right away. */
@@ -133,6 +135,7 @@ const app = {
     const f = run.level;
     const last = f.trayNo >= f.trayMax && (f.hit || !E.hasTile(run, 'pinata'));
     const ways = [f.swaps > 0 && 'Swap one', run.boosters.some((id) => RESCUE.includes(id)) && 'use a booster'].filter(Boolean).join(' or ');
+    play.pointOut(RESCUE);
     const small = ways ? `${ways[0].toUpperCase()}${ways.slice(1)}, or` : last && !f.hit ? 'That was your last tray.' : '';
     if (play.node.notice.hidden) sound.deny();
     play.hint('');
@@ -205,7 +208,7 @@ for (const [where, names] of [['#title', { book: 'star', help: 'help', settings:
 }
 
 wire($('#title'), {
-  play: () => S.newGame(app),
+  play: () => S.setup(app),
   resume: () => app.resume('run'),
   daily: () => app.daily(),
   install: () => S.install(app),

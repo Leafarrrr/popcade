@@ -232,6 +232,120 @@ export function blockCanvas(piece, size, maxCells = 3) {
   return canvas;
 }
 
+// ---------------------------------------------------------------- boards
+
+// The cabinet around a board: its rim from top to bottom, then its front.
+const FRAMES = {
+  blue: ['#9db4ff', '#5468f2', '#3443c9', '#6d83ff', '#4355e4', '#2c39b4'],
+  teal: ['#a5f3ea', '#2fc4c4', '#0e7f94', '#63dcd4', '#1ba9b4', '#0a6d84'],
+  pink: ['#ffd3ec', '#ff79bf', '#cc3788', '#ff9fd4', '#ec5aa6', '#b02a74'],
+  red: ['#ffc0b4', '#ff6a68', '#c42445', '#ff8d80', '#ea4356', '#a81a3c'],
+  night: ['#b0a8ff', '#6a55ea', '#33209c', '#8672ff', '#5138cf', '#2a1882'],
+  orange: ['#ffdca0', '#ff9a3c', '#cf5a10', '#ffbb62', '#f5822a', '#b84a0c'],
+  violet: ['#dcb8ff', '#a45cf5', '#6a2cc4', '#bd86ff', '#8a43e6', '#5a22a8'],
+  green: ['#c4f7a4', '#55cf58', '#1a8a42', '#8be873', '#38b84c', '#12743a'],
+  sun: ['#fffac0', '#ffe04a', '#d9a40c', '#fff08a', '#ffd52e', '#d39a08'],
+  gold: ['#ffe9b0', '#e8a83a', '#9c5a10', '#ffcf70', '#d98f22', '#8a4c0a'],
+};
+const isEye = (hole) => hole.w === 1;
+
+/**
+ * The corners of one loop of a map's outline, moved `far` pixels away from the board.
+ * Each has x, y and `out`: whether the cabinet sticks out there.
+ */
+function corners(loop, cell, pad, far) {
+  const way = (k) => {
+    const [a, b] = [loop[(k + loop.length) % loop.length], loop[(k + 1) % loop.length]];
+    return [Math.sign(b[0] - a[0]), Math.sign(b[1] - a[1])];
+  };
+  return loop.map(([r, c], k) => {
+    const [a, b] = [way(k - 1), way(k)];
+    return { x: pad + c * cell + far * (a[0] + b[0]), y: pad + r * cell - far * (a[1] + b[1]), out: a[1] * b[0] - a[0] * b[1] > 0 };
+  });
+}
+
+/** Paints the empty board of a map, from the top left corner of the canvas. `pad` is the width of its frame. */
+export function paintCabinet(g, map, cell, pad) {
+  const u = pad / 14;
+  const tall = map.h * cell + pad * 2;
+  const rim = FRAMES[map.frame];
+  // Narrow holes are part of the cabinet: those are eyes.
+  const solid = map.loops.filter((_, n) => !n || !isEye(map.holes[n - 1]));
+  const layer = (loops, far, round, hollow, fill) => {
+    g.beginPath();
+    for (const loop of loops) {
+      const points = corners(loop, cell, pad, far * u);
+      const last = points[points.length - 1];
+      g.moveTo((last.x + points[0].x) / 2, (last.y + points[0].y) / 2);
+      points.forEach((p, k) => { const to = points[(k + 1) % points.length]; g.arcTo(p.x, p.y, to.x, to.y, (p.out ? round : hollow) * u); });
+      g.closePath();
+    }
+    g.fillStyle = fill;
+    g.fill();
+  };
+  layer(solid, 14, 19, 5, INK);
+  layer(solid, 11.5, 17, 7, fade(g, 0, tall, rim[0], rim[1], rim[2]));
+  g.translate(0, 0.5 * u);
+  layer(solid, 9.5, 15, 8, fade(g, 0, tall, rim[3], rim[4], rim[5]));
+  g.translate(0, -0.5 * u);
+  layer(map.loops, 3, 9, 9, '#0e1342');
+
+  const gap = Math.max(1, Math.round(cell * 0.03));
+  const s = cell - gap * 2;
+  for (const i of map.cells) {
+    const [r, c] = [Math.floor(i / 8), i % 8];
+    const [x, y] = [pad + c * cell + gap, pad + r * cell + gap];
+    const bonus = map.stars.has(i);
+    g.fillStyle = bonus ? '#5c2d06' : '#121850'; box(g, x, y, s, s, cell * 0.19); g.fill();
+    g.fillStyle = bonus ? '#a85f10' : (c + r) % 2 ? '#232d7e' : '#202973'; box(g, x, y + s * 0.07, s, s * 0.93, cell * 0.19); g.fill();
+    if (bonus) { star(g, x + s / 2, y + s * 0.55, s * 0.34); g.lineJoin = 'round'; g.fillStyle = g.strokeStyle = '#ffd23a'; g.lineWidth = s * 0.08; g.stroke(); g.fill(); }
+  }
+}
+
+/** Where the bulbs go: one for about every space, along every edge of the cabinet. */
+export function bulbSpots(map, cell, pad) {
+  return map.loops.flatMap((loop, n) => {
+    if (n && isEye(map.holes[n - 1])) return [];
+    const points = corners(loop, cell, pad, pad / 2);
+    return points.flatMap((a, k) => {
+      const b = points[(k + 1) % points.length];
+      const many = Math.max(1, Math.round(Math.hypot(b.x - a.x, b.y - a.y) / (cell * 0.93)));
+      return Array.from({ length: many }, (_, i) => { const p = (i + 0.5) / many; return [a.x + (b.x - a.x) * p, a.y + (b.y - a.y) * p]; });
+    });
+  });
+}
+
+/** The eyes of a board that has them. `look` is where they look: right and down, from -1 to 1. */
+export function paintEyes(g, map, cell, pad, look = [0.2, 0.4]) {
+  for (const hole of map.holes.filter(isEye)) {
+    const [x, y] = [pad + (hole.c + 0.5) * cell, pad + (hole.r + hole.h / 2) * cell];
+    const [rx, ry] = [cell * 0.36, hole.h * cell * 0.36];
+    const oval = (cx, cy, a, b, fill) => { g.fillStyle = fill; g.beginPath(); g.ellipse(cx, cy, a, b, 0, 0, 7); g.fill(); };
+    oval(x, y + cell * 0.03, rx + cell * 0.07, ry + cell * 0.08, INK);
+    oval(x, y, rx, ry, '#fff');
+    const [px, py] = [x + look[0] * rx * 0.42, y + look[1] * ry * 0.5];
+    oval(px, py, rx * 0.56, rx * 0.72, INK);
+    oval(px - rx * 0.18, py - rx * 0.28, rx * 0.2, rx * 0.22, '#fff');
+  }
+}
+
+/** A picture of a map with a few blocks on it, for its card. At most `wide` by `high` CSS pixels. */
+export function mapCanvas(map, wide, high) {
+  const dpr = Math.min(3, window.devicePixelRatio || 1);
+  const cell = Math.max(4, Math.floor(Math.min((wide * dpr) / (map.w + 0.64), (high * dpr) / (map.h + 0.64))));
+  const pad = Math.round(cell * 0.32);
+  const canvas = document.createElement('canvas');
+  canvas.width = map.w * cell + pad * 2;
+  canvas.height = map.h * cell + pad * 2;
+  canvas.style.width = `${canvas.width / dpr}px`;
+  canvas.style.height = `${canvas.height / dpr}px`;
+  const g = canvas.getContext('2d');
+  paintCabinet(g, map, cell, pad);
+  paintEyes(g, map, cell, pad);
+  for (const [i, c] of map.picture) g.drawImage(square({ c }, cell), pad + (i % 8) * cell, pad + Math.floor(i / 8) * cell, cell, cell);
+  return canvas;
+}
+
 const LIT = { single: [[2], []], double: [[1, 3], []], cross: [[2], [2]], triple: [[1, 2, 3], []], quad: [[1, 3], [1, 3]], megapop: [[0, 2, 4], [1, 3]] };
 
 /** A little board with a pattern's lines lit up. */

@@ -1,7 +1,7 @@
 // Small helpers shared by every screen, and the two things that can lie over one:
 // a sheet (a panel with a sign on top) and a cover (the whole screen in one color).
 import { BOOSTER, TILE } from './content.js';
-import { moveTile, shelfSize } from './engine.js';
+import { moveTile, pocketSize, shelfSize } from './engine.js';
 import { BACK, icon, sticker } from './icons.js';
 import { buzz, sound } from './sound.js';
 
@@ -52,20 +52,33 @@ function press(e, root, actions) {
 
 // ---------------------------------------------------------------- the shelf
 
-/** The row of tiles the player owns, then the boosters. Used while playing and in the shop. */
+/**
+ * What the player owns: tiles on the left, boosters on the right, and a slot for each one more
+ * that fits. Used while playing and in the shop. Returns how many columns and rows that takes.
+ */
 export function fillShelf(node, run) {
-  const size = shelfSize(run);
-  const all = size + run.boosters.length;
-  node.classList.toggle('two', all > 7);
-  node.style.setProperty('--n', all > 7 ? Math.ceil(all / 2) : all);
-  node.innerHTML = Array.from({ length: size }, (_, i) => {
-    const tile = run.tiles[i];
-    if (!tile) return '<i class="slot"></i>';
-    const def = TILE[tile.id];
-    const badge = def.badge ? `<span class="badge">${def.badge(tile, run)}</span>` : '';
-    const state = tile.lent ? 'lent' : def.ready?.(tile, run) ? 'ready' : '';
-    return `<button data-tile="${tile.uid}" aria-label="${def.name}" class="tile t${def.tier} ${state}" style="${colorsOf(tile.id)}">${sticker(tile.id)}${badge}</button>`;
-  }).join('') + run.boosters.map((id, i) => `<button data-booster="${i}" aria-label="Booster: ${BOOSTER[id].name}" class="tile round" style="${colorsOf(id)}">${sticker(id)}</button>`).join('');
+  const tiles = Math.max(shelfSize(run), run.tiles.length);
+  const boosters = Math.max(pocketSize(run), run.boosters.length);
+  const rows = tiles + boosters > 8 ? 2 : 1;
+  const [left, right] = [tiles, boosters].map((n) => Math.ceil(n / rows));
+  node.classList.toggle('two', rows > 1);
+  node.style.setProperty('--all', left + right);
+
+  const tile = (_, i) => {
+    const me = run.tiles[i];
+    if (!me) return '<i class="slot"></i>';
+    const def = TILE[me.id];
+    const badge = def.badge ? `<span class="badge">${def.badge(me, run)}</span>` : '';
+    const state = me.lent ? 'lent' : def.ready?.(me, run) ? 'ready' : '';
+    return `<button data-tile="${me.uid}" aria-label="${def.name}" class="tile t${def.tier} ${state}" style="${colorsOf(me.id)}">${sticker(me.id)}${badge}</button>`;
+  };
+  const booster = (_, i) => {
+    const id = run.boosters[i];
+    if (!id) return `<i class="slot">${icon('bolt')}</i>`;
+    return `<button data-booster="${i}" aria-label="Booster: ${BOOSTER[id].name}" class="tile round" style="${colorsOf(id)}">${sticker(id)}</button>`;
+  };
+  node.innerHTML = `<div class="tiles" style="--n:${left}">${Array.from({ length: tiles }, tile).join('')}</div><div class="pockets" style="--n:${right}">${Array.from({ length: boosters }, booster).join('')}</div>`;
+  return `${left + right}x${rows}`;
 }
 
 /**
@@ -130,11 +143,13 @@ export function wireShelf(node, host) {
   window.addEventListener('pointerup', drop);
   window.addEventListener('pointercancel', drop);
   node.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-tile], [data-booster]');
+    const b = e.target.closest('[data-tile], [data-booster], .slot');
     if (!b || performance.now() - quiet < 350) return;
     sound.unlock();
     sound.tap();
-    if (b.dataset.tile) host.tile(Number(b.dataset.tile)); else host.booster(Number(b.dataset.booster));
+    if (b.dataset.tile) host.tile(Number(b.dataset.tile));
+    else if (b.dataset.booster) host.booster(Number(b.dataset.booster));
+    else toast(b.closest('.tiles') ? 'An empty tile slot. Buy tiles in the shop to fill it.' : 'An empty booster slot. Booster Packs in the shop fill it.', 2800);
   });
 }
 
@@ -208,6 +223,7 @@ export function paintRays(canvas, alpha = 0.1, size = 480) {
 // ---------------------------------------------------------------- toasts
 
 let toastTimer = 0;
+let toastAt = 0;
 /** A short message at the bottom. `action`: { label, run } adds a button. */
 export function toast(html, ms = 2400, action = null) {
   const node = $('#toast');
@@ -218,4 +234,10 @@ export function toast(html, ms = 2400, action = null) {
   if (action) $('button', node).onclick = () => { node.classList.remove('on', 'asks'); action.run(); };
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => node.classList.remove('on', 'asks'), ms);
+  toastAt = performance.now();
 }
+// Pressing anything sends a message away, once there was time to see it.
+window.addEventListener('pointerdown', () => {
+  const { classList } = $('#toast');
+  if (!classList.contains('asks') && performance.now() - toastAt > 700) classList.remove('on');
+}, true);

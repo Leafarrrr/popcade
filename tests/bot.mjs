@@ -4,7 +4,7 @@
 //   careful plans the whole tray
 import * as E from '../js/engine.js';
 import { SHAPES } from '../js/shapes.js';
-import { BOOSTER, TILE, patternFor } from '../js/content.js';
+import { BOOSTER, STAR_TIMES, TILE, patternFor } from '../js/content.js';
 
 // How much the bot likes each tile and superpower. Rough on purpose.
 const LIKES = {
@@ -18,11 +18,29 @@ const POWER_LIKES = { extratray: 8, turbo: 9, shelf: 8, heavy: 7, allup: 8, keep
 
 const POP = Array.from({ length: 256 }, (_, n) => n.toString(2).replace(/0/g, '').length);
 
-const toRows = (board) => {
-  const rows = new Array(8).fill(0);
-  board.forEach((cell, i) => { if (cell) rows[i >> 3] |= 1 << (i & 7); });
+// The board as one number per row, with a bit for every filled space. Whatever is not part of
+// the board counts as filled, so the same sums work on a board of any shape.
+const toBits = (h, cells) => {
+  const rows = new Array(h).fill(0);
+  for (const i of cells) rows[i >> 3] |= 1 << (i & 7);
   return rows;
 };
+const ground = new Map();
+/** The walls around a map's board, its star spaces, and where two spaces touch. */
+function groundOf(map) {
+  if (!ground.has(map.id)) {
+    const walls = toBits(map.h, map.cells).map((row) => ~row & 255);
+    ground.set(map.id, {
+      walls, stars: toBits(map.h, map.stars),
+      noCols: walls.reduce((all, row) => all & row, 255),
+      across: walls.map((row) => 254 & ~(row | (row << 1))),
+      down: walls.map((row, r) => 255 & ~(row | (walls[r - 1] ?? 255))),
+    });
+  }
+  return ground.get(map.id);
+}
+let here = null;       // the board the bot is thinking about
+const toRows = (run) => toBits(here.walls.length, run.level.board.map((cell, i) => (cell ? i : -1)).filter((i) => i >= 0)).map((row, r) => row | here.walls[r]);
 
 const masks = {};
 for (const s of Object.values(SHAPES)) {
@@ -33,7 +51,7 @@ function spots(rows, id) {
   const { h, w } = SHAPES[id];
   const mask = masks[id];
   const out = [];
-  for (let r = 0; r + h <= 8; r++) {
+  for (let r = 0; r + h <= rows.length; r++) {
     for (let c = 0; c + w <= 8; c++) {
       let ok = true;
       for (let y = 0; y < h; y++) if (rows[r + y] & (mask[y] << c)) { ok = false; break; }
@@ -49,15 +67,20 @@ let rowNeeds = 8;
 function drop(rows, id, r, c) {
   const next = rows.slice();
   masks[id].forEach((m, y) => { next[r + y] |= m << c; });
-  let colsFull = 255;
+  const { walls, stars, noCols } = here;
+  let colsFull = 255 & ~noCols;
   for (const row of next) colsFull &= row;
-  let nRows = 0;
-  const full = next.map((row) => POP[row] >= rowNeeds);
+  let [nRows, squares, onStars] = [0, 0, 0];
   const nCols = POP[colsFull];
-  for (let y = 0; y < 8; y++) {
-    if (full[y]) { next[y] = 0; nRows++; } else next[y] &= ~colsFull;
+  for (let y = 0; y < next.length; y++) {
+    const full = POP[next[y]] >= rowNeeds;
+    if (full) nRows++;
+    const gone = (full ? 255 : colsFull) & ~walls[y];
+    squares += POP[gone];
+    onStars += POP[gone & stars[y]];
+    next[y] = (next[y] & ~gone) | walls[y];
   }
-  return { rows: next, nRows, nCols };
+  return { rows: next, nRows, nCols, squares, onStars };
 }
 
 /** How hard the bot works to line up several lines at once. */
@@ -70,17 +93,18 @@ function mess(rows) {
   let traps = 0;
   let nearly = 0;
   for (let k = 0; k < 8; k++) {
-    let col = 0;
-    for (let r = 0; r < 8; r++) col += (rows[r] >> k) & 1;
-    if (col >= 5) nearly += col - 4;
-    if (POP[rows[k]] >= 5) nearly += POP[rows[k]] - 4;
+    if (here.noCols & (1 << k)) continue;
+    let gaps = 0;
+    for (const row of rows) gaps += (~row >> k) & 1;
+    nearly += Math.max(0, 4 - gaps);
   }
-  for (let r = 0; r < 8; r++) {
+  for (let r = 0; r < rows.length; r++) {
     const row = rows[r];
     filled += POP[row];
-    edges += POP[(row ^ (row << 1)) & 254] + (r ? POP[row ^ rows[r - 1]] : 0);
+    nearly += Math.max(0, POP[row] - 4);
+    edges += POP[(row ^ (row << 1)) & here.across[r]] + (r ? POP[(row ^ rows[r - 1]) & here.down[r]] : 0);
     const up = r ? rows[r - 1] : 255;
-    const down = r < 7 ? rows[r + 1] : 255;
+    const down = r < rows.length - 1 ? rows[r + 1] : 255;
     const left = ((row << 1) | 1) & 255;
     const right = (row >> 1) | 128;
     const gaps = ~row & 255;
@@ -90,21 +114,21 @@ function mess(rows) {
 }
 
 /** Rough worth of a clear, on the same scale as mess(). */
-function worth(run, nRows, nCols, combo) {
+function worth(run, { nRows, nCols, squares, onStars }, combo) {
   const p = patternFor(nRows, nCols);
   if (!p) return 0;
   const lv = run.patterns[p.id] - 1;
-  const squares = (nRows + nCols) * 8 - nRows * nCols;
   const points = p.points + p.upPoints * lv + squares * 6 + 30;
   const boost = p.boost + p.upBoost * lv + combo + 5;
-  return (points * boost) / Math.max(120, run.level.goal / 14) * style.greed;
+  return (points * boost * STAR_TIMES ** onStars) / Math.max(120, run.level.goal / 14) * style.greed;
 }
 
 /** The move the bot would make now, or null when nothing fits. */
 export function plan(run, careful) {
   rowNeeds = E.hasTile(run, 'magnet') ? 7 : 8;
   const f = run.level;
-  const start = toRows(f.board);
+  here = groundOf(E.mapOf(run));
+  const start = toRows(run);
   const slots = f.tray.map((id, slot) => ({ id, slot })).filter(({ id, slot }) => id != null && E.canPlay(run, slot));
   const shapeOf = (id) => E.pieceOf(run, id).shape;
 
@@ -114,7 +138,7 @@ export function plan(run, careful) {
       for (const [r, c] of spots(start, shapeOf(id))) {
         const d = drop(start, shapeOf(id), r, c);
         // Place awkward blocks first, while there is room.
-        const v = worth(run, d.nRows, d.nCols, f.combo) - mess(d.rows) + SHAPES[shapeOf(id)].size * 0.4;
+        const v = worth(run, d, f.combo) - mess(d.rows) + SHAPES[shapeOf(id)].size * 0.4;
         if (!best || v > best.v) best = { v, slot, r, c };
       }
     }
@@ -131,7 +155,7 @@ export function plan(run, careful) {
         const id = shapeOf(s.id);
         for (const [r, c] of spots(b.rows, id)) {
           const d = drop(b.rows, id, r, c);
-          const won = worth(run, d.nRows, d.nCols, b.combo);
+          const won = worth(run, d, b.combo);
           next.push({
             rows: d.rows, v: b.v + won, rank: b.v + won - mess(d.rows),
             left: b.left.filter((x) => x !== s), combo: b.combo + (d.nRows + d.nCols ? 1 : 0),
@@ -198,11 +222,13 @@ function tryRescue(run) {
     return !!E.swap(run, slots.reduce((a, b) => (size(b) > size(a) ? b : a)));
   }
   const i = run.boosters.findIndex((id) => id === 'fresh' || id === 'hammer');
-  if (i >= 0) return !!E.useBooster(run, i, run.boosters[i] === 'hammer' ? 27 : undefined);
+  const { cells } = E.mapOf(run);
+  if (i >= 0) return !!E.useBooster(run, i, run.boosters[i] === 'hammer' ? cells[Math.floor(cells.length * 0.43)] : undefined);
   return false;
 }
 
 function useGoodBooster(run) {
+  here = groundOf(E.mapOf(run));
   for (let i = 0; i < run.boosters.length; i++) {
     const def = BOOSTER[run.boosters[i]];
     if (def.id === 'doubleup' || (def.id === 'spare' && run.level.trayNo === run.level.trayMax)) {
@@ -213,7 +239,7 @@ function useGoodBooster(run) {
       if (slot >= 0 && E.useBooster(run, i, slot)) return;
     }
     if (def.id === 'patch' || def.id === 'filler') {
-      const rows = toRows(run.level.board);
+      const rows = toRows(run);
       const r = rows.findIndex((row) => POP[row] >= (def.id === 'filler' ? 7 : 5) && POP[row] < 8);
       if (r >= 0) {
         const gap = [0, 1, 2, 3, 4, 5, 6, 7].find((c) => !(rows[r] & (1 << c)));
@@ -260,7 +286,10 @@ export function shop(run, check = () => {}) {
 
 function takePack(run) {
   const { kind, options } = run.pack;
-  const rank = { double: 5, cross: 5, triple: 6, single: 4, quad: 3, megapop: 2, glitter: 6, zap: 5, gem: 4, lucky: 3, rainbow: 2, jelly: 1 };
+  const rank = {
+    double: 5, cross: 5, triple: 6, single: 4, quad: 3, megapop: 2, glitter: 6, zap: 5, gem: 4, lucky: 3, rainbow: 2, jelly: 1,
+    doubleup: 7, spare: 6, filler: 5, patch: 5, wand: 4, hammer: 3, fresh: 3, copycat: 2, paint: 0,
+  };
   const best = kind === 'blocks' ? 0 : options.reduce((b, x, k) => (rank[x] > rank[options[b]] ? k : b), 0);
   if (E.pickPack(run, best).step === 2) E.pickPack(run, 0);
 }

@@ -2,15 +2,20 @@
 import assert from 'node:assert/strict';
 import * as E from '../js/engine.js';
 import { SHAPES, SHAPE_IDS } from '../js/shapes.js';
-import { BOOSTERS, BOSSES, DIFFICULTIES, EFFECTS, FINAL_PAIRS, KITS, MIN_BAG, PACKS, PATTERNS, POWERS, ROUND_PAY, TILES, goalFor } from '../js/content.js';
+import {
+  BASE_SHELF, BASE_SWAPS, BASE_TRAYS, BOOSTERS, BOSSES, EFFECTS, FINAL_PAIRS, MIN_BAG, OPEN_TOKENS, PACKS, PATTERNS, POWERS, ROUND_PAY, TILE, TILES, TOKENS,
+  goalFor, tokenRules, tokenSum,
+} from '../js/content.js';
+import { MAP, MAPS } from '../js/maps.js';
 import { playRun } from './bot.mjs';
 
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
 
 /** A run in the middle of a level with a known tray and an empty board. */
-function setup({ tiles = [], quirks = [], tray = ['dot', 'dot', 'dot'], colors = [0, 0, 0], effect = null, goal = 1e9, kit, powers = {} } = {}) {
-  const run = E.newRun({ seed: 'TEST', kit });
+function setup({ tiles = [], quirks = [], tray = ['dot', 'dot', 'dot'], colors = [0, 0, 0], effect = null, goal = 1e9, map, difficulty, powers = {} } = {}) {
+  const run = E.newRun({ seed: 'TEST', map, difficulty });
+  run.boosters = [];
   run.tiles = tiles.map((t, i) => {
     const id = typeof t === 'string' ? t : t.id;
     const def = TILES.find((x) => x.id === id);
@@ -36,6 +41,7 @@ function setTray(run, tray, colors = [0, 0, 0], effect = null) {
 /** A run standing in the shop with this many coins. */
 function inShop({ coins = 50, ...opts } = {}) {
   const run = E.newRun({ seed: 'SHOP', ...opts });
+  run.boosters = [];
   passLevel(run);
   run.coins = coins;
   return run;
@@ -49,7 +55,7 @@ function passLevel(run) {
   return E.collect(run);
 }
 
-/** Draw the board as 8 lines of text. '.' is empty, 0-4 are colors. */
+/** Draw the board as lines of text. '.' is empty, 0-4 are colors. */
 function paint(run, lines, t = 1) {
   lines.forEach((line, r) => [...line].forEach((ch, c) => {
     run.level.board[r * 8 + c] = ch === '.' ? null : { c: Number(ch), g: null, t };
@@ -69,6 +75,154 @@ test('every block turns into another known block and back in four turns', () => 
       s = SHAPES[s.turned];
     }
     assert.equal(s.id, id);
+  }
+});
+
+// ---------------------------------------------------------------- maps
+
+test('every map is a board you can play on', () => {
+  assert.equal(MAPS[0].id, 'classic');
+  assert.equal(MAPS[0].unlock, null);
+  for (const map of MAPS) {
+    const { art, h, w, on, cells } = map;
+    assert.ok(art.every((line) => line.length === w && /^[.#*rygbp]+$/.test(line)), `${map.id} is not drawn right`);
+    assert.ok(w <= 8 && h <= 10, `${map.id} is too big`);
+    for (const line of [...map.rows, ...map.cols]) assert.ok(line.length >= 4, `${map.id} has a line of ${line.length}`);
+    // In one piece, so no part of the board is an island.
+    const seen = new Set([cells[0]]);
+    for (const i of seen) for (const n of map.beside[i]) seen.add(n);
+    assert.equal(seen.size, cells.length, `${map.id} is in pieces`);
+    const run = E.newRun({ seed: 'MAP', map: map.id });
+    for (const id of SHAPE_IDS) assert.ok(E.fitsAnywhere(run, SHAPES[id]), `${id} does not fit on ${map.id}`);
+    // Dizzy moves every space to another space.
+    assert.deepEqual(cells.map((i) => map.spin[i]).sort((a, b) => a - b), cells, `${map.id} cannot turn`);
+    assert.equal(on.filter(Boolean).length, cells.length);
+    // The outline holds exactly the spaces: its area, minus the holes.
+    const area = map.loops.reduce((sum, loop) => sum + loop.reduce((s, [r, c], k) => {
+      const [r2, c2] = loop[(k + 1) % loop.length];
+      return s + c * r2 - c2 * r;
+    }, 0) / 2, 0);
+    assert.equal(area, cells.length, `${map.id} has a wrong outline`);
+  }
+  assert.equal(MAP.donut.loops.length, 2);
+  assert.equal(MAP.smiley.loops.length, 3);
+});
+
+test('a line pops when all of its own spaces are full, however long it is', () => {
+  const line = (map, lines, r, c) => {
+    const run = setup({ map });
+    paint(run, lines);
+    const before = run.level.board.filter(Boolean).length;
+    return [before, scoreOf(E.place(run, 0, r, c))];
+  };
+  const [, across] = line('donut', [E8, E8, E8, '000..00.', '3.......'], 3, 7);     // jumps over the hole
+  assert.equal(across.removed.length, 6);
+  assert.equal(across.points, 20 + 6 * 5);
+  const [, short] = line('heart', ['.00..0..', '3.......'], 0, 6);
+  assert.equal(short.removed.length, 4);
+  const [, tall] = line('tower', [...Array(9).fill('0.....'), '.1....'], 9, 0);
+  assert.equal(tall.removed.length, 10);
+  assert.equal(scoreOf(E.place(setup({ map: 'tower' }), 0, 0, 5)), undefined);
+});
+
+test('no block goes where there is no board', () => {
+  const free = (map, r, c, shape = 'dot') => E.fits(E.newRun({ seed: 'GAP', map }), SHAPES[shape], r, c);
+  assert.equal(free('donut', 3, 3), false);
+  assert.equal(free('donut', 3, 2), true);
+  assert.equal(free('donut', 2, 2, 'q2'), false);
+  assert.equal(free('tower', 0, 6), false);
+  assert.equal(free('tower', 9, 5), true);
+  assert.equal(free('tower', 10, 0), false);
+  assert.equal(free('classic', 8, 0), false);
+  const run = setup({ map: 'heart' });
+  assert.equal(E.place(run, 0, 0, 0), null);
+  assert.ok(E.place(run, 0, 0, 1));
+});
+
+test('every map starts with what it says', () => {
+  for (const map of MAPS) {
+    const run = E.newRun({ seed: 'START', map: map.id });
+    assert.equal(run.bag.length, map.bag.length);
+    assert.equal(run.coins, map.coins ?? 5);
+    assert.equal(run.boosters.length, map.boosters ?? 1);
+    assert.deepEqual(run.tiles.map((t) => t.id), map.tile ? [map.tile] : []);
+    assert.deepEqual([...new Set(run.bag.map((p) => p.color))].sort(), [...(map.colors || [0, 1, 2, 3, 4])].sort());
+    assert.equal(E.shelfSize(run), BASE_SHELF + (map.shelf || 0));
+    E.light(run);
+    assert.equal(run.level.trayMax, BASE_TRAYS + (map.trays || 0));
+    assert.equal(run.level.swaps, BASE_SWAPS + (map.swaps || 0));
+    assert.equal(run.level.tray.length, map.hand || 3);
+    // The words name every number that is not the usual one.
+    const words = { trays: /tray/, swaps: /swap/, shelf: /tiles/, hand: /to a tray/, markup: /costs/, coins: /coins/, tile: /Piggy Bank/, boosters: /boosters/, colors: /blue or red/ };
+    for (const [key, word] of Object.entries(words)) assert.equal(map[key] !== undefined, word.test(map.text), `${map.id}: ${key}`);
+  }
+});
+
+test('star spaces give ×1.2 Boost each', () => {
+  const run = setup({ map: 'bullseye' });
+  paint(run, [E8, E8, E8, '0000000.', E8, E8, E8, '3.......']);
+  const s = scoreOf(E.place(run, 0, 3, 7));
+  assert.ok(Math.abs(s.boost - 2 * 1.2 * 1.2) < 1e-9);
+  assert.match(MAP.bullseye.text, /1\.2/);
+});
+
+test('edges and corners follow the shape of the board', () => {
+  const points = (map, tiles, lines, r, c) => {
+    const run = setup({ map, tiles });
+    paint(run, lines);
+    return scoreOf(E.place(run, 0, r, c));
+  };
+  // Row 3 of the Donut: both ends are on the edge, and so are the two spaces beside the hole.
+  assert.equal(points('donut', ['train'], [E8, E8, E8, '000..00.', '3.......'], 3, 7).points, 20 + 6 * 5 + 4 * 7);
+  assert.equal(points('classic', ['train'], [E8, E8, E8, '0000000.', '3.......'], 3, 7).points, 20 + 8 * 5 + 2 * 7);
+  // The top row of the Heart has four corners.
+  assert.equal(points('heart', ['pinball'], ['.00..0..', '3.......'], 0, 6).boost, 2 + 4 * 5);
+  assert.equal(points('classic', ['pinball'], ['0000000.', '3.......'], 0, 7).boost, 2 + 2 * 5);
+});
+
+test('a run saved before there were maps goes on with the classic board', () => {
+  const run = JSON.parse(JSON.stringify(E.newRun({ seed: 'OLD' })));
+  delete run.map;
+  run.kit = 'classic';
+  assert.equal(E.mapOf(run).id, 'classic');
+  assert.equal(E.isValidSave(run), true);
+  E.light(run);
+  assert.equal(run.level.trayMax, 8);
+  run.map = 'tower';                      // a board that has another size by now
+  assert.equal(E.isValidSave(run), false);
+  assert.equal(E.isValidSave(null), false);
+});
+
+// ---------------------------------------------------------------- tokens
+
+test('every token adds one rule to the ones before it', () => {
+  const level = (n) => { const run = E.newRun({ seed: 'TOKEN', difficulty: n }); E.light(run); return run; };
+  const [trays, swaps, stones] = [(n) => level(n).level.trayMax, (n) => level(n).level.swaps, (n) => level(n).level.board.filter((s) => s?.k === 'stone').length];
+  assert.deepEqual([1, 2, 8].map(swaps), [3, 2, 2]);
+  assert.deepEqual([1, 3, 6, 7, 8].map((n) => goalFor(1, 0, n)), [800, 920, 920, 1000, 1000]);
+  assert.deepEqual([3, 4, 8].map((n) => E.priceOf(level(n), 4)), [4, 5, 5]);
+  assert.deepEqual([4, 5, 8].map(stones), [0, 2, 2]);
+  assert.deepEqual([5, 6, 8].map(trays), [8, 7, 7]);
+  assert.deepEqual(TOKENS.map((t) => t.n), TOKENS.map((_, i) => i + 1));
+  assert.deepEqual(tokenRules(1), []);
+  assert.equal(tokenRules(3).length, 2);
+  assert.equal(tokenRules(8).length, 6, 'the Black Token takes the place of the Green one');
+  assert.ok(OPEN_TOKENS >= 1 && OPEN_TOKENS < TOKENS.length);
+  // The words say the same as the numbers.
+  for (const t of TOKENS) {
+    if (t.mods?.goal) assert.match(t.rule, new RegExp(`\\+${Math.round(tokenSum(t.n, 'goal') * 100)}%`));
+    for (const key of ['swaps', 'trays', 'markup', 'stones']) if (t.mods?.[key]) assert.ok(t.rule.includes(String(Math.abs(t.mods[key]))), t.name);
+  }
+});
+
+test('with the Gold Token every boss has two different tricks', () => {
+  for (let i = 0; i < 40; i++) {
+    const run = E.newRun({ seed: `gold${i}`, difficulty: 8 });
+    assert.equal(new Set(run.boss.quirks).size, 2);
+    assert.equal(run.boss.quirks[0], run.boss.id);
+    assert.equal(E.bossLines(run).length, 2);
+    assert.ok(E.bossLines(run).every((line) => !/[{}]/.test(line)), E.bossLines(run).join());
+    assert.equal(E.newRun({ seed: `gold${i}`, difficulty: 7 }).boss.quirks.length, 1);
   }
 });
 
@@ -227,6 +381,29 @@ test('Dizzy turns the board and keeps every square', () => {
   assert.equal(run.level.board[15].c, 1);
 });
 
+test('Dizzy turns every board in a way that fits its shape', () => {
+  assert.deepEqual(['classic', 'tower', 'donut', 'heart', 'crossroads', 'zigzag', 'smiley'].map((id) => MAP[id].turn), ['quarter', 'half', 'quarter', 'flip', 'quarter', 'half', 'flip']);
+  for (const map of MAPS) {
+    const run = setup({ map: map.id, quirks: ['dizzy'], tray: ['dot'] });
+    const [a, b] = [map.cells[0], map.cells[9]];
+    run.level.board[a] = { c: 1, g: null, t: 1 };
+    run.level.board[b] = { c: 2, g: null, t: 1 };
+    const i = map.cells.at(-1);
+    E.place(run, 0, E.rowOf(i), E.colOf(i));
+    assert.deepEqual([a, b, i].map((k) => run.level.board[map.spin[k]]?.c), [1, 2, 0], map.id);
+    assert.equal(run.level.board.filter(Boolean).length, 3);
+  }
+});
+
+test('Blockhead brings a stone for every 8 spaces', () => {
+  for (const [map, n] of [['classic', 8], ['jumbo', 10], ['heart', 6]]) {
+    const run = setup({ map, quirks: ['blockhead'] });
+    assert.equal(run.level.board.filter((s) => s?.k === 'stone').length, n);
+    run.boss = { id: 'blockhead', quirks: ['blockhead'] };
+    assert.match(E.bossLines(run)[0], new RegExp(` ${n} stones`));
+  }
+});
+
 test('a column that Dizzy turns into a Super Magnet row clears at once', () => {
   const run = setup({ quirks: ['dizzy'], tiles: ['magnet'] });
   paint(run, [E8, '3.......', '3.......', '3.......', '3.......', '3.......', '3.......', '3.......']);
@@ -241,6 +418,7 @@ test('reaching the goal offers a choice, and twice the goal is a Superpop', () =
   for (const full of [false, true]) {
     const run = setup({ goal: 100 });
     if (full) run.boosters = ['hammer', 'hammer'];
+    assert.equal(E.pocketSize(run), 2);
     paint(run, ['0000000.', E8, E8, E8, E8, E8, E8, '1.......']);
     const ev = E.place(run, 0, 0, 7);
     assert.equal(run.phase, 'hit');
@@ -308,6 +486,19 @@ test('every booster works on a busy board', () => {
     assert.ok(E.useBooster(run, 0, target), `${def.id} did nothing`);
     assert.equal(run.boosters.length, 0);
   }
+});
+
+test('a Hammer and a Patch Kit only reach the board', () => {
+  const reach = (map, booster, target) => { const run = setup({ map }); run.boosters = [booster]; return E.reachOf(run, 0, target); };
+  assert.equal(reach('classic', 'hammer', 0).length, 9);
+  assert.equal(reach('classic', 'hammer', 63).length, 9);
+  assert.deepEqual(reach('tower', 'hammer', E.at(9, 5)), [59, 60, 61, 67, 68, 69, 75, 76, 77]);
+  assert.equal(reach('donut', 'hammer', E.at(2, 3)).length, 7);
+  assert.equal(reach('donut', 'patch', E.at(3, 0)).length, 6);
+  const run = setup({ map: 'donut' });
+  run.boosters = ['filler'];
+  assert.equal(E.canUse(run, 0, E.at(3, 3)), false);
+  assert.equal(E.canUse(run, 0, E.at(3, 2)), true);
 });
 
 test('a Patch Kit fills a row and scores it', () => {
@@ -420,6 +611,26 @@ test('every superpower does what it says', () => {
   assert.equal(new Set(POWERS.map((p) => p.id)).size, 11, 'a superpower is not tested here');
 });
 
+test('a Booster Pack fills a slot, and stays shut while both are full', () => {
+  for (let i = 0; i < 20; i++) assert.ok(inShop({ seed: `first${i}` }).shop.packs.some((p) => p.id === 'boosters'), 'the first shop has one');
+  const run = inShop({ coins: 10 });
+  run.shop.packs = [{ id: 'boosters', price: 3 }, { id: 'boosters', price: 3 }];
+  run.boosters = ['hammer'];
+  assert.equal(E.openPack(run, 0), 'ok');
+  assert.equal(new Set(run.pack.options).size, 3);
+  const { booster } = E.pickPack(run, 2);
+  assert.deepEqual(run.boosters, ['hammer', booster]);
+  assert.equal(E.openPack(run, 1), 'full');
+  assert.equal(run.coins, 7, 'a pack that stays shut is free');
+  assert.equal(E.sellBooster(run, 5), 0);
+  assert.equal(E.sellBooster(run, 0), 1);
+  assert.deepEqual([run.boosters, run.coins], [[booster], 8]);
+  assert.equal(E.openPack(run, 1), 'ok');
+  E.skipPack(run);
+  E.leaveShop(run);
+  assert.equal(E.sellBooster(run, 0), 0, 'only in the shop');
+});
+
 test('packs let you pick one of three, and can be skipped', () => {
   for (const { id } of PACKS) {
     const run = inShop();
@@ -435,6 +646,7 @@ test('packs let you pick one of three, and can be skipped', () => {
       assert.equal(run.bag.length, before.bag.length + 1);
       assert.equal(got.piece.shape, chosen.shape);
     } else if (id === 'patterns') assert.equal(run.patterns[chosen], before.patterns[chosen] + 1);
+    else if (id === 'boosters') assert.equal(run.boosters.at(-1), chosen);
     else {
       assert.equal(got.step, 2);
       assert.equal(run.pack.options.length, 6);
@@ -465,7 +677,7 @@ test('blocks can be smashed out of the bag, down to the smallest bag', () => {
 // ---------------------------------------------------------------- the numbers and the words
 
 test('goals always go up', () => {
-  for (const { n } of DIFFICULTIES) {
+  for (const { n } of TOKENS) {
     for (let stage = 1; stage <= 14; stage++) {
       for (let round = 0; round < 3; round++) {
         if (round) assert.ok(goalFor(stage, round, n) > goalFor(stage, round - 1, n), `stage ${stage} round ${round}`);
@@ -478,11 +690,12 @@ test('goals always go up', () => {
 test('there are words for everything, and no name is used twice', () => {
   const run = E.newRun({ seed: 'TEXT' });
   for (const t of TILES) assert.ok(t.text({ n: t.n ?? 0 }, run).length > 8, t.id);
-  for (const x of [...EFFECTS, ...BOOSTERS, ...BOSSES, ...PACKS, ...POWERS, ...KITS]) assert.ok(x.text.length > 5, x.id);
-  for (const list of [TILES, EFFECTS, BOOSTERS, BOSSES, PATTERNS, KITS, PACKS, POWERS]) {
+  for (const x of [...EFFECTS, ...BOOSTERS, ...BOSSES, ...PACKS, ...POWERS, ...MAPS, ...TOKENS]) assert.ok(x.text.length > 5, x.id);
+  for (const list of [TILES, EFFECTS, BOOSTERS, BOSSES, PATTERNS, MAPS, PACKS, POWERS]) {
     assert.equal(new Set(list.map((x) => x.id)).size, list.length, 'duplicate id');
     assert.equal(new Set(list.map((x) => x.name)).size, list.length, 'duplicate name');
   }
+  for (const b of BOSSES) assert.equal(/[{}]/.test(b.text), !!b.book, `${b.id} needs its own words for the sticker book`);
   for (const pair of FINAL_PAIRS) for (const id of pair) assert.ok(BOSSES.some((b) => b.id === id), id);
 });
 
@@ -495,7 +708,10 @@ function checkRun(run) {
   assert.equal(new Set(run.tiles.map((t) => t.id)).size, run.tiles.length, 'same tile twice');
   for (const p of POWERS) assert.ok(E.power(run, p.id) <= p.max, `too much ${p.id}`);
   const f = run.level;
-  assert.equal(f.board.length, 64);
+  const { on } = E.mapOf(run);
+  assert.equal(f.board.length, on.length);
+  assert.ok(f.board.every((cell, i) => !cell || on[i]), 'a square that is not on the board');
+  assert.ok(f.cat < 0 || on[f.cat], 'the cat fell off');
   assert.ok(Number.isFinite(f.score) && f.score >= 0, `score ${f.score}`);
   if (run.phase === 'play') {
     assert.ok(f.tray.some((id) => id != null), 'empty tray while playing');
@@ -509,9 +725,9 @@ function checkRun(run) {
   }
 }
 
-test('bots finish many runs with every kit without breaking a rule', () => {
-  for (const { id } of KITS) {
-    for (let i = 0; i < 12; i++) playRun({ seed: `${id}${i}`, kit: id, difficulty: 1 + (i % 5) }, { check: checkRun });
+test('bots finish many runs on every map and with every token without breaking a rule', () => {
+  for (const { id } of MAPS) {
+    for (const { n } of TOKENS) playRun({ seed: `${id}${n}`, map: id, difficulty: n }, { check: checkRun });
   }
 });
 
@@ -530,14 +746,15 @@ test('endless stages keep working', () => {
 });
 
 test('a saved run continues exactly like the original', () => {
-  const make = (viaJson) => JSON.stringify(playRun({ seed: 'SAVE' }, {
-    check: viaJson ? (r) => {
-      const copy = JSON.parse(JSON.stringify(r));
-      for (const key of Object.keys(r)) delete r[key];
-      Object.assign(r, copy);
-    } : () => {},
-  }));
-  assert.equal(make(true), make(false));
+  const reload = (r) => {
+    const copy = JSON.parse(JSON.stringify(r));
+    for (const key of Object.keys(r)) delete r[key];
+    Object.assign(r, copy);
+  };
+  for (const map of ['classic', 'smiley']) {
+    const [again, straight] = [reload, () => {}].map((check) => JSON.stringify(playRun({ seed: 'SAVE', map }, { check })));
+    assert.equal(again, straight);
+  }
 });
 
 // ----------------------------------------------------------------

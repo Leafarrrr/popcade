@@ -2,7 +2,8 @@
 // This plays many runs with random tiles and boosters, applies those events to a copy of the
 // board the way js/play.js does, and checks that the copy always ends up the same.
 import * as E from '../js/engine.js';
-import { BOOSTERS, BOOSTER, KITS, TILES } from '../js/content.js';
+import { BOOSTERS, BOOSTER, TILES, TOKENS } from '../js/content.js';
+import { MAPS } from '../js/maps.js';
 import { plan, shop } from './bot.mjs';
 
 const RUNS = Number(process.argv[2] || 60);
@@ -16,7 +17,7 @@ const look = (run) => {
   };
 };
 
-function apply(v, events) {
+function apply(v, events, map) {
   for (const e of events) {
     switch (e.t) {
       case 'place':
@@ -42,8 +43,8 @@ function apply(v, events) {
       case 'smash': for (const i of e.cells) v.board[i] = null; break;
       case 'paint': for (const i of e.cells) if (v.board[i]) v.board[i].c = e.color; break;
       case 'turn': {
-        const next = Array(E.CELLS).fill(null);
-        for (let i = 0; i < E.CELLS; i++) next[E.at(E.colOf(i), 7 - E.rowOf(i))] = v.board[i];
+        const next = v.board.map(() => null);
+        for (const i of map.cells) next[map.spin[i]] = v.board[i];
         v.board = next;
         v.cat = e.cat;
         break;
@@ -99,7 +100,7 @@ function move(run) {
 let moves = 0;
 for (let n = 0; n < RUNS; n++) {
   const seed = `replay-${n}-${Math.random().toString(36).slice(2)}`;
-  const run = E.newRun({ seed, kit: KITS[n % KITS.length].id, difficulty: 1 + (n % 5) });
+  const run = E.newRun({ seed, map: MAPS[n % MAPS.length].id, difficulty: 1 + (Math.floor(n / MAPS.length) % TOKENS.length) });
   let v = null;
   for (let guard = 0; run.phase !== 'over' && run.stage < 14 && guard < 20000; guard++) {
     let events = null;
@@ -108,7 +109,7 @@ for (let n = 0; n < RUNS; n++) {
       run.level.goal = Math.round(run.level.goal * 0.35);
       const before = look(run);
       events = E.light(run);
-      v = { ...before, board: Array(E.CELLS).fill(null), score: 0, cat: run.level.cat, combo: run.level.combo };
+      v = { ...before, board: E.emptyBoard(run), score: 0, cat: run.level.cat, combo: run.level.combo };
     } else if (run.phase === 'play') events = move(run);
     else if (run.phase === 'hit') events = (Math.random() < 0.6 ? E.keepGoing : E.cashIn)(run);
     else if (run.phase === 'cleared') E.collect(run);
@@ -116,10 +117,10 @@ for (let n = 0; n < RUNS; n++) {
     else if (run.phase === 'shop') shop(run);
     if (!events) continue;
     moves++;
-    apply(v, events);
+    apply(v, events, E.mapOf(run));
     const wrong = difference(run, v);
     if (wrong) {
-      console.error(`  FAIL  ${wrong}\n        seed ${seed}, stage ${run.stage}, events ${events.map((e) => e.t).join(' ')}`);
+      console.error(`  FAIL  ${wrong}\n        seed ${seed}, map ${run.map}, stage ${run.stage}, events ${events.map((e) => e.t).join(' ')}`);
       process.exit(1);
     }
   }

@@ -17,8 +17,9 @@
   ],
   "screenshots": [
     { "src": "screenshots/play.jpg", "sizes": "780x1688", "type": "image/jpeg", "form_factor": "narrow", "label": "Popping four lines at once" },
+    { "src": "screenshots/maps.jpg", "sizes": "780x1688", "type": "image/jpeg", "form_factor": "narrow", "label": "Choosing a map and a token" },
     { "src": "screenshots/shop.jpg", "sizes": "780x1688", "type": "image/jpeg", "form_factor": "narrow", "label": "The shop between levels" },
-    { "src": "screenshots/pack.jpg", "sizes": "780x1688", "type": "image/jpeg", "form_factor": "narrow", "label": "Opening a pack" },
+    { "src": "screenshots/pack.jpg", "sizes": "780x1688", "type": "image/jpeg", "form_factor": "narrow", "label": "Opening a Booster Pack" },
     { "src": "screenshots/title.jpg", "sizes": "780x1688", "type": "image/jpeg", "form_factor": "narrow", "label": "The title screen" }
   ]
 }

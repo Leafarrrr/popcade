@@ -25,6 +25,7 @@ const UI = {
   phone: `<path d="M20 2h24a7 7 0 0 1 7 7v46a7 7 0 0 1-7 7H20a7 7 0 0 1-7-7V9a7 7 0 0 1 7-7zM20 11v36h24V11zM32 51a3.3 3.3 0 1 0 0 6.6A3.3 3.3 0 0 0 32 51z" fill="currentColor" fill-rule="evenodd"/>${line('M32 21v16M24 29h16', 'currentColor', 6)}`,
   day: `<path d="M13 9h38a7 7 0 0 1 7 7v36a7 7 0 0 1-7 7H13a7 7 0 0 1-7-7V16a7 7 0 0 1 7-7zM14 26v25h36V26z" fill="currentColor" fill-rule="evenodd"/>${line('M20 5v9M44 5v9', 'currentColor', 7)}<path d="${starPath(32, 39, 9.5)}" fill="currentColor"/>`,
   star: `<path d="${starPath(32, 35, 28, 0.52)}" fill="currentColor" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/>`,
+  bolt: `<path d="M37 3L11 35h16l-6 26 29-36H33z" fill="currentColor" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/>`,
   lock: `<rect x="12" y="28" width="40" height="30" rx="8" fill="currentColor"/>${line('M21 28v-7a11 11 0 0 1 22 0v7', 'currentColor', 6.5)}`,
 };
 
@@ -50,12 +51,14 @@ export const PACK_LOOK = {
   blocks: { colors: ['#6fdcff', '#1670f5'], dark: '#0a3fb4', label: 'Blocks' },
   effects: { colors: ['#ff9ae2', '#e02f9c'], dark: '#8f0f68', label: 'Effects' },
   patterns: { colors: ['#ffd95c', '#ff8412'], dark: '#b04400', label: 'Patterns' },
+  boosters: { colors: ['#cf9dff', '#7426ea'], dark: '#3c0d9c', label: 'Boosters' },
 };
 const SET = { r: [Rl, R, Rd], y: [Yl, Y, Yd], g: [Gl, G, Gd], b: ['#63d6ff', B, Bd], p: [Pl, P, Pd], n: ['#343f9c', '#27318a', '#1a2266'] };
 const EMBLEM = {
   blocks: `${mini(26, 34, 17, SET.r)}${mini(43, 34, 17, SET.y)}${mini(26, 51, 17, SET.g)}${mini(43, 51, 17, SET.p)}`,
   effects: `${mini(24.5, 32, 37, SET.p)}${twinkle(43, 49, 17)}${twinkle(60, 35, 7, Yl)}${twinkle(27, 66, 6, Yl)}`,
   patterns: ['nbn', 'ryg', 'npn'].map((row, r) => [...row].map((ch, c) => mini(24 + c * 13, 32 + r * 13, 12.5, SET[ch])).join('')).join(''),
+  boosters: `<g transform="translate(17.5 25) scale(.6)">${STICKERS.hammer}</g><g transform="translate(37 40) scale(.5)">${STICKERS.doubleup}</g>`,
 };
 const zig = (y, dir) => Array.from({ length: 11 }, (_, i) => `L${(3 + (i + 0.5) * 7.27).toFixed(1)} ${y + dir * 4}L${(3 + (i + 1) * 7.27).toFixed(1)} ${y}`).join('');
 let packNo = 0;
@@ -73,6 +76,27 @@ export function packArt(kind) {
       <circle cx="43" cy="51" r="29" fill="${dark}" opacity=".35"/><circle cx="43" cy="49" r="28" fill="#fff" opacity=".94"/>${EMBLEM[kind]}
       <text x="43" y="93" text-anchor="middle" font-family="Popcade" font-size="${label.length > 7 ? 14.5 : 16.5}" fill="#fff" stroke="${K}" stroke-width="5" stroke-linejoin="round" paint-order="stroke">${label}</text></g>
     <g class="lid" style="transform-box:fill-box;transform-origin:50% 100%"><path d="${lid}" fill="url(#${id})" stroke="${K}" stroke-width="5" stroke-linejoin="round" paint-order="stroke"/>${crimp(9)}</g></svg>`;
+}
+
+// ---------------------------------------------------------------- tokens
+
+// For each token: its inner disc, its rim, its side, the notches and the star.
+const TOKEN_LOOK = [
+  ['#ffffff', '#e3eafb', '#8f9fca', '#4f7dff', '#9db0de'],
+  ['#b5f0ff', '#2f9dff', '#0a4fae', '#ffffff', '#1a7be0'],
+  ['#c6ff9c', '#30c552', '#0a6d31', '#ffffff', '#1ba045'],
+  ['#ffc0b4', '#fb3b50', '#8f0f33', '#ffffff', '#d81f42'],
+  ['#e9c8ff', '#a34ffc', '#541aa6', '#ffffff', '#7d2ddb'],
+  ['#ffe0a3', '#ff8c1a', '#a84300', '#ffffff', '#e86a00'],
+  ['#4d5688', '#252c58', '#0a0d2b', '#ffd23a', '#ffd23a'],
+  ['#fff8c4', '#ffc41c', '#a85f00', '#ffffff', '#ee8d00'],
+];
+
+/** An arcade token. `n` is its number, from 1. */
+export function tokenArt(n) {
+  const [disc, rim, side, notch, mark] = TOKEN_LOOK[n - 1];
+  const notches = Array.from({ length: 8 }, (_, i) => `<rect x="27" y="4.5" width="10" height="8.5" rx="2" fill="${notch}" transform="rotate(${i * 45} 32 32)"/>`).join('');
+  return `<svg class="token" viewBox="0 0 64 68" aria-hidden="true">${dot(32, 36, 31, K)}${dot(32, 32, 31, K)}${dot(32, 36, 28, side)}${dot(32, 32, 28, rim)}${notches}${dot(32, 32, 18.5, side)}${dot(32, 33, 17, disc)}<path d="${starPath(32, 34, 11.5, 0.52)}" fill="${mark}" stroke="${mark}" stroke-width="3" stroke-linejoin="round"/></svg>`;
 }
 
 export const ICONS = Object.keys(UI);

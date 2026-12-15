@@ -1,11 +1,12 @@
 // Every sheet and full-color screen outside the board and the shop.
 import * as E from './engine.js';
-import { blockCanvas, patternCanvas } from './art.js';
+import { blockCanvas, mapCanvas, patternCanvas } from './art.js';
 import {
-  BOOSTER, BOSSES, COLORS, DIFFICULTIES, EFFECT, FINAL_BOSS, KITS, LAST_STAGE, PATTERNS, POWER, POWERS, TIERS, TILE, TILES,
-  goalFor, levelName,
+  BOOSTER, BOSSES, COLORS, EFFECT, FINAL_BOSS, LAST_STAGE, PATTERNS, POWER, POWERS, TIERS, TILE, TILES, TOKENS,
+  levelName, tokenRules,
 } from './content.js';
-import { icon, sticker } from './icons.js';
+import { icon, sticker, tokenArt } from './icons.js';
+import { MAPS } from './maps.js';
 import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
 import { dailyText, eraseAll, isOpen, loadRun, meta, saveMeta, today } from './store.js';
@@ -27,14 +28,6 @@ export function titleState() {
   const going = daily?.daily === date;
   const note = going ? `At ${when(daily)}` : !done ? 'New!' : done.won ? 'Won!' : `Got to ${when(done)}`;
   return { run, date, done: going ? null : done, going, note, installed: isInstalled(), level: run && when(run) };
-}
-
-/** Play: straight into a game while there is nothing to choose yet. */
-export function newGame(app) {
-  if (KITS.filter(isOpen).length > 1 || meta.difficulty > 1) { setup(app); return; }
-  const old = loadRun('run');
-  const go = () => app.start({ kit: 'classic', difficulty: 1 });
-  if (old) confirm('Start over?', `This replaces your run at level ${when(old)}.`, 'New run', go); else go();
 }
 
 function confirm(title, text, yes, then, back = () => {}) {
@@ -75,98 +68,109 @@ export function install(app) {
 
 // ================================================================ a new run
 
-// What each kit's card shows: a few of its blocks, or a sticker.
-const KIT_LOOK = {
-  classic: { back: ['#7be3ff', '#2a95f8'], blocks: [['t1', 4], ['q2', 1], ['l1', 2], ['s1', 0]] },
-  long: { back: ['#ffe25a', '#ffb01c'], blocks: [['h3', 0], ['v3', 3], ['r23', 2], ['q3', 4]] },
-  twotone: { back: ['#b98bff', '#7a3ff0'], blocks: [['c1', 3], ['t3', 0], ['z2', 0], ['q2', 3]] },
-  small: { back: ['#ffb96b', '#f8791c'], blocks: [['dot', 3], ['h2', 2], ['c3', 4], ['v2', 1]] },
-  bigshelf: { back: ['#9af07a', '#2fbf4c'], art: 'shelf' },
-  saver: { back: ['#7be3ff', '#2a95f8'], art: 'piggy' },
-};
+const tokenOf = (n) => TOKENS[n - 1];
+/** The rules of token `n`, as a row of little labels. The newest one stands out. */
+const pills = (n) => tokenRules(n).map((rule) => `<i class="${rule === tokenOf(n).rule ? 'new' : ''}">${rule}</i>`).join('');
 
+/** Every run starts here: choose a map, then a token. */
 export function setup(app) {
   const old = loadRun('run');
-  let k = Math.max(0, KITS.findIndex((x) => x.id === meta.last?.kit && isOpen(x)));
-  let hard = Math.min(meta.last?.difficulty || 1, meta.difficulty);
+  let k = Math.max(0, MAPS.findIndex((map) => map.id === meta.last?.map && isOpen(map)));
+  let token = Math.min(meta.last?.difficulty || 1, meta.token);
+  const locked = (n) => n > meta.token;
+  /** Why this can't be played yet, or nothing. */
+  const blocked = () => (!isOpen(MAPS[k]) ? `${MAPS[k].unlock.text} to open this map.` : locked(token) ? `Win with the ${tokenOf(token - 1).name} to open this one.` : '');
 
   const cover = openCover('setup', `
     <header class="head"><button class="candy blue knob" data-do="back" aria-label="Back">${icon('back')}</button><h2 class="fat">New run</h2></header>
-    <div class="carousel"><button class="candy knob" data-do="turn" data-arg="-1" aria-label="Previous kit">${icon('left')}</button><div class="kitbox"></div><button class="candy knob" data-do="turn" data-arg="1" aria-label="Next kit">${icon('right')}</button></div>
-    <div class="dots">${KITS.map(() => '<i></i>').join('')}</div>
-    <div class="hard"><h3 class="fat">Difficulty</h3><div class="steps5">${DIFFICULTIES.map(({ n }) => `<button data-do="hard" data-arg="${n}" data-quiet aria-label="Difficulty ${n}${n > meta.difficulty ? ', locked' : ''}" class="${n > meta.difficulty ? 'locked' : ''}">${n > meta.difficulty ? icon('lock') : n}</button>`).join('')}</div><p></p></div>
+    <div class="carousel"><button class="candy knob" data-do="turn" data-arg="-1" aria-label="Previous map">${icon('left')}</button><div class="mapbox"></div><button class="candy knob" data-do="turn" data-arg="1" aria-label="Next map">${icon('right')}</button></div>
+    <div class="dots">${MAPS.map((map) => `<i class="${isOpen(map) ? '' : 'shut'}"></i>`).join('')}</div>
+    <div class="tokens">${TOKENS.map(({ n, name }) => `<button data-do="token" data-arg="${n}" data-quiet aria-label="${name}${locked(n) ? ', locked' : ''}" class="${locked(n) ? 'locked' : ''}">${tokenArt(n)}${locked(n) ? icon('lock') : ''}</button>`).join('')}</div>
+    <div class="rules"></div>
     <button class="candy go big" data-do="go" data-quiet><span>Start</span></button>
-    <p class="fine">${old ? `This replaces your run at level ${when(old)}.` : ''}</p>`, {
+    <p class="fine">${old ? `This replaces your run at level ${when(old)}.` : 'Each token is harder than the one before.'}</p>`, {
     back: () => { closeCover(); app.title.enter(false); },
     turn: (dir) => turn(Number(dir)),
-    hard: (n) => {
-      if (n > meta.difficulty) { sound.deny(); toast(`Win at difficulty ${n - 1} to open this one.`); return; }
-      sound.tap();
-      hard = Number(n);
-      paintHard();
+    token: (n, node) => {
+      token = Number(n);
+      sound.flip(token % 4);
+      buzz.go(6);
+      paintToken();
+      move($('.token', node), [{ transform: 'none' }, { transform: 'translateY(-12px) rotateY(180deg)', offset: 0.45 }, { transform: 'rotateY(360deg)' }], { duration: 420, easing: 'ease-out' });
+      $$('.rules i', cover).forEach((pill, i) => move(pill, [{ transform: 'scale(0)' }, { transform: 'none' }], { duration: 260, delay: i * 35, fill: 'backwards' }));
     },
     go: () => {
-      const kit = KITS[k];
-      if (!isOpen(kit)) { sound.deny(); toast(`${kit.unlock.text} to open this kit.`); return; }
+      const why = blocked();
+      if (why) { sound.deny(); buzz.go([20, 30, 20]); toast(why); return; }
+      meta.last = { map: MAPS[k].id, difficulty: token };
       sound.level();
-      meta.last = { kit: kit.id, difficulty: hard };
       app.start(meta.last);
     },
   });
+  const box = $('.mapbox', cover);
 
   const card = () => {
-    const kit = KITS[k];
-    const open = isOpen(kit);
-    const look = KIT_LOOK[kit.id];
+    const map = MAPS[k];
+    const open = isOpen(map);
+    const won = meta.won[map.id];
     const node = document.createElement('div');
-    node.className = `kit ${open ? '' : 'locked'}`;
-    node.style.cssText = `--a:${look.back[0]};--b:${look.back[1]}`;
-    node.innerHTML = `<div class="face"><span class="art"></span><h3 class="fat">${kit.name}</h3></div><p>${open ? kit.text : `${kit.unlock.text} to open this kit.`}</p>`;
-    const art = $('.art', node);
-    if (!open) art.innerHTML = icon('lock');
-    else if (look.art) art.innerHTML = `<span class="solo">${sticker(look.art)}</span>`;
-    else { art.classList.add('set'); for (const [shape, color] of look.blocks) art.append(blockCanvas({ shape, color }, 66, 3)); }
+    node.className = `map ${open ? '' : 'locked'}`;
+    node.style.cssText = `--a:${map.back[0]};--b:${map.back[1]}`;
+    node.innerHTML = `<div class="face"><span class="art"></span><h3 class="fat">${map.name}</h3>${won ? `<span class="won" aria-label="Won with the ${tokenOf(won).name}">${tokenArt(won)}</span>` : ''}${open ? '' : icon('lock')}</div><p>${open ? words(map.text) : `${map.unlock.text} to open this map.`}</p>`;
     return node;
   };
   const paint = (dir = 0) => {
-    const box = $('.kitbox', cover);
-    const was = box.firstElementChild;
+    const was = box.lastElementChild;
     const now = card();
     box.append(now);
+    const art = $('.art', now);
+    art.append(mapCanvas(MAPS[k], art.clientWidth, art.clientHeight));
     if (dir && was) {
       move(now, [{ transform: `translateX(${dir * 115}%) rotate(${dir * 12}deg)` }, { transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.3, 1.35, .5, 1)' });
-      move(was, [{ transform: 'none', opacity: 1 }, { transform: `translateX(${-dir * 115}%) rotate(${-dir * 12}deg)`, opacity: 0 }], { duration: 240, easing: 'ease-in', fill: 'forwards' }).onfinish = () => was.remove();
+      move(art.firstChild, [{ transform: 'scale(.6)' }, { transform: 'none' }], { duration: 420, delay: 70, fill: 'backwards' });
+      move(was, [{ transform: was.style.transform || 'none', opacity: 1 }, { transform: `translateX(${-dir * 115}%) rotate(${-dir * 12}deg)`, opacity: 0 }], { duration: 240, easing: 'ease-in', fill: 'forwards' }).onfinish = () => was.remove();
     } else was?.remove();
     $$('.dots i', cover).forEach((dot, i) => dot.classList.toggle('on', i === k));
-    $('[data-do="go"]', cover).classList.toggle('off', !isOpen(KITS[k]));
+    paintStart();
   };
-  const paintHard = () => {
-    $$('.steps5 button', cover).forEach((b) => b.classList.toggle('on', Number(b.dataset.arg) === hard));
-    $('.hard p', cover).textContent = DIFFICULTIES[hard - 1].text;
+  const paintToken = () => {
+    $$('.tokens button', cover).forEach((b) => b.classList.toggle('on', Number(b.dataset.arg) === token));
+    const { name, rule, text: normal } = tokenOf(token);
+    $('.rules', cover).innerHTML = `${tokenArt(token)}<div><h3>${name}</h3><p>${locked(token) ? `<i class="new">${rule}</i><span>Win with the ${tokenOf(token - 1).name} to open it.</span>` : pills(token) || normal}</p></div>`;
+    paintStart();
   };
-  const turn = (dir) => { k = (k + dir + KITS.length) % KITS.length; buzz.go(6); paint(dir); };
+  const paintStart = () => $('[data-do="go"]', cover).classList.toggle('off', !!blocked());
+  const turn = (dir) => { k = (k + dir + MAPS.length) % MAPS.length; buzz.go(6); paint(dir); };
 
-  // Swiping the card works too.
+  // The card follows a finger, and goes when it is pulled far enough.
   let from = null;
-  const box = $('.kitbox', cover);
   box.addEventListener('pointerdown', (e) => { from = e.clientX; box.setPointerCapture(e.pointerId); });
-  box.addEventListener('pointerup', (e) => { if (from !== null && Math.abs(e.clientX - from) > 36) { sound.back(); turn(e.clientX < from ? 1 : -1); } from = null; });
+  box.addEventListener('pointermove', (e) => { if (from !== null) box.lastElementChild.style.transform = `translateX(${e.clientX - from}px) rotate(${(e.clientX - from) * 0.04}deg)`; });
+  const letGo = (e) => {
+    if (from === null) return;
+    const far = e.type === 'pointerup' ? e.clientX - from : 0;
+    from = null;
+    if (Math.abs(far) > 36) { sound.back(); turn(far < 0 ? 1 : -1); return; }
+    const node = box.lastElementChild;
+    move(node, [{ transform: node.style.transform || 'none' }, { transform: 'none' }], { duration: 300 });
+    node.style.transform = '';
+  };
+  box.addEventListener('pointerup', letGo);
+  box.addEventListener('pointercancel', letGo);
   paint();
-  paintHard();
+  paintToken();
 }
 
 // ================================================================ before a level
 
 export function stageIntro(app) {
   const { run } = app;
-  const goals = [0, 1, 2].map((r) => goalFor(run.stage, r, run.difficulty));
-  if (run.boss.quirks.includes('giant')) goals[2] = Math.round(goals[2] * 1.5);
-  const stop = (r) => `<div class="stop ${r === 0 ? 'now' : ''}" style="--i:${r}"><b class="fat">${levelName(run.stage, r)}</b><span class="pic">${r < 2 ? icon('star') : sticker(run.boss.id)}</span><small>Goal</small><strong>${fmt(goals[r])}</strong></div>`;
+  const stop = (r) => `<div class="stop ${r === 0 ? 'now' : ''}" style="--i:${r}"><b class="fat">${levelName(run.stage, r)}</b><span class="pic">${r < 2 ? icon('star') : sticker(run.boss.id)}</span><small>Goal</small><strong>${fmt(E.goalOf(run, r))}</strong></div>`;
   openCover('stage', `
     <h2 class="fat headline">Stage ${run.stage}</h2>
-    <p class="say">${run.daily ? 'Daily run' : run.stage <= LAST_STAGE ? `${run.stage} of ${LAST_STAGE}` : 'Endless'}</p>
+    <p class="say">${tokenArt(run.difficulty)} ${run.daily ? 'Daily run' : run.stage <= LAST_STAGE ? `${run.stage} of ${LAST_STAGE}` : 'Endless'} · ${E.mapOf(run).name}</p>
     <div class="path">${stop(0)}${stop(1)}${stop(2)}</div>
-    <div class="told"><span>The boss is <b class="k-g">${E.bossName(run.boss)}</b>.<br>${E.bossLines(run.boss).join(' ')}</span></div>
+    <div class="told"><span>The boss is <b class="k-g">${E.bossName(run.boss)}</b>.<br>${E.bossLines(run).join(' ')}</span></div>
     <button class="candy go big" data-do="go"><span>Let’s go!</span></button>`, { go: () => app.begin() });
   for (let i = 0; i < 3; i++) setTimeout(() => { if (coverOpen()) sound.flip(i); }, 260 + i * 130);
 }
@@ -175,7 +179,7 @@ export function bossIntro(app) {
   const { run } = app;
   const cover = openCover('sour', `
     <h2 class="fat headline">Boss level ${when(run)}</h2><span class="boss">${sticker(run.boss.id)}</span>
-    <h2 class="fat bossname">${E.bossName(run.boss)}</h2><p class="say">${E.bossLines(run.boss).join(' ')}</p><p class="say">Goal: <b>${fmt(run.level.goal)}</b></p>
+    <h2 class="fat bossname">${E.bossName(run.boss)}</h2><p class="say">${E.bossLines(run).join(' ')}</p><p class="say">Goal: <b>${fmt(run.level.goal)}</b></p>
     <button class="candy red big" data-do="go"><span>Let’s go!</span></button>`, { go: () => app.begin() }, 0.14);
   sound.boss();
   setTimeout(() => {
@@ -238,15 +242,15 @@ export function over(app) {
     ? `<button class="candy go" data-do="share">${icon('share')}<span>Share</span></button>`
     : '<button class="candy go" data-do="again"><span>New run</span></button>'}</div>`, {
     title: () => app.quit(),
-    again: () => { if (KITS.filter(isOpen).length > 1 || meta.difficulty > 1) app.quit(() => setup(app)); else newGame(app); },
+    again: () => app.quit(() => setup(app)),
     share: () => share(dailyText(run.daily, meta.daily[run.daily])),
   }, 0.14);
 }
 
 export function victory(app) {
   const { run } = app;
-  const next = run.difficulty < DIFFICULTIES.length && meta.difficulty === run.difficulty + 1 ? `Difficulty ${run.difficulty + 1} is open.` : '';
-  openCover('win super', `
+  const next = run.opened ? `You can play with the ${tokenOf(run.opened).name} now!` : '';
+  openCover('win super final', `
     <h2 class="fat headline">You win!</h2><span class="boss beaten">${sticker('king')}</span>
     <p class="say">The Block King is beaten. ${next}</p>${results(run)}
     <div class="acts"><button class="candy blue" data-do="finish"><span>Finish</span></button><button class="candy go" data-do="more"><span>Keep going</span></button></div>
@@ -372,7 +376,10 @@ export function boosterSheet(app, i) {
 export function menu(app) {
   const back = () => { closeSheet(); app.refresh(); };
   const again = () => menu(app);
+  const { run } = app;
+  const map = E.mapOf(run);
   openSheet('Paused', `
+    <div class="rules">${tokenArt(run.difficulty)}<div><h3>${map.name}<small>${tokenOf(run.difficulty).name}</small></h3><span>${words(map.text)}</span>${pills(run.difficulty) ? `<p>${pills(run.difficulty)}</p>` : ''}</div></div>
     <button class="candy go" data-do="back"><span>Keep playing</span></button>
     <div class="duo"><button class="candy blue stack" data-do="bag">${icon('bag')}<span>Your bag</span></button><button class="candy blue stack" data-do="help">${icon('help')}<span>How to play</span></button></div>
     <div class="duo"><button class="candy blue stack" data-do="settings">${icon('gear')}<span>Settings</span></button><button class="candy blue stack" data-do="quit">${icon('check')}<span>Save and quit</span></button></div>
@@ -408,7 +415,7 @@ export function settings(app, back = () => {}) {
         if (key === 'buzz') buzz.go(20);
         if (key === 'sound') sound.level();
       },
-      erase: () => confirm('Erase all?', 'This deletes your runs, records, kits and stickers from this phone. It can’t be undone.', 'Erase', () => { eraseAll(); location.reload(); }, () => settings(app, back)),
+      erase: () => confirm('Erase all?', 'This deletes your runs, records, maps, tokens and stickers from this phone. It can’t be undone.', 'Erase', () => { eraseAll(); location.reload(); }, () => settings(app, back)),
     },
   });
 }
@@ -418,19 +425,32 @@ export function book() {
   const bosses = [...BOSSES, FINAL_BOSS];
   const beaten = bosses.filter((b) => meta.bosses.includes(b.id)).length;
   const blank = '<span class="tile blank">?</span>';
-  openSheet('Stickers', `<div class="scroll book">
+  const paper = openSheet('Stickers', `<div class="scroll book">
     ${TIERS.map((name, tier) => {
     const list = TILES.filter((t) => t.tier === tier);
-    return `<h3>${name} tiles<small>${list.filter((t) => meta.tiles.includes(t.id)).length} of ${list.length}</small></h3><div class="wall">${list.map((t) => (meta.tiles.includes(t.id) ? `<button data-do="tile" data-arg="${t.id}" aria-label="${t.name}">${chip(t.id, `t${t.tier}`)}</button>` : blank)).join('')}</div>`;
+    return `<h3>${name} tiles<small>${list.filter((t) => meta.tiles.includes(t.id)).length} of ${list.length}</small></h3><div class="wall">${list.map((t) => (meta.tiles.includes(t.id) ? `<button data-tile="${t.id}" aria-label="${t.name}">${chip(t.id, `t${t.tier}`)}</button>` : blank)).join('')}</div>`;
   }).join('')}
-    <h3>Bosses beaten<small>${beaten} of ${bosses.length}</small></h3><div class="wall four">${bosses.map((b) => (meta.bosses.includes(b.id) ? `<button data-do="boss" data-arg="${b.id}" aria-label="${b.name}">${sticker(b.id)}</button>` : blank)).join('')}</div>
-    </div><p class="lead">${have || beaten ? `You have ${have + beaten} of ${TILES.length + bosses.length}. Tap one to read about it.` : 'Buy tiles and beat bosses to fill this book.'}</p>`, {
-    onDismiss: () => {}, cls: 'tall',
-    actions: {
-      tile: (id, b) => { const d = TILE[id]; bump(b, 1.2); toast(`<b>${d.name}</b><span class="kind t${d.tier}">${TIERS[d.tier]}</span><br>${words(d.text({ n: d.n ?? 0 }))}`, 3800); },
-      boss: (id, b) => { const d = bosses.find((x) => x.id === id); bump(b, 1.2); toast(`<b>${d.name}</b>${d.text.replace('{color}', 'One color of')}`, 3400); },
-    },
-  });
+    <h3>Bosses beaten<small>${beaten} of ${bosses.length}</small></h3><div class="wall four">${bosses.map((b) => (meta.bosses.includes(b.id) ? `<button data-boss="${b.id}" aria-label="${b.name}">${sticker(b.id)}</button>` : blank)).join('')}</div>
+    </div><div class="foot"></div>`, { onDismiss: () => {}, cls: 'tall' });
+
+  // What the chosen sticker does stands below, until something else is pressed.
+  let chosen = null;
+  const choose = (node) => {
+    chosen?.classList.remove('on');
+    chosen = node === chosen ? null : node;
+    if (!chosen) {
+      $('.foot', paper).innerHTML = `<p class="lead">${have || beaten ? `You have ${have + beaten} of ${TILES.length + bosses.length}. Tap one to read about it.` : 'Buy tiles and beat bosses to fill this book.'}</p>`;
+      return;
+    }
+    chosen.classList.add('on');
+    bump(chosen, 1.2);
+    sound.tap();
+    const { tile, boss } = chosen.dataset;
+    const d = tile ? TILE[tile] : bosses.find((b) => b.id === boss);
+    $('.foot', paper).innerHTML = `<p><b>${d.name}<span class="kind ${tile ? `t${d.tier}` : ''}">${tile ? TIERS[d.tier] : 'Boss'}</span></b>${words(tile ? d.text({ n: d.n ?? 0 }) : d.book || d.text)}</p>`;
+  };
+  paper.addEventListener('click', (e) => { if (!e.target.closest('.foot')) choose(e.target.closest('.wall button')); });
+  choose(null);
 }
 
 export function help(back = () => {}) {
@@ -438,10 +458,12 @@ export function help(back = () => {}) {
     ['single', 'Pop lines', 'Drag all three blocks from your tray onto the board to get the next tray. Fill a whole row or column and it pops.'],
     ['eq', 'Points × Boost', 'Every pop scores <b class="k-p">Points</b> × <b class="k-b">Boost</b>. Points come from the squares. Boost comes from popping many lines at once, so four together beat four apart by a mile.'],
     ['lamps', 'Combos', 'Pop again within three blocks to grow your combo. Every step adds <b class="k-b">Boost</b>.'],
-    ['swap', 'Swaps', 'Drag a block onto Swap to trade it for a new one. If nothing fits, skip to the next tray.'],
+    ['swap', 'Swaps', 'Tap Swap, then the block you want to trade for a new one. If nothing fits, skip to the next tray.'],
+    ['hammer', 'Boosters', 'The round slots beside your tiles hold boosters. Each one works once: tap it when you need it. Find more in Booster Packs.'],
     ['doubleup', 'Goals', 'Reach the goal before your trays run out. Then cash in, with 1 coin for every unused tray, or keep going: double the goal is a Superpop and wins a booster. Your run is safe either way.'],
-    ['magnet', 'The shop', 'Tiles do something on every pop, from left to right. The Superpower lasts the whole run. Packs let you pick a new block, an effect or a pattern to level up.'],
+    ['magnet', 'The shop', 'Tiles do something on every pop, from left to right. The Superpower lasts the whole run. Packs let you pick a new block, an effect, a pattern to level up or a booster.'],
     ['slimeball', 'Bosses', 'The third level of every stage is a boss with a trick up its sleeve. Beat the Block King in stage 7 to win the run.'],
+    ['token', 'Maps and tokens', 'Every run starts with a map and a token. Maps are boards with their own shape and rules, and more of them open as you get further. Each token makes the game harder. Win with the last one you have to open the next.'],
   ];
   const paper = openSheet('How to play', `<div class="scroll">${parts.map(([art, name, text]) => `<section class="tip"><span class="pic" data-art="${art}"></span><span><h3>${name}</h3><p>${text}</p></span></section>`).join('')}</div><button class="candy go" data-do="ok"><span>Got it</span></button>`, { onDismiss: back, cls: 'tall', actions: { ok: () => { closeSheet(); back(); } } });
   const art = {
@@ -449,10 +471,11 @@ export function help(back = () => {}) {
     eq: () => '<span class="eq"><b class="p">40</b><b class="b">5</b></span>',
     lamps: () => '<span class="lamps"><i class="on"></i><i class="on"></i><i></i></span>',
     swap: () => icon('swap'),
+    token: () => tokenArt(3),
   };
   for (const node of $$('[data-art]', paper)) {
     const id = node.dataset.art;
-    const got = art[id] ? art[id]() : id === 'slimeball' ? sticker(id) : chip(id, id === 'doubleup' ? 'round' : 't2');
+    const got = art[id] ? art[id]() : id === 'slimeball' ? sticker(id) : chip(id, BOOSTER[id] ? 'round' : 't2');
     if (typeof got === 'string') node.innerHTML = got; else node.append(got);
   }
 }
