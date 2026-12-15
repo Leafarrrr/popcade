@@ -1,34 +1,31 @@
-// The board screen: dragging shapes, and playing back what the engine says happened.
+// The board screen: dragging blocks, and playing back what the rules say happened.
 //
 // The engine finishes a move at once and returns events. This file keeps its own copy of
 // what is on screen (`view`) and walks it through those events, so the rules never wait
 // for an animation and an animation can always be skipped.
 import * as E from './engine.js';
-import { PAINT, drawCat, drawShape, tileSprite } from './art.js';
-import { DAYS, PATTERN, SLOTS, SUPPLY, TOOL, fmtTimes } from './content.js';
-import { FX } from './fx.js';
-import { icon } from './icons.js';
+import { FONT, INK, PAINT, paintOf, square } from './art.js';
+import { BOOSTER, EFFECT, PATTERN, TILE, levelName } from './content.js';
+import { calm, clamp, coinArt, out, rnd, spring } from './fx.js';
+import { icon, sticker, stickerImage } from './icons.js';
 import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
-import { meta, saveMeta } from './store.js';
-import { $, bump, coins, deg, fillShelf, fmt, fmtFire, patronTile, toast } from './ui.js';
+import { meta } from './store.js';
+import { $, bump, fillShelf, fmt, fmtBoost, middle, move, toast, wireShelf } from './ui.js';
 
-const PLATE = 6;            // space around the grid, in CSS pixels
-const LIFT = 58;            // gap between a finger and the shape above it
-const REACH = 0.24;         // the shape travels this much further than the finger, going up
+const FRAME = 14;           // the strip of bulbs around the board, in CSS pixels
+const LIFT = 58;            // gap between a finger and the block above it
+const REACH = 0.24;         // the block travels this much further than the finger, going up
 
-const ease = (p) => 1 - (1 - p) ** 3;
-const overshoot = (p) => 1 + 2.4 * (p - 1) ** 3 + 1.4 * (p - 1) ** 2;
-const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+const SHOUT = {             // the colors of the burst behind each pattern's name
+  single: ['#1eb2ff', '#a8ecff'], double: ['#2fc94d', '#b8ff9a'], cross: ['#ff8d1a', '#ffe08a'],
+  triple: ['#a34ffc', '#e2bdff'], quad: ['#fb3b50', '#ffb3a6'], megapop: ['#ffb31a', '#fff6a8'],
+};
+const KIND = { points: ['#ffffff', '#8fdcff'], boost: ['#ffffff', '#ffb0a8'], times: ['#fff6b0', '#ffc41c'], coin: ['#fff6b0', '#ffd21c'] };
 
 /** Runs steps one after another, each followed by a pause. */
 class Sequence {
-  constructor(done) {
-    this.steps = [];
-    this.busy = false;
-    this.speed = 1;
-    this.done = done;
-  }
+  constructor(done) { this.steps = []; this.busy = false; this.speed = 1; this.done = done; }
 
   push(ms, fn) {
     this.steps.push([ms, fn]);
@@ -37,17 +34,13 @@ class Sequence {
 
   next() {
     const step = this.steps.shift();
-    if (!step) {
-      this.busy = false;
-      this.done();
-      return;
-    }
+    if (!step) { this.busy = false; this.done(); return; }
     this.busy = true;
     step[1](false);
     this.timer = setTimeout(() => this.next(), step[0] / this.speed);
   }
 
-  /** Jump to the end: every remaining step runs now, with few effects or none. */
+  /** Jump to the end: every remaining step runs now, without effects. */
   flush() {
     clearTimeout(this.timer);
     const rest = this.steps;
@@ -56,42 +49,46 @@ class Sequence {
     for (const [, fn] of rest) fn(true);
   }
 
-  clear() {
-    clearTimeout(this.timer);
-    this.steps = [];
-    this.busy = false;
-  }
+  clear() { clearTimeout(this.timer); this.steps = []; this.busy = false; }
 }
 
 export class Play {
   constructor(app) {
     this.app = app;
+    this.fx = app.fx;
     this.root = $('#play');
-    this.node = Object.fromEntries(['day', 'slot', 'coins', 'heat', 'target', 'fill', 'quirk', 'sum', 'call', 'eq', 'clay', 'fire', 'shelf', 'wrap', 'board', 'rack', 'tray', 'notice', 'bin', 'tosses', 'trays', 'bag', 'left', 'menu'].map((id) => [id, $(`#${id}`)]));
+    this.node = Object.fromEntries(['level', 'coins', 'score', 'goalbar', 'goal', 'fill', 'sum', 'call', 'eq', 'points', 'boost', 'shelf', 'wrap', 'board', 'rack', 'tray', 'hint', 'notice', 'choice', 'bin', 'swaps', 'trays', 'left', 'bossbar'].map((id) => [id, $(`#${id}`)]));
     this.g = this.node.board.getContext('2d');
     this.tg = this.node.tray.getContext('2d');
-    this.fx = new FX($('#fx'));
     this.plate = document.createElement('canvas');
     this.seq = new Sequence(() => this.settled());
+    this.base = 1;            // how fast scoring plays; the settings can raise it
     this.anims = new Map();
-    this.turn = null;
-    this.drag = null;
-    this.back = null;
-    this.aim = null;
-    this.running = false;
-    this.view = { board: Array(E.CELLS).fill(null), cat: -1, tray: [], heat: 0, coins: 0, streak: 0, grace: 3, no: 0, max: 8, tosses: 0, left: 0, hot: new Set(), dealt: 0 };
+    this.waves = [];
+    this.bulbs = [];
+    this.party = 0;
+    this.eqNo = this.eqSeen = 0;
+    this.coinNo = this.coinSeen = 0;
+    this.view = { board: Array(E.CELLS).fill(null), cat: -1, tray: [], born: [], score: 0, coins: 0, combo: 0, grace: 3, no: 0, max: 8, swaps: 0, left: 0 };
 
-    this.node.menu.innerHTML = `<span class="ui">${icon('menu')}</span>`;
-    $('.pic', this.node.bin).innerHTML = icon('bin');
-    $('.pic', this.node.bag).innerHTML = icon('bag');
+    $('.pic', this.node.bin).innerHTML = icon('swap');
+    $('.pic', $('#bag')).innerHTML = icon('bag');
+    $('.pic', $('#menu')).innerHTML = icon('pause');
 
     this.node.tray.addEventListener('pointerdown', (e) => this.grab(e));
     this.node.board.addEventListener('pointerdown', (e) => this.aimAt(e, true));
-    window.addEventListener('pointermove', (e) => (this.aim ? this.aimAt(e) : this.move(e)));
-    window.addEventListener('pointerup', (e) => (this.aim ? this.aimDone(e) : this.drop(e)));
-    window.addEventListener('pointercancel', (e) => this.drop(e, true));
-    this.node.bin.addEventListener('click', () => toast(this.run.firing.tosses > 0 ? 'Drag a shape here to swap it for a new one.' : 'No tosses left this firing.'));
-    this.loop = this.loop.bind(this);
+    window.addEventListener('pointermove', (e) => { this.move(e); this.aimAt(e); });
+    window.addEventListener('pointerup', (e) => { this.drop(e); this.aimDone(); });
+    window.addEventListener('pointercancel', (e) => { this.drop(e, true); this.aimDone(true); });
+    this.node.bin.addEventListener('click', () => { if (this.run) toast(this.run.level.swaps > 0 ? 'Drag a block here to swap it for a new one.' : 'No swaps left this level.'); });
+    wireShelf(this.node.shelf, {
+      run: () => this.run,
+      free: () => !this.drag && !this.seq.busy,
+      tile: (uid) => { if (!this.drag) { this.finish(); this.app.tileInfo(uid); } },
+      booster: (i) => { if (!this.drag) { this.finish(); this.app.boosterInfo(i); } },
+      moved: () => { this.app.save(); this.paintShelf(); this.app.settled(); },
+    });
+    this.fx.hooks.add((now) => this.frame(now));
   }
 
   // ============================================================ screen state
@@ -101,111 +98,147 @@ export class Play {
     this.run = run;
     this.seq.clear();
     this.anims.clear();
-    this.fx.clear();
-    this.turn = this.drag = this.back = this.aim = null;
+    this.waves = [];
+    this.drag = this.back = this.aim = null;
+    this.fx.held = null;
+    this.party = 0;
     this.node.notice.hidden = true;
-    this.node.day.textContent = DAYS[(run.day - 1) % 7];
-    this.node.slot.textContent = run.day > 7 ? `${SLOTS[run.slot]}, day ${run.day}` : SLOTS[run.slot];
-    const { quirks } = run.firing;
-    this.node.quirk.hidden = !quirks.length;
-    if (quirks.length) this.node.quirk.innerHTML = `${patronTile(run.patron.id)}<span><b>${E.patronName(run.patron)}</b> ${E.patronLines(run.patron).join(' ')}</span>`;
+    this.node.choice.hidden = true;
+    this.node.hint.hidden = true;
+    this.view.born = [];
+    this.node.level.textContent = levelName(run.stage, run.round);
+    const boss = run.level.quirks.length > 0;
+    this.node.bossbar.hidden = !boss;
+    if (boss) this.node.bossbar.innerHTML = `${sticker(run.boss.id)}<span><b>${E.bossName(run.boss)}</b>${E.bossLines(run.boss).join(' ')}</span>`;
+    this.setScore(run.level.score);
     this.sync();
     this.layout();
+  }
+
+  /** Stop everything: another screen is taking over. */
+  leave() {
+    this.seq.clear();
+    this.drag = this.back = this.aim = null;
+    this.fx.held = null;
+    cancelAnimationFrame(this.counting);
+    clearTimeout(this.blink);
+    this.hint('');
   }
 
   /** Copy the engine's state to the screen. */
   sync() {
     const { run, view: v } = this;
-    const f = run.firing;
-    v.board = f.board.map((cell) => (cell ? { ...cell } : null));
-    v.hot.clear();
+    const f = run.level;
+    v.board = f.board.map((cell) => (cell && run.phase !== 'over' ? { ...cell } : null));
     v.cat = f.cat;
     v.tray = [...f.tray];
-    v.streak = f.streak;
+    v.combo = f.combo;
     v.grace = f.grace || E.graceSize(run);
     v.no = f.trayNo;
     v.max = f.trayMax;
-    v.tosses = f.tosses;
-    v.left = f.deck.length;
+    v.swaps = f.swaps;
+    v.left = f.trayMax ? f.deck.length : run.bag.length; // before the level starts every block is in the bag
     v.coins = run.coins;
-    this.setHeat(f.heat);
+    this.coinSeen = ++this.coinNo;
+    if (f.score !== v.score) this.setScore(f.score); // otherwise leave the count-up running
     this.paintHud();
     this.idleCall();
     this.paintShelf();
     this.wake();
   }
 
+  /** The shelf stays away until there is something on it, so the first level starts simple. */
+  paintShelf() {
+    const { run } = this;
+    const { shelf } = this.node;
+    const was = shelf.hidden ? 0 : shelf.childElementCount;
+    shelf.hidden = !run.tiles.length && !run.boosters.length && run.stage === 1;
+    fillShelf(shelf, run);
+    if (was !== (shelf.hidden ? 0 : shelf.childElementCount) && this.cell) this.layout();
+  }
+
+  /** The score the bar fills up to: twice the goal once the player keeps going. */
+  get aimFor() { const f = this.run.level; return f.over ? f.goal * 2 : f.goal; }
+
   paintHud() {
     const { node: n, view: v, run } = this;
-    const f = run.firing;
-    n.coins.innerHTML = coins(v.coins);
-    n.tosses.textContent = v.tosses;
-    n.bin.classList.toggle('none', v.tosses <= 0);
+    n.coins.innerHTML = `${icon('coin')}${v.coins}`;
+    n.swaps.textContent = v.swaps;
+    n.bin.classList.toggle('none', v.swaps <= 0);
     n.left.textContent = v.left;
-    if (f.over && run.phase === 'play') {
-      const spare = f.trayMax - f.trayNo;
-      n.trays.innerHTML = `<button class="btn" data-do="seal">Seal now${spare ? ` +${spare}` : ''}</button>`;
-    } else {
-      const pips = v.max <= 14 ? `<span class="pips">${Array.from({ length: v.max }, (_, i) => `<i class="${i + 1 < v.no ? 'used' : i + 1 === v.no ? 'now' : ''}"></i>`).join('')}</span>` : '';
-      n.trays.innerHTML = `<span>Tray ${Math.max(1, v.no)} of ${v.max || 8}</span>${pips}`;
-    }
-    n.target.textContent = deg(f.over ? f.target * 2 : f.target);
-    n.target.previousSibling.textContent = f.over ? 'Overkiln ' : 'Target ';
+    const left = Math.max(0, v.max - v.no);
+    const pips = v.max <= 14 ? `<span class="pips">${Array.from({ length: v.max }, (_, i) => `<i class="${i + 1 < v.no ? 'used' : i + 1 === v.no ? 'now' : ''}"></i>`).join('')}</span>` : '';
+    n.trays.innerHTML = !v.max ? '' : run.level.over && run.phase !== 'cleared'
+      ? `<button class="candy go" data-do="cash"><span>Cash in</span>${left ? `<b>+${left}</b>${icon('coin')}` : ''}</button>`
+      : `<span>${left === 0 ? 'Last tray!' : `${left} more ${left === 1 ? 'tray' : 'trays'}`}</span>${pips}`;
+    n.goal.textContent = fmt(this.aimFor);
+    n.goalbar.classList.toggle('twice', run.level.over);
   }
 
-  paintShelf() {
-    fillShelf(this.node.shelf, this.run);
-    if (this.hintText && !this.run.tools.length) {
-      const p = document.createElement('div');
-      p.className = 'hint';
-      p.textContent = this.hintText;
-      this.node.shelf.append(p);
-    }
-  }
-
-  setHeat(heat, animate = false) {
-    const f = this.run.firing;
-    const from = this.view.heat;
-    this.view.heat = heat;
-    const full = f.over ? clamp((heat - f.target) / f.target, 0, 1) : clamp(heat / f.target, 0, 1);
-    this.node.fill.style.setProperty('--full', `${(full * 100).toFixed(1)}%`);
-    this.glow(this.run.phase === 'ready' ? 0 : f.over ? 0.78 + full * 0.22 : full * 0.78);
+  setScore(score, animate = false) {
+    const from = this.view.score;
+    this.view.score = score;
+    const { node: n, aimFor } = this;
+    n.fill.style.setProperty('--full', (clamp(score / aimFor, 0, 1) * 100).toFixed(1));
+    n.goalbar.classList.toggle('done', score >= aimFor);
+    const show = (x) => { const text = fmt(x); n.score.textContent = text; n.score.classList.toggle('long', text.length > 7); };
     cancelAnimationFrame(this.counting);
-    if (!animate || from === heat) { this.node.heat.textContent = deg(heat); return; }
+    if (!animate || from === score) { show(score); return; }
     const t0 = performance.now();
+    let beat = 0;
     const tick = (now) => {
-      const p = clamp((now - t0) / 420, 0, 1);
-      this.node.heat.textContent = deg(from + (heat - from) * ease(p));
+      const p = clamp((now - t0) / 460, 0, 1);
+      show(from + (score - from) * out(p));
+      if (p * 9 > beat) { sound.count(beat); beat++; }
       if (p < 1) this.counting = requestAnimationFrame(tick);
     };
     this.counting = requestAnimationFrame(tick);
-    bump(this.node.heat, 1.08);
+    bump(n.score, 1.22, 340);
   }
 
-  glow(level) {
-    document.documentElement.style.setProperty('--heat', level.toFixed(3));
-    this.level = level;
-    sound.fire(this.root.hidden ? 0 : 0.08 + level * 0.92);
-    this.paintPlate();
-  }
-
-  setEq(clay, fire, on = true) {
-    this.node.clay.textContent = fmt(clay);
-    this.node.fire.textContent = fmtFire(fire);
-    this.node.eq.style.opacity = on ? 1 : 0.5;
+  /** Show Points and Boost. A dot that lands late never overwrites a newer number. */
+  setEq(points, boost, no = ++this.eqNo, pop = 0) {
+    if (no < this.eqSeen) return;
+    this.eqSeen = no;
+    const [p, b] = [this.node.points.firstElementChild, this.node.boost.firstElementChild];
+    const [text, more] = [fmt(points), fmtBoost(boost)];
+    if (p.textContent !== text) { p.textContent = text; if (pop) bump(this.node.points, 1 + pop, 150); }
+    if (b.textContent !== more) { b.textContent = more; if (pop) bump(this.node.boost, 1 + pop, 150); }
   }
 
   idleCall() {
     const { view: v, run } = this;
-    const lights = `<span class="embers">${Array.from({ length: E.graceSize(run) }, (_, i) => `<i class="${v.streak && i < v.grace ? 'on' : ''}"></i>`).join('')}</span>`;
-    this.node.call.innerHTML = v.streak
-      ? `Streak ${v.streak}<small>${lights} +${fmt(v.streak * E.streakStep(run))} Fire next</small>`
-      : `No streak<small>${lights} Clear a line</small>`;
-    this.setEq(0, 0, false);
+    const lamps = `<span class="lamps">${Array.from({ length: E.graceSize(run) }, (_, i) => `<i class="${v.combo && i < v.grace ? 'on' : ''}"></i>`).join('')}</span>`;
+    this.node.call.innerHTML = v.combo
+      ? `<span class="fat" style="color:#ffe14a">Combo ${v.combo}</span><small>${lamps} +${fmt(v.combo * E.comboStep(run))} Boost next</small>`
+      : `<span class="fat">No combo</span><small>${lamps} Clear a line</small>`;
+    this.node.eq.classList.add('rest');
+    this.setEq(0, 0);
   }
 
   setCall(title, small = '') {
-    this.node.call.innerHTML = `${title}<small>${small}</small>`;
+    this.node.call.innerHTML = `<span class="fat">${title}</span><small>${small}</small>`;
+    this.node.eq.classList.remove('rest');
+  }
+
+  hint(text) {
+    this.node.hint.textContent = text || '';
+    this.node.hint.hidden = !text;
+  }
+
+  /** A message with a button. It never covers the board, or the tray when the player needs it. */
+  notice(html, needTray = false) {
+    const { notice, rack, sum } = this.node;
+    notice.hidden = !html;
+    if (!html) return;
+    (needTray ? sum : rack).append(notice);
+    notice.innerHTML = html;
+  }
+
+  /** A choice with big buttons. It slides in under the board, over the tray. */
+  choose(html) {
+    this.node.choice.innerHTML = html;
+    this.node.choice.hidden = false;
   }
 
   // ============================================================ sizes
@@ -214,21 +247,21 @@ export class Play {
   makeRoom() {
     const { classList } = document.documentElement;
     const { wrap } = this.node;
-    classList.remove('short', 'tiny');
-    if (wrap.clientHeight < wrap.clientWidth - 4) classList.add('short');
-    if (wrap.clientHeight < wrap.clientWidth * 0.78) classList.add('tiny');
+    const tight = (part = 1) => wrap.clientHeight < wrap.clientWidth * part - 4;
+    classList.remove('mid', 'short', 'tiny');
+    if (tight()) classList.add('mid');
+    if (tight()) classList.replace('mid', 'short');
+    if (tight(0.74)) classList.replace('short', 'tiny');
   }
 
   layout() {
-    if (this.root.hidden) return;
+    if (this.root.hidden || !this.run) return;
     this.makeRoom();
-    this.fx.resize();
-    this.fx.dirty = true;
     const dpr = Math.min(3, window.devicePixelRatio || 1);
     const { wrap, board, rack, tray } = this.node;
     const room = Math.min(wrap.clientWidth, wrap.clientHeight);
     this.dpr = dpr;
-    this.pad = Math.round(PLATE * dpr);
+    this.pad = Math.round(FRAME * dpr);
     this.cell = Math.max(8, Math.floor((room * dpr - this.pad * 2) / 8));
     const size = this.cell * 8 + this.pad * 2;
     board.width = board.height = size;
@@ -236,152 +269,216 @@ export class Play {
     tray.width = Math.round(rack.clientWidth * dpr);
     tray.height = Math.round(rack.clientHeight * dpr);
     this.css = this.cell / dpr;
+
+    const edge = this.pad / 2;
+    const run = size - edge * 2;
+    const side = Array.from({ length: 9 }, (_, k) => edge + ((k + 0.5) / 9) * run);
+    this.bulbs = [...side.map((t) => [t, edge]), ...side.map((t) => [size - edge, t]), ...side.map((t) => [size - t, size - edge]), ...side.map((t) => [edge, size - t])];
     this.paintPlate();
     this.wake();
   }
 
-  /** The empty board. It warms up with the kiln. */
+  /** The empty board: a cabinet with a socket for every square. */
   paintPlate() {
-    if (!this.cell) return;
     const { plate, cell, pad, dpr } = this;
     const size = cell * 8 + pad * 2;
     plate.width = plate.height = size;
     const g = plate.getContext('2d');
-    const heat = this.level || 0;
-    g.fillStyle = '#0c1215';
-    g.beginPath(); g.roundRect(0, 0, size, size, 13 * dpr); g.fill();
-    const gap = Math.max(1, Math.round(cell * 0.035));
+    const box = (x, y, s, r, fill) => { g.fillStyle = fill; g.beginPath(); g.roundRect(x, y, s, s, r); g.fill(); };
+    const tall = (...stops) => { const f = g.createLinearGradient(0, 0, 0, size); stops.forEach((c, i) => f.addColorStop(i / (stops.length - 1), c)); return f; };
+    box(0, 0, size, 19 * dpr, INK);
+    box(2.5 * dpr, 2.5 * dpr, size - 5 * dpr, 17 * dpr, tall('#9db4ff', '#5468f2', '#3443c9'));
+    box(4.5 * dpr, 5 * dpr, size - 9 * dpr, 15 * dpr, tall('#6d83ff', '#4355e4', '#2c39b4'));
+    box(pad - 3 * dpr, pad - 3 * dpr, size - pad * 2 + 6 * dpr, 9 * dpr, '#0e1342');
+    const gap = Math.max(1, Math.round(cell * 0.03));
     for (let i = 0; i < E.CELLS; i++) {
-      const r = E.rowOf(i);
-      const warm = heat * (0.25 + (0.75 * (r + 1)) / 8);
-      g.fillStyle = `rgb(${Math.round(30 + warm * 62)}, ${Math.round(43 - warm * 2)}, ${Math.round(51 - warm * 16)})`;
-      g.beginPath();
-      g.roundRect(pad + E.colOf(i) * cell + gap, pad + r * cell + gap, cell - gap * 2, cell - gap * 2, cell * 0.13);
-      g.fill();
+      const [x, y, s] = [pad + E.colOf(i) * cell + gap, pad + E.rowOf(i) * cell + gap, cell - gap * 2];
+      box(x, y, s, cell * 0.19, '#121850');
+      g.fillStyle = (E.colOf(i) + E.rowOf(i)) % 2 ? '#232d7e' : '#202973';
+      g.beginPath(); g.roundRect(x, y + s * 0.07, s, s * 0.93, cell * 0.19); g.fill();
     }
-    this.wake();
   }
 
-  /** Middle of a board cell, in page coordinates. */
+  /** Middle of a square, in page coordinates. */
   spot(i) {
-    const box = this.node.board.getBoundingClientRect();
-    return [box.left + this.pad / this.dpr + (E.colOf(i) + 0.5) * this.css, box.top + this.pad / this.dpr + (E.rowOf(i) + 0.5) * this.css];
+    const box = this.box || this.node.board.getBoundingClientRect();
+    return [box.left + FRAME + (E.colOf(i) + 0.5) * this.css, box.top + FRAME + (E.rowOf(i) + 0.5) * this.css];
   }
 
+  /** The square at a point on the page, or -1. */
   cellAt(x, y) {
     const box = this.node.board.getBoundingClientRect();
-    const c = Math.floor((x - box.left - this.pad / this.dpr) / this.css);
-    const r = Math.floor((y - box.top - this.pad / this.dpr) / this.css);
-    return r < 0 || c < 0 || r > 7 || c > 7 ? -1 : E.at(r, c);
+    const [c, r] = [Math.floor((x - box.left - FRAME) / this.css), Math.floor((y - box.top - FRAME) / this.css)];
+    return r >= 0 && c >= 0 && r < E.SIZE && c < E.SIZE ? E.at(r, c) : -1;
   }
 
   // ============================================================ drawing
 
-  wake() {
-    this.dirty = true;
-    if (this.running || this.root.hidden) return;
-    this.running = true;
-    this.last = performance.now();
-    requestAnimationFrame(this.loop);
+  wake() { this.dirty = true; this.fx.wake(); }
+
+  live(now) {
+    return !!this.drag || !!this.back || !!this.aim || this.anims.size > 0 || this.waves.length > 0 || !!this.turn || now < Math.max(0, ...this.view.born.filter(Boolean)) + 520 || now < this.party;
   }
 
-  loop(now) {
-    const dt = Math.min(0.05, (now - this.last) / 1000);
-    this.last = now;
-    this.dirty = false;
-    try {
-      if (!this.root.hidden) {
-        this.drawBoard(now);
-        this.drawTray(now);
-      }
-      const held = this.drag || this.back;
-      this.fx.frame(dt, held ? (g) => this.drawHeld(g, now) : null);
-    } catch (err) {
-      setTimeout(() => { throw err; }); // report it, but never let one bad frame stop the drawing
+  frame(now) {
+    if (this.root.hidden || !this.run || !this.cell) return false;
+    const { combo } = this.view;
+    if (this.dirty || this.live(now)) {
+      this.dirty = false;
+      this.drawBoard(now);
+      this.drawTray(now);
     }
-    const more = this.dirty || this.drag || this.back || this.aim || this.anims.size || this.turn || this.fx.busy || this.fx.dirty || this.seq.busy || now < this.view.dealt + 500;
-    if (more) requestAnimationFrame(this.loop);
-    else this.running = false;
+    if (this.live(now)) return true;
+    // Only the bulbs are moving: draw when they change, not 60 times a second.
+    clearTimeout(this.blink);
+    if (combo) this.blink = setTimeout(() => this.wake(), this.pace());
+    return false;
+  }
+
+  pace() { return Math.max(80, 250 - this.view.combo * 26); }
+
+  drawBulbs(now) {
+    const { g, dpr, view: { combo } } = this;
+    const party = now < this.party;
+    const step = combo || party ? Math.floor(now / (party ? 90 : this.pace())) : 0;
+    const r = 3.7 * dpr;
+    this.bulbs.forEach(([x, y], i) => {
+      const on = party || (combo >= 3 ? (i + step) % 2 === 0 : combo ? (i + step) % 3 === 0 : false);
+      const color = party || combo >= 5 ? PAINT[(i + step) % 5].lite : combo >= 3 ? '#ffd23a' : '#fff3a0';
+      if (on) {
+        g.globalAlpha = 0.5; g.fillStyle = color;
+        g.beginPath(); g.arc(x, y, r * 1.9, 0, 7); g.fill();
+        g.globalAlpha = 1;
+      }
+      g.fillStyle = INK; g.beginPath(); g.arc(x, y, r * 1.22, 0, 7); g.fill();
+      g.fillStyle = on ? color : '#c79a3c'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+      g.fillStyle = on ? '#fff' : '#ecd08a'; g.beginPath(); g.arc(x - r * 0.25, y - r * 0.3, r * 0.42, 0, 7); g.fill();
+    });
   }
 
   drawBoard(now) {
     const { g, cell, pad, view: v } = this;
     const { width } = this.node.board;
     g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = 1;
     g.clearRect(0, 0, width, width);
     g.drawImage(this.plate, 0, 0);
+    this.drawBulbs(now);
 
     const ghost = this.drag?.ghost;
-    const pulse = 0.5 + 0.5 * Math.sin(now / 95);
-    const flash = (i, alpha, color = '#ffe6a3') => {
-      g.globalAlpha = alpha;
-      g.fillStyle = color;
-      g.beginPath();
-      g.roundRect(pad + E.colOf(i) * cell + 1, pad + E.rowOf(i) * cell + 1, cell - 2, cell - 2, cell * 0.14);
-      g.fill();
-      g.globalAlpha = 1;
-    };
-
     if (this.turn) {
-      const p = clamp((now - this.turn) / 420, 0, 1);
+      const p = clamp((now - this.turn) / 460, 0, 1);
       g.translate(width / 2, width / 2);
-      g.rotate((-Math.PI / 2) * (1 - ease(p)));
+      g.rotate((-Math.PI / 2) * (1 - spring(p)));
       g.translate(-width / 2, -width / 2);
       if (p >= 1) this.turn = null;
     }
-
-    for (let i = 0; i < E.CELLS; i++) {
-      const a = this.anims.get(i);
-      const tile = v.board[i] || a?.cell;
-      if (!tile) { if (a && now > a.t0 + a.dur) this.anims.delete(i); continue; }
-      let scale = 1;
-      let alpha = 1;
-      let shine = v.hot.has(i) ? 0.5 : 0;
-      if (a) {
-        const p = (now - a.t0) / a.dur;
-        if (p >= 1) {
-          this.anims.delete(i);
-          if (!v.board[i]) continue;
-        } else if (p < 0) {
-          if (a.kind === 'sprout') continue;
-        } else if (a.kind === 'drop') { scale = 1 + 0.13 * (1 - p) ** 2; shine = 0.55 * (1 - p); }
-        else if (a.kind === 'fire') { scale = 1 + 0.17 * Math.sin(Math.PI * p); shine = 0.95 - 0.45 * p; }
-        else if (a.kind === 'gone') { scale = 1 + 0.28 * p; alpha = 1 - p; shine = 0.9; }
-        else if (a.kind === 'sprout') scale = Math.max(0, overshoot(p));
-        else if (a.kind === 'dip') shine = 0.8 * (1 - p);
-      }
-      const x = pad + E.colOf(i) * cell + (cell * (1 - scale)) / 2;
-      const y = pad + E.rowOf(i) * cell + (cell * (1 - scale)) / 2;
-      g.globalAlpha = alpha;
-      g.drawImage(tileSprite(tile, cell), x, y, cell * scale, cell * scale);
-      if (shine > 0) {
-        g.globalAlpha = alpha * shine;
-        g.fillStyle = '#fff0c4';
-        g.beginPath(); g.roundRect(x + 1, y + 1, cell * scale - 2, cell * scale - 2, cell * 0.14); g.fill();
-      }
-      g.globalAlpha = 1;
-    }
+    this.waves = this.waves.filter((w) => now < w.t0 + 620);
 
     if (ghost) {
-      const piece = this.drag.piece;
-      const sprite = tileSprite({ c: piece.color, g: piece.glaze }, cell);
-      g.globalAlpha = ghost.lines.size ? 0.8 : 0.52;
-      for (const i of ghost.cells) g.drawImage(sprite, pad + E.colOf(i) * cell, pad + E.rowOf(i) * cell, cell, cell);
+      const art = square({ c: this.drag.piece.color, g: this.drag.piece.effect }, cell);
+      const lit = ghost.lines.size > 0;
+      for (const i of ghost.cells) {
+        const [x, y] = [pad + E.colOf(i) * cell, pad + E.rowOf(i) * cell];
+        g.globalAlpha = lit ? 0.9 : 0.46;
+        g.drawImage(art, x, y, cell, cell);
+        if (!lit) {
+          g.globalAlpha = 0.75; g.strokeStyle = '#fff'; g.lineWidth = Math.max(1.5, cell * 0.045);
+          g.beginPath(); g.roundRect(x + cell * 0.05, y + cell * 0.05, cell * 0.9, cell * 0.9, cell * 0.18); g.stroke();
+        }
+      }
       g.globalAlpha = 1;
-      for (const i of ghost.lines) flash(i, 0.3 + pulse * 0.24);
     }
-    if (v.cat >= 0) drawCat(g, pad + E.colOf(v.cat) * cell, pad + E.rowOf(v.cat) * cell, cell, now);
 
-    if (this.aim) {
-      for (const i of this.aim.cells) flash(i, 0.34 + pulse * 0.2, this.aim.ok ? '#ffe6a3' : '#e64b2f');
+    for (let i = 0; i < E.CELLS; i++) {
+      let a = this.anims.get(i);
+      if (a && now >= a.t0 + a.dur) { this.anims.delete(i); a = null; }
+      const what = v.board[i] || a?.cell;
+      if (!what) continue;
+      const [r, c] = [E.rowOf(i), E.colOf(i)];
+      let [sx, sy, dx, dy, spin, shine, over] = [1, 1, 0, 0, 0, 0, 0];
+
+      if (ghost?.lines.has(i)) {
+        // A wave of the held block's color runs through every line it would finish.
+        const q = 0.5 + 0.5 * Math.sin(now / 85 - (r + c) * 0.75);
+        sx = sy = 1 + 0.06 * q;
+        over = what.k ? 0 : 1;
+        shine = 0.34 * q * q;
+      }
+      if (a) {
+        const p = (now - a.t0) / a.dur;
+        if (p < 0) {
+          if (a.kind === 'grow') continue;
+        } else if (a.kind === 'drop') {
+          const k = Math.exp(-5 * p) * Math.cos(13 * p);
+          sy *= 1 - 0.32 * k; sx *= 1 + 0.2 * k;
+          shine = 0.65 * (1 - p) ** 3;
+        } else if (a.kind === 'pop') {
+          const k = p < 0.3 ? 1 + 0.34 * out(p / 0.3) : 1.34 * (1 - ((p - 0.3) / 0.7) ** 1.4);
+          sx = sy = Math.max(0, k); spin = a.spin * p; shine = 0.9 * (1 - p * 0.5);
+        } else if (a.kind === 'grow') sx = sy = spring(p);
+        else if (a.kind === 'jelly') {
+          const k = Math.exp(-3.6 * p) * Math.sin(19 * p);
+          sx = 1 + 0.3 * k; sy = 1 - 0.3 * k;
+        } else if (a.kind === 'hop') {
+          const k = Math.sin(Math.PI * clamp(p / 0.7, 0, 1));
+          dy -= 0.42 * k; sy *= 1 + 0.1 * k; shine = 0.4 * k;
+        } else if (a.kind === 'fall') {
+          dy += p * p * 9; dx += a.spin * p * 0.4; spin = a.spin * p * 2;
+        }
+      }
+      for (const w of this.waves) {
+        const [ex, ey] = [c + 0.5 - w.x, r + 0.5 - w.y];
+        const far = Math.hypot(ex, ey);
+        const q = ((now - w.t0) / 1000) * 17 - far; // the push travels 17 squares a second
+        if (far < 0.1 || q < 0 || q > 4) continue;
+        const k = w.power * Math.exp(-q * 1.25 - far * 0.26) * Math.sin(q * 2.1);
+        dx += (ex / far) * k; dy += (ey / far) * k;
+      }
+
+      const [w, h] = [cell * sx, cell * sy];
+      const x = pad + (c + 0.5 + dx) * cell;
+      const y = pad + (r + 0.5 + dy) * cell + ((1 - sy) * cell * (a?.kind === 'drop' ? 1 : 0)) / 2;
+      if (spin) { g.save(); g.translate(x, y); g.rotate(spin); g.translate(-x, -y); }
+      g.drawImage(square(what, cell), x - w / 2, y - h / 2, w, h);
+      if (over) { g.globalAlpha = over; g.drawImage(square({ c: this.drag.piece.color, g: what.g }, cell), x - w / 2, y - h / 2, w, h); g.globalAlpha = 1; }
+      if (shine > 0.01) {
+        g.globalAlpha = Math.min(1, shine); g.fillStyle = '#fff';
+        g.beginPath(); g.roundRect(x - w / 2 + 1, y - h / 2 + 1, Math.max(0, w - 2), Math.max(0, h - 2), cell * 0.2); g.fill();
+        g.globalAlpha = 1;
+      }
+      if (spin) g.restore();
+    }
+
+    if (this.aim) this.drawAim(g, now);
+
+    if (v.cat >= 0) {
+      const img = stickerImage('cat');
+      const s = cell * (1.06 + 0.03 * Math.sin(now / 500));
+      if (img.complete) g.drawImage(img, pad + (E.colOf(v.cat) + 0.5) * cell - s / 2, pad + (E.rowOf(v.cat) + 0.5) * cell - s / 2, s, s);
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
   }
 
+  /** Where a booster can go, and what it would hit. */
+  drawAim(g, now) {
+    const { aim, cell, pad } = this;
+    if (aim.def.target === 'shape') return;
+    const q = 0.5 + 0.5 * Math.sin(now / 170);
+    const paint = (i, color, alpha) => {
+      const [x, y] = [pad + E.colOf(i) * cell, pad + E.rowOf(i) * cell];
+      g.globalAlpha = alpha; g.fillStyle = color;
+      g.beginPath(); g.roundRect(x + cell * 0.04, y + cell * 0.04, cell * 0.92, cell * 0.92, cell * 0.2); g.fill();
+      g.globalAlpha = Math.min(1, alpha * 2.2); g.strokeStyle = '#fff'; g.lineWidth = Math.max(1.5, cell * 0.06); g.stroke();
+      g.globalAlpha = 1;
+    };
+    if (aim.cells.length) for (const i of aim.cells) paint(i, aim.ok ? '#fff' : '#fb3b50', aim.ok ? 0.42 + 0.14 * q : 0.5);
+    else for (let i = 0; i < E.CELLS; i++) if (aim.spots.has(i)) paint(i, '#fff', 0.07 + 0.13 * q);
+  }
+
   traySize() {
     const n = Math.max(1, this.view.tray.length || 3);
-    let wide = 3.4;
-    let tall = 3.4;
+    let [wide, tall] = [3.3, 3.3];
     for (const id of this.view.tray) {
       const piece = id != null && E.pieceOf(this.run, id);
       if (!piece) continue;
@@ -389,11 +486,11 @@ export class Play {
       tall = Math.max(tall, SHAPES[piece.shape].h);
     }
     const { width, height } = this.node.tray;
-    return Math.floor(Math.min((width / n) * 0.9 / wide, (height * 0.94) / tall, this.cell * 0.68));
+    return Math.floor(Math.min(((width / n) * 0.88) / wide, (height * 0.92) / tall, this.cell * 0.7));
   }
 
   drawTray(now) {
-    const { tg: g, view: v, run, dpr } = this;
+    const { tg: g, view: v, run } = this;
     const { width, height } = this.node.tray;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, width, height);
@@ -401,75 +498,95 @@ export class Play {
     if (!n) return;
     const size = this.traySize();
     const slot = width / n;
-    const masked = E.hasQuirk(run, 'masked');
-    const first = v.tray.findIndex((id) => id != null);
-    const picking = this.aim?.def.target === 'shape';
+    const first = E.hasQuirk(run, 'peekaboo') ? v.tray.findIndex((id) => id != null) : -1;
     v.tray.forEach((id, i) => {
       if (id == null || this.drag?.slot === i || this.back?.slot === i) return;
-      const p = clamp((now - v.dealt - i * 60) / 260, 0, 1);
+      const p = (now - (v.born[i] || 0)) / 480;
       if (p <= 0) return;
-      const x = slot * (i + 0.5);
-      const y = height / 2 + (1 - ease(p)) * 46 * dpr;
-      g.globalAlpha = p;
-      if (masked && i !== first) {
-        const s = Math.min(slot * 0.5, height * 0.5);
-        g.fillStyle = '#2d2030';
-        g.beginPath(); g.roundRect(x - s / 2, y - s / 2, s, s, s * 0.14); g.fill();
-        g.fillStyle = '#dcb5d5';
-        g.font = `${s * 0.55}px "Overkiln Display"`;
-        g.textAlign = 'center'; g.textBaseline = 'middle';
-        g.fillText('?', x, y + s * 0.03);
-      } else {
-        const piece = E.pieceOf(run, id);
-        if (!piece) return;
-        const shape = SHAPES[piece.shape];
-        // A shape that fits nowhere is dimmed.
-        if (run.phase === 'play' && !this.seq.busy && !E.fitsAnywhere(run.firing.board, shape)) g.globalAlpha = p * 0.36;
-        if (picking) {
-          g.fillStyle = `rgba(255,217,138,${0.12 + 0.08 * Math.sin(now / 120)})`;
-          g.beginPath(); g.roundRect(slot * i + 4 * dpr, 2 * dpr, slot - 8 * dpr, height - 4 * dpr, 10 * dpr); g.fill();
-        }
-        drawShape(g, piece, x - (shape.w * size) / 2, y - (shape.h * size) / 2, size);
-      }
+      const piece = E.pieceOf(run, id);
+      if (!piece) return;
+      const shape = SHAPES[piece.shape];
+      const k = spring(p);
+      g.save();
+      g.translate(slot * (i + 0.5), height / 2);
+      g.rotate((1 - k) * (i % 2 ? 0.7 : -0.7));
+      g.scale(k, k);
+      if (first >= 0 && i > first) { this.drawMystery(g, Math.min(slot, height) * 0.6); g.restore(); return; }
+      if (this.aim?.def.target === 'shape') { const q = 1 + 0.05 * Math.sin(now / 150 + i); g.scale(q, q); }
+      // A block that fits nowhere is dimmed.
+      if (run.phase === 'play' && !this.seq.busy && !this.hasRoom(shape)) g.globalAlpha = 0.36;
+      const [x, y] = [(-shape.w * size) / 2, (-shape.h * size) / 2];
+      const solid = g.globalAlpha;
+      g.globalAlpha = solid * 0.26; g.fillStyle = INK;
+      for (const [r, c] of shape.cells) { g.beginPath(); g.roundRect(x + c * size, y + r * size + size * 0.2, size, size, size * 0.2); g.fill(); }
+      g.globalAlpha = solid;
+      const art = square({ c: piece.color, g: piece.effect }, size);
+      for (const [r, c] of shape.cells) g.drawImage(art, x + c * size, y + r * size, size, size);
+      g.restore();
       g.globalAlpha = 1;
     });
   }
 
-  /** The shape under the finger, or on its way back to the tray or into the bin. */
-  drawHeld(g, now) {
-    const sprite = (piece, x, y, size, alpha = 1) => {
-      const shape = SHAPES[piece.shape];
-      const px = tileSprite({ c: piece.color, g: piece.glaze }, size * this.fx.dpr);
-      const left = x - (shape.w * size) / 2;
-      const top = y - (shape.h * size) / 2;
-      g.globalAlpha = alpha * 0.32;
-      g.fillStyle = '#05080a';
-      for (const [r, c] of shape.cells) g.fillRect(left + c * size + size * 0.06, top + r * size + size * 0.2, size, size);
-      g.globalAlpha = alpha;
-      for (const [r, c] of shape.cells) g.drawImage(px, left + c * size, top + r * size, size, size);
-      g.globalAlpha = 1;
-    };
-    if (this.drag) {
-      const at = this.held(now);
-      sprite(this.drag.piece, at.x, at.y, at.size);
-    } else if (this.back) {
-      const b = this.back;
-      const p = clamp((now - b.t0) / b.ms, 0, 1);
-      const k = ease(p);
-      if (p >= 1) { this.back = null; this.wake(); return; }
-      sprite(b.piece, b.x + (b.tx - b.x) * k, b.y + (b.ty - b.y) * k, Math.max(2, b.size + (b.tsize - b.size) * k), b.fade ? 1 - p * 0.6 : 1);
-    }
+  /** Can this block go anywhere, also after turning it with a Fidget Spinner? */
+  hasRoom(shape) {
+    const turns = E.hasTile(this.run, 'spinner') ? 4 : 1;
+    for (let i = 0, s = shape; i < turns; i++, s = SHAPES[s.turned]) if (E.fitsAnywhere(this.run.level.board, s)) return true;
+    return false;
   }
 
-  /** Where the held shape is now, in page coordinates. */
-  held(now = performance.now()) {
+  /** Peekaboo hides every block but the next one. */
+  drawMystery(g, s) {
+    g.fillStyle = INK; g.beginPath(); g.roundRect(-s / 2 - 3, -s / 2 - 3, s + 6, s + 10, s * 0.26); g.fill();
+    g.fillStyle = '#7a3ff0'; g.beginPath(); g.roundRect(-s / 2, -s / 2, s, s + 3, s * 0.24); g.fill();
+    g.fillStyle = '#b98bff'; g.beginPath(); g.roundRect(-s / 2, -s / 2, s, s * 0.94, s * 0.24); g.fill();
+    g.font = `${s * 0.7}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.lineJoin = 'round';
+    g.strokeStyle = INK; g.lineWidth = s * 0.16; g.strokeText('?', 0, s * 0.25);
+    g.fillStyle = '#fff'; g.fillText('?', 0, s * 0.25);
+  }
+
+  /** The block under the finger, or on its way to wherever it goes next. */
+  drawHeld(g, now) {
+    const draw = (piece, x, y, size, tilt = 0, high = 1) => {
+      const shape = SHAPES[piece.shape];
+      const art = square({ c: piece.color, g: piece.effect }, size * this.fx.dpr);
+      g.translate(x, y);
+      g.rotate(tilt);
+      const [left, top] = [(-shape.w * size) / 2, (-shape.h * size) / 2];
+      g.globalAlpha = 0.28 * high; g.fillStyle = INK;
+      for (const [r, c] of shape.cells) { g.beginPath(); g.roundRect(left + c * size + size * 0.08 * high, top + r * size + size * 0.34 * high, size, size, size * 0.2); g.fill(); }
+      g.globalAlpha = 1;
+      for (const [r, c] of shape.cells) g.drawImage(art, left + c * size, top + r * size, size, size);
+    };
+    const { drag: d, back: b } = this;
+    if (d) {
+      const at = this.held(now);
+      const dt = Math.max(0.001, (now - (d.seen || now - 16)) / 1000);
+      const speed = (at.x - (d.lastX ?? at.x)) / dt;
+      d.seen = now; d.lastX = at.x;
+      d.tilt = (d.tilt || 0) + (clamp(speed * 0.00042, -0.24, 0.24) - (d.tilt || 0)) * Math.min(1, dt * 13);
+      draw(d.piece, at.x, at.y, at.size, d.tilt);
+    } else if (b) {
+      const p = clamp((now - b.t0) / b.ms, 0, 1);
+      const k = b.land ? p * p : b.bin ? p * p : spring(p);
+      if (p >= 1) { this.back = null; this.fx.held = null; this.wake(); return; }
+      draw(b.piece, b.x + (b.tx - b.x) * k, b.y + (b.ty - b.y) * k, Math.max(2, b.size + (b.tsize - b.size) * k), (b.tilt || 0) * (1 - p) + (b.bin ? p * 3 : 0), 1 - p);
+    } else this.fx.held = null;
+  }
+
+  hold() { this.fx.held = (g, now) => this.drawHeld(g, now); this.wake(); }
+
+  /** Where the held block is now, in page coordinates. `done`: where it is heading. */
+  held(now = performance.now(), done = false) {
     const d = this.drag;
-    const k = ease(clamp((now - d.t0) / 110, 0, 1));
+    const p = done ? 1 : clamp((now - d.t0) / 260, 0, 1);
+    const k = spring(p);
     const shape = SHAPES[d.piece.shape];
     const small = this.traySize() / this.dpr;
-    const size = small + (this.css - small) * k;
-    const lift = d.touch && !d.overBin ? (LIFT + (shape.h * this.css) / 2 + Math.max(0, d.startY - d.y) * REACH) * k : 0;
-    return { x: d.x, y: d.y - lift, size };
+    // Over the swap button it shrinks and comes down to the finger.
+    const q = out(clamp((now - d.binAt) / 150, 0, 1));
+    const sunk = done ? 0 : d.overBin ? q : 1 - q;
+    const lift = d.touch ? (LIFT + (shape.h * this.css) / 2 + Math.max(0, d.startY - d.y) * REACH) * out(clamp(p * 2, 0, 1)) : 0;
+    return { x: d.x, y: d.y - lift * (1 - sunk) - 12 * sunk, size: (small + (this.css - small) * k) * (1 - 0.5 * sunk) };
   }
 
   slotCenter(i) {
@@ -479,34 +596,28 @@ export class Play {
 
   // ============================================================ dragging
 
-  slotAt(e) {
-    const box = this.node.tray.getBoundingClientRect();
-    const n = this.view.tray.length;
-    return n ? clamp(Math.floor(((e.clientX - box.left) / box.width) * n), 0, n - 1) : -1;
-  }
-
   grab(e) {
     sound.unlock();
     if (this.drag || !this.run || e.button > 0) return;
-    const i = this.slotAt(e);
+    const box = this.node.tray.getBoundingClientRect();
+    const n = this.view.tray.length;
+    const i = n ? clamp(Math.floor(((e.clientX - box.left) / box.width) * n), 0, n - 1) : -1;
     if (i < 0) return;
-    if (this.aim) {
-      if (this.aim.def.target === 'shape' && this.view.tray[i] != null) this.useSupply(this.aim.i, i);
-      return;
-    }
-    const id = this.run.firing.tray[i];
+    if (this.aim) { if (this.aim.def.target === 'shape') this.useBooster(this.aim.i, i); return; }
+    const id = this.run.level.tray[i];
     if (id == null || this.view.tray[i] !== id) { this.seq.speed = 4; return; }
     if (!E.canPlay(this.run, i)) {
-      if (this.run.phase === 'play') toast('The Masked Guest makes you play them in order.');
+      if (this.run.phase === 'play') { sound.deny(); toast('Place the first block to see the next one.'); }
       return;
     }
     e.preventDefault();
-    this.drag = { slot: i, piece: E.pieceOf(this.run, id), x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, t0: performance.now(), touch: e.pointerType !== 'mouse', pointer: e.pointerId, moved: 0, ghost: null, overBin: false };
-    this.seq.speed = 3;
-    if (this.run.firing.tosses > 0) this.node.bin.classList.add('open');
+    this.back = null;
+    this.drag = { slot: i, piece: E.pieceOf(this.run, id), x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, t0: performance.now(), touch: e.pointerType !== 'mouse', pointer: e.pointerId, moved: 0, ghost: null, overBin: false, binAt: 0 };
+    this.seq.speed = Math.max(2.6, this.base);
+    if (this.run.level.swaps > 0) this.node.bin.classList.add('open');
     sound.pick();
-    buzz.go(6);
-    this.wake();
+    buzz.go(8);
+    this.hold();
   }
 
   move(e) {
@@ -516,28 +627,29 @@ export class Play {
     d.y = e.clientY;
     d.moved = Math.max(d.moved, Math.hypot(d.x - d.startX, d.y - d.startY));
     const box = this.node.bin.getBoundingClientRect();
-    const over = this.run.firing.tosses > 0 && d.moved > 12 && d.x < box.right + 10 && d.x > box.left - 20 && d.y > box.top - 12;
+    const over = this.run.level.swaps > 0 && d.moved > 12 && d.x < box.right + 12 && d.x > box.left - 20 && d.y > box.top - 12;
     if (over !== d.overBin) {
       d.overBin = over;
+      d.binAt = performance.now();
       this.node.bin.classList.toggle('over', over);
-      if (over) buzz.go(10);
+      if (over) { buzz.go(10); sound.tease(1); }
     }
     this.aimGhost();
     this.wake();
   }
 
-  /** Find the spot this shape would land on. A near miss snaps to the closest fit. */
+  /** Find the spot this block would land on. A near miss snaps to the closest fit. */
   aimGhost() {
     const d = this.drag;
     const old = d.ghost;
     d.ghost = null;
     const shape = SHAPES[d.piece.shape];
-    const { board } = this.run.firing;
+    const { board } = this.run.level;
     if (!d.overBin && d.moved > 6) {
-      const at = this.held(d.t0 + 1000);
+      const at = this.held(performance.now(), true);
       const box = this.node.board.getBoundingClientRect();
-      const x = (at.x - box.left - this.pad / this.dpr) / this.css - shape.w / 2;
-      const y = (at.y - box.top - this.pad / this.dpr) / this.css - shape.h / 2;
+      const x = (at.x - box.left - FRAME) / this.css - shape.w / 2;
+      const y = (at.y - box.top - FRAME) / this.css - shape.h / 2;
       let best = null;
       for (let r = Math.floor(y - 1); r <= y + 2; r++) {
         for (let c = Math.floor(x - 1); c <= x + 2; c++) {
@@ -552,62 +664,71 @@ export class Play {
         for (const r of rows) for (let k = 0; k < 8; k++) lines.add(E.at(r, k));
         for (const c of cols) for (let k = 0; k < 8; k++) lines.add(E.at(k, c));
         d.ghost = { r: best.r, c: best.c, cells: shape.cells.map(([y2, x2]) => E.at(best.r + y2, best.c + x2)), lines, pattern };
-        if (lines.size && !this.seq.busy) buzz.go(5);
+        if (lines.size && !this.seq.busy) { buzz.go(7); sound.tease(rows.length + cols.length); }
       }
     }
     if (this.seq.busy || old?.pattern === d.ghost?.pattern) return;
     if (d.ghost?.pattern) {
       const { id, name } = d.ghost.pattern;
       const value = E.patternValue(this.run, id);
-      this.setCall(name, `Level ${E.hasQuirk(this.run, 'critic') ? 1 : E.patternLevel(this.run, id)}`);
-      this.setEq(value.clay, value.fire + this.view.streak * E.streakStep(this.run));
+      this.setCall(name, `Level ${E.hasQuirk(this.run, 'judge') ? 1 : E.patternLevel(this.run, id)}`);
+      this.setEq(value.points, value.boost + this.view.combo * E.comboStep(this.run));
     } else this.idleCall();
   }
 
   drop(e, cancelled = false) {
-    sound.unlock();
     const d = this.drag;
     if (!d || (e && e.pointerId !== d.pointer)) return;
+    sound.unlock();
     this.node.bin.classList.remove('open', 'over');
     const at = this.held();
-    const { slot, piece, ghost } = d;
+    const { slot, piece, ghost, tilt } = d;
     this.drag = null;
-    this.seq.speed = 1;
+    this.seq.speed = this.base;
+    const go = (to) => { this.back = { piece, slot, ...at, tilt, t0: performance.now(), ...to }; this.hold(); };
 
     if (!cancelled && d.overBin) {
-      const box = this.node.bin.getBoundingClientRect();
-      this.back = { piece, slot: -1, ...at, tx: box.left + box.width * 0.3, ty: box.top + box.height / 2, tsize: 3, t0: performance.now(), ms: 170, fade: true };
-      this.act(() => E.toss(this.run, slot));
+      const [tx, ty] = middle($('.pic', this.node.bin));
+      go({ slot: -1, tx, ty, tsize: 3, ms: 190, bin: true });
+      this.act(() => E.swap(this.run, slot));
       return;
     }
     if (!cancelled && ghost) {
+      const shape = SHAPES[piece.shape];
+      const box = this.node.board.getBoundingClientRect();
+      go({ tx: box.left + FRAME + (ghost.c + shape.w / 2) * this.css, ty: box.top + FRAME + (ghost.r + shape.h / 2) * this.css, tsize: this.css, ms: 62, land: true });
       this.act(() => E.place(this.run, slot, ghost.r, ghost.c));
       return;
     }
     const tap = !cancelled && d.moved < 9 && performance.now() - d.t0 < 400;
-    if (tap && E.hasTool(this.run, 'wheel') && this.act(() => E.rotate(this.run, slot))) return;
+    if (tap && E.hasTile(this.run, 'spinner') && this.act(() => E.rotate(this.run, slot))) { this.fx.held = null; return; }
     const [tx, ty] = this.slotCenter(slot);
-    this.back = { piece, slot, ...at, tx, ty, tsize: this.traySize() / this.dpr, t0: performance.now(), ms: tap ? 90 : 150 };
+    go({ tx, ty, tsize: this.traySize() / this.dpr, ms: tap ? 260 : 380 });
     if (!tap) sound.back();
-    if (this.seq.busy) { this.wake(); return; }
+    if (this.seq.busy) return;
     this.idleCall();
-    this.settled(); // the last animation may have ended while the shape was in hand
+    this.settled(); // the last animation may have ended while the block was in hand
   }
 
-  // ============================================================ supplies that need a target
+  // ============================================================ boosters
 
-  startAim(i) {
-    const def = SUPPLY[this.run.supplies[i]];
-    this.aim = { i, def, cells: [], cell: -1, ok: true };
-    this.showNotice(`<p><b>${def.name}</b>${def.ask}</p><button class="btn dark small" data-do="cancelAim">Cancel</button>`, def.target === 'shape');
+  /** Use a booster right away, or first ask where it should go. */
+  useOrAim(i) {
+    const def = BOOSTER[this.run.boosters[i]];
+    if (def.target === 'none') { this.useBooster(i); return; }
+    const spots = new Set();
+    if (def.target !== 'shape') for (let k = 0; k < E.CELLS; k++) if (E.canUse(this.run, i, k)) spots.add(k);
+    this.aim = { i, def, spots, cells: [], cell: -1, ok: true };
+    this.hint('');
+    this.notice(`<span><b>${def.name}</b><small>${def.ask}</small></span><button class="candy blue small" data-do="cancelAim"><span>Cancel</span></button>`, def.target === 'shape');
     this.wake();
   }
 
   cancelAim() {
     this.aim = null;
-    this.node.notice.hidden = true;
+    this.notice('');
     this.wake();
-    this.settled();
+    this.app.settled();
   }
 
   aimAt(e, down = false) {
@@ -615,315 +736,371 @@ export class Play {
     if (!aim || aim.def.target === 'shape' || (!down && !aim.held)) return;
     if (down) { aim.held = true; sound.unlock(); }
     const cell = this.cellAt(e.clientX, e.clientY);
+    if (cell === aim.cell && !down) return;
     aim.cell = cell;
     aim.cells = [];
     if (cell >= 0) {
-      const r = E.rowOf(cell);
-      const c = E.colOf(cell);
+      const [r, c] = [E.rowOf(cell), E.colOf(cell)];
       if (aim.def.target === 'row') aim.cells = Array.from({ length: 8 }, (_, k) => E.at(r, k));
       else if (aim.def.target === 'cell') {
-        const r0 = clamp(r - 1, 0, 5);
-        const c0 = clamp(c - 1, 0, 5);
+        const [r0, c0] = [clamp(r - 1, 0, 5), clamp(c - 1, 0, 5)];
         for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) aim.cells.push(E.at(r0 + y, c0 + x));
       } else aim.cells = [cell];
       aim.ok = E.canUse(this.run, aim.i, cell);
+      buzz.go(5);
     }
     this.wake();
   }
 
-  aimDone() {
+  aimDone(cancelled = false) {
     const { aim } = this;
     if (!aim?.held) return;
     aim.held = false;
-    if (aim.cell < 0) return;
-    if (!aim.ok) { sound.deny(); aim.cells = []; return; }
-    this.useSupply(aim.i, aim.cell);
+    const { cell, ok } = aim;
+    aim.cell = -1;
+    aim.cells = [];
+    if (cancelled || cell < 0) return;
+    if (ok) this.useBooster(aim.i, cell); else sound.deny();
   }
 
-  useSupply(i, target) {
+  useBooster(i, target) {
     const { aim } = this;
     this.aim = null;
-    if (this.act(() => E.useSupply(this.run, i, target))) return;
+    if (this.act(() => E.useBooster(this.run, i, target))) return;
     this.aim = aim;
     sound.deny();
   }
 
-  /** A message with a button. It never covers the board, or the tray when the player needs it. */
-  showNotice(html, needTray) {
-    const { notice, rack, sum } = this.node;
-    (needTray ? sum : rack).append(notice);
-    notice.innerHTML = html;
-    notice.hidden = false;
-  }
-
   // ============================================================ playing back events
 
+  /** Show the rest of what is still animating at once. */
+  finish() { if (this.seq.busy) { this.seq.flush(); this.app.settled(); } }
+
+  /** Starts the level this run is ready for. */
+  begin() {
+    const { run } = this;
+    this.said = new Set();
+    this.act(() => E.light(run));
+    move(this.node.wrap, [{ transform: 'scale(.94)' }, { transform: 'none' }], { duration: 420 });
+    if (run.round !== 1) return; // the other two had a screen of their own
+    const box = this.node.board.getBoundingClientRect();
+    this.fx.boom(box.left + box.width / 2, box.top + box.height * 0.45, `Level ${levelName(run.stage, run.round)}`, { sub: `Goal ${fmt(run.level.goal)}`, color: '#1eb2ff', lite: '#a8ecff', size: Math.min(46, innerWidth / 8), life: 1.15 });
+  }
+
   /**
-   * Make a move and animate it. `move` calls the engine and returns its events, or null if
+   * Make a move and animate it. `make` calls the engine and returns its events, or null if
    * the move is not allowed. Anything still animating is finished first: the screen has to
    * catch up before the engine moves on, or it would show the result before the move.
    */
-  act(move) {
+  act(make) {
     this.seq.flush();
-    const events = move();
+    const events = make();
     if (!events) return false;
     this.app.save();
-    this.seq.speed = meta.settings.fast ? 1.9 : 1;
-    this.node.notice.hidden = true;
+    this.seq.speed = this.base;
+    this.notice('');
+    this.node.choice.hidden = true;
     this.play(events);
     return true;
   }
 
   play(events) {
-    this.beat = 0;
+    let clear = null;
     events.forEach((e, n) => {
       if (e.t === 'lines') {
-        let k = n + 1;
-        while (events[k] && events[k].t !== 'heat') k++;
-        this.tileMs = clamp(520 / Math.max(1, events.slice(n, k).filter((x) => x.t === 'tile').length), 14, 46);
+        // Look ahead: which squares go, which stay, and how many there are to get through.
+        const rest = events.slice(n + 1);
+        const end = rest.findIndex((x) => x.t === 'score');
+        const squares = rest.slice(0, end).filter((x) => x.t === 'square');
+        clear = { kept: new Set(rest[end].kept), gain: rest[end].gain, last: new Map(squares.map((x) => [x.i, x])), ms: clamp(560 / Math.max(1, squares.length), 14, 36) };
       }
-      this[`on_${e.t}`]?.(e, this.tileMs);
+      this[`on_${e.t}`]?.(e, e.t === 'place' ? events[n + 1] : clear);
     });
     this.seq.push(0, () => this.sync());
     this.wake();
   }
 
   /** Everything has been shown. Hand over to whatever comes next. */
-  settled() {
-    this.wake();
-    this.app.settled();
+  settled() { this.wake(); this.app.settled(); }
+
+  step(ms, fn) { this.seq.push(ms, (fast) => { fn(fast); this.wake(); }); }
+  start(kind, i, dur, extra = {}) { this.anims.set(i, { kind, t0: performance.now() + (extra.wait || 0), dur, spin: rnd(-0.6, 0.6), ...extra }); }
+
+  /** A kick to the whole board. */
+  punch(power) {
+    if (calm() || power <= 0) return;
+    const p = Math.min(power, 10);
+    const at = (x, y, s) => ({ transform: `translate(${x * p}px, ${y * p}px) scale(${1 + s * p * 0.006})` });
+    move(this.node.wrap, [at(0, 0, 0), at(0.2, -0.5, 1), at(-0.9, 0.5, 0.8), at(0.8, -0.4, 0.5), at(-0.5, 0.3, 0.2), at(0, 0, 0)], { duration: 260 + p * 20, easing: 'ease-out' });
   }
 
-  step(ms, fn) {
-    this.seq.push(ms, (fast) => { fn(fast); this.wake(); });
+  tileNode(uid) { return uid && $(`[data-tile="${uid}"]`, this.node.shelf); }
+  /** Show the coins. One that lands late never overwrites a newer number. */
+  setCoins(n, no = ++this.coinNo) {
+    if (no < this.coinSeen) return;
+    this.coinSeen = no;
+    if (n === this.view.coins) return;
+    this.view.coins = n;
+    this.node.coins.innerHTML = `${icon('coin')}${n}`;
+    bump(this.node.coins);
+  }
+  /** Coins fly to the purse. The count changes when the last one lands. */
+  payCoin(x, y, n, total) {
+    const [tx, ty] = middle(this.node.coins);
+    const many = clamp(n, 1, 6);
+    const no = ++this.coinNo;
+    for (let i = 0; i < many; i++) this.fx.orb(x + rnd(-10, 10), y, tx - 24, ty, { art: coinArt(), size: 24, life: 0.5, wait: i * 60, done: () => { sound.coin(); if (i === many - 1) this.setCoins(total, no); } });
   }
 
-  start(kind, i, dur, extra = {}) {
-    this.anims.set(i, { kind, t0: performance.now() + (extra.wait || 0), dur, ...extra });
-  }
-
-  shake(power) {
-    if (power < 1 || meta.settings.calm || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const p = Math.min(power, 9);
-    const at = (x, y) => ({ transform: `translate(${x * p}px, ${y * p}px)` });
-    this.root.animate([at(0, 0), at(-1, 0.6), at(0.9, -0.7), at(-0.6, 0.4), at(0.4, -0.2), at(0, 0)], { duration: 260 + p * 22, easing: 'ease-out' });
-  }
-
-  toolNode(uid) { return uid && $(`[data-tool="${uid}"]`, this.node.shelf); }
-
-  callout(uid, text, kind) {
-    const node = this.toolNode(uid);
-    if (!node) return;
-    const box = node.getBoundingClientRect();
-    const color = { clay: '#f3b596', fire: '#ff9a66', times: '#ffd98a', coin: '#ffd98a' }[kind];
-    this.fx.label(box.left + box.width / 2, box.top - 4, text, { size: kind === 'times' ? 24 : 19, color, life: 0.7, rise: 22 });
-    node.animate([{ transform: 'none' }, { transform: 'translateY(-7px) rotate(-5deg) scale(1.1)' }, { transform: 'rotate(4deg)' }, { transform: 'none' }], { duration: 230, easing: 'ease-out' });
-  }
-
-  on_place(e) {
-    const tile = { c: e.color, g: e.glaze };
-    this.step(60, (fast) => {
-      this.view.tray[e.slot] = null;
+  on_place(e, next) {
+    this.step(62, () => { this.view.tray[e.slot] = null; });
+    this.step(next?.t === 'lines' ? 95 : 30, (fast) => {
+      this.box = null;
       for (const i of e.cells) {
-        this.view.board[i] = { ...tile };
-        if (!fast) this.start('drop', i, 170);
+        this.view.board[i] = { c: e.color, g: e.effect };
+        if (!fast) this.start('drop', i, 380);
       }
+      const n = e.cells.length;
+      const [c, r] = e.cells.reduce((s, i) => [s[0] + (E.colOf(i) + 0.5) / n, s[1] + (E.rowOf(i) + 0.5) / n], [0, 0]);
+      this.from = { c, r, color: e.color };
       if (fast) return;
-      sound.place(e.cells.length);
-      buzz.go(9);
-      this.coach('place');
+      this.hint('');
+      this.waves.push({ x: c, y: r, t0: performance.now(), power: 0.1 + n * 0.035 });
+      for (const i of e.cells) this.fx.stars(...this.spot(i), 2, { power: 0.75, size: 10, colors: ['#fff', paintOf(e.color).hi], spread: this.css * 0.4 });
+      sound.place(n);
+      buzz.go(12);
     });
   }
 
-  on_grace(e) {
-    this.step(0, () => { this.view.grace = e.grace; this.idleCall(); });
+  on_carry(e) {
+    this.step(520, (fast) => {
+      this.setScore(e.score, !fast);
+      if (fast) return;
+      sound.level();
+      toast(`Your Roller Coaster brought ${fmt(e.score)} along!`);
+    });
   }
 
-  on_streak(e) {
-    this.step(0, () => {
-      this.view.streak = e.streak;
+  on_grace(e) { this.step(0, () => { this.view.grace = e.grace; this.idleCall(); }); }
+  on_combo(e) {
+    this.step(0, (fast) => {
+      const had = this.view.combo;
+      this.view.combo = e.combo;
       this.view.grace = e.grace;
       this.idleCall();
+      if (!fast && had > 1) { const [x, y] = middle(this.node.call); this.fx.label(x, y, 'Combo lost', { size: 22, colors: ['#d7deff', '#9fb0ea'], rise: -18 }); sound.back(); }
     });
   }
 
-  on_lines(e) {
-    this.beat = 0;
-    this.chain = 0;
-    this.step(150, (fast) => {
-      this.view.streak = e.streak;
-      this.view.grace = e.grace;
-      this.setCall(PATTERN[e.pattern].name, `Level ${e.level}${e.streakFire ? `, streak +${fmt(e.streakFire)}` : ''}`);
-      this.setEq(e.clay, e.fire);
+  on_lines(e, clear) {
+    const n = e.rows.length + e.cols.length;
+    this.step(n >= 3 ? 190 : 130, (fast) => {
+      const { view: v, css, fx } = this;
+      v.combo = e.combo;
+      v.grace = e.grace;
+      this.beat = this.chain = 0;
+      this.setCall(PATTERN[e.pattern].name, `Level ${e.level}${e.comboBoost ? ` · combo +${fmt(e.comboBoost)}` : ''}`);
+      this.setEq(e.points, e.boost);
       if (fast) return;
-      sound.lines(e.rows.length + e.cols.length);
-      bump(this.node.call, 1.1);
+      this.box = this.node.board.getBoundingClientRect();
+      this.goals = { points: middle(this.node.points), boost: middle(this.node.boost) };
+      const { left, top } = this.box;
+      const from = this.from || { c: 4, r: 4, color: 3 };
+      const [ox, oy] = [left + FRAME + from.c * css, top + FRAME + from.r * css];
+      const { lite } = paintOf(from.color);
+      for (const r of e.rows) fx.beam(left + FRAME - 8, top + FRAME + r * css, css * 8 + 16, css, ox, oy, lite);
+      for (const c of e.cols) fx.beam(left + FRAME + c * css, top + FRAME - 8, css, css * 8 + 16, ox, oy, lite);
+      fx.ring(ox, oy, css * 0.5, css * (2.4 + n), { width: 10 + n * 3, color: '#fff' });
+
+      // The word goes where the fewest squares are popping, so it never hides them.
+      const mid = e.rows.length ? e.rows.reduce((s, r) => s + r + 0.5, 0) / e.rows.length : 4;
+      const hides = (y) => e.rows.filter((r) => Math.abs(r + 0.5 - y) < 2).length * 10 + Math.abs(y - mid) * 0.1 + Math.abs(y - 4) * 0.12;
+      const row = [1.5, 2.2, 3, 4, 5, 5.8, 6.5].reduce((a, b) => (hides(b) < hides(a) ? b : a));
+      const side = !e.rows.length && e.cols.length === 1 ? (e.cols[0] < 4 ? 0.9 : -0.9) : 0;
+      const [x, y] = [left + FRAME + (4 + side) * css, top + FRAME + row * css];
+      const [color, pale] = SHOUT[e.pattern];
+      const sub = e.combo > 1 ? `Combo ${e.combo}!` : '';
+      const life = 0.75 + Math.min(0.5, n * 0.1) + (clear.ms * clear.last.size) / 1000;
+      if (n === 1 && !sub) fx.label(x, y, 'Single!', { size: 34, colors: ['#fff', pale], life, rise: 10, tilt: -0.05, wait: 70 });
+      else fx.boom(x, y, `${PATTERN[e.pattern].name}!`, { sub, color, lite: pale, size: Math.min(34 + n * 5, 58, innerWidth / (PATTERN[e.pattern].name.length * 0.92)), life, wait: 70 });
+      this.punch(1.5 + n * 1.7);
+      if (n >= 3) fx.flash(0.16 + n * 0.03);
+      sound.lines(n);
+      buzz.go(n >= 3 ? [20, 20, 30] : 18);
     });
   }
 
-  on_tile(e, ms) {
-    const beat = this.beat++;
-    this.step(ms, (fast) => {
-      this.view.hot.add(e.i);
-      this.setEq(e.clay, e.fire);
-      if (e.coins !== this.view.coins) { this.view.coins = e.coins; this.node.coins.innerHTML = coins(e.coins); }
-      if (fast) return;
-      this.start('fire', e.i, 190);
-      if (ms > 22 || beat % 2 === 0) sound.tile(beat);
+  on_square(e, clear) {
+    const last = clear.last.get(e.i) === e; // the Instant Camera scores a square twice; it pops the second time
+    this.step(clear.ms, (fast) => {
+      const { view: v, fx, css } = this;
+      const cell = v.board[e.i];
+      const stays = clear.kept.has(e.i);
+      if (last && !stays) v.board[e.i] = null;
+      const no = ++this.eqNo;
+      if (fast) { this.setEq(e.points, e.boost, no); this.setCoins(e.coins); return; }
+      const beat = this.beat++;
       const [x, y] = this.spot(e.i);
-      if (e.times !== 1) this.fx.label(x, y - 6, `×${fmtTimes(e.times)}`, { size: 22, color: '#ffd98a' });
-      else if (e.dFire) this.fx.label(x, y - 6, `+${e.dFire}`, { size: 18, color: '#ff9a66' });
-      else if (e.dClay >= 20) this.fx.label(x, y - 6, `+${e.dClay}`, { size: 17, color: '#f3b596' });
-      if (e.coin) { this.fx.label(x, y - 22, `+${e.coin}`, { size: 18, color: '#ffe694' }); sound.coin(); }
-      for (const uid of e.by) this.toolNode(uid)?.animate([{ transform: 'none' }, { transform: 'translateY(-4px)' }, { transform: 'none' }], { duration: 130 });
+      if (stays) this.start('jelly', e.i, 620);
+      else if (last && cell) {
+        this.start('pop', e.i, 200, { cell });
+        const many = clear.last.size > 20;
+        fx.cubes(x, y, css, cell.c, many ? 3 : 4, 1 + Math.min(0.5, clear.last.size * 0.015));
+        fx.stars(x, y, many ? 1 : 2, { size: 15, power: 1.1 });
+      }
+      if (clear.ms > 24 || beat % 2 === 0) sound.square(beat);
+      const land = () => this.setEq(e.points, e.boost, no, 0.1);
+      const { points, boost } = this.goals;
+      fx.orb(x, y, ...points, { color: cell ? paintOf(cell.c).lite : '#fff', size: 17, done: land });
+      if (e.dBoost || e.times !== 1) fx.orb(x, y, ...boost, { color: '#ff6a6a', size: 21, life: 0.42, done: land });
+      if (e.times !== 1) fx.label(x, y - 4, `×${Math.round(e.times * 100) / 100}`, { size: 24, colors: KIND.times });
+      else if (e.dBoost) fx.label(x, y - 4, `+${e.dBoost}`, { size: 20, colors: KIND.boost });
+      else if (e.dPoints >= 15) fx.label(x, y - 4, `+${e.dPoints}`, { size: 18, colors: KIND.points });
+      if (e.coin) this.payCoin(x, y, e.coin, e.coins);
+      for (const uid of e.by) move(this.tileNode(uid), [{ transform: 'none' }, { transform: 'translateY(-6px) scale(1.08)' }, { transform: 'none' }], { duration: 150 });
     });
   }
 
-  on_tool(e) {
-    const beat = this.beat++;
-    const link = this.chain++;
-    this.step(clamp(210 - (beat - 8) * 8, 105, 190), (fast) => {
-      this.setEq(e.clay, e.fire);
-      if (e.coins !== this.view.coins) { this.view.coins = e.coins; this.node.coins.innerHTML = coins(e.coins); }
-      if (fast) return;
-      sound.tool(e.kind, Math.min(3 + link, 8));
-      if (e.uid) this.callout(e.uid, e.text, e.kind);
-      if (e.kind !== 'coin') bump(e.kind === 'clay' ? this.node.clay : this.node.fire, e.kind === 'times' ? 1.4 : 1.22);
+  on_tile(e) {
+    this.step(0, () => { this.link = this.chain++; });
+    this.step(155, (fast) => {
+      const no = ++this.eqNo;
+      if (fast) { this.setEq(e.points, e.boost, no); this.setCoins(e.coins); return; }
+      const box = e.kind === 'points' ? this.node.points : this.node.boost;
+      sound.tile(e.kind, Math.min(3 + this.link, 8));
+      const node = this.tileNode(e.uid);
+      const land = () => { this.setEq(e.points, e.boost, no, e.kind === 'times' ? 0.42 : 0.24); };
+      if (!node) { land(); return; }
+      const [x, y] = middle(node);
+      move(node, [{ transform: 'none' }, { transform: 'translateY(-15px) scale(1.26) rotate(-9deg)', offset: 0.3 }, { transform: 'translateY(2px) scale(.94, .9) rotate(4deg)', offset: 0.68 }, { transform: 'none' }], { duration: 420, easing: 'ease-out' });
+      this.fx.ring(x, y, 14, 46, { width: 7, color: e.kind === 'points' ? '#8fdcff' : '#ffd6a0', life: 0.3 });
+      this.fx.label(x, y - 24, e.text, { size: e.kind === 'times' ? 32 : 25, colors: KIND[e.kind], life: 0.8, rise: 16, tilt: rnd(-0.12, 0.12) });
+      if (e.kind === 'coin') { this.setCoins(e.coins); land(); return; }
+      const [tx, ty] = middle(box);
+      this.fx.orb(x, y - 14, tx, ty, { color: e.kind === 'points' ? '#63d6ff' : '#ff6a6a', size: e.kind === 'times' ? 34 : 24, life: 0.2, bend: rnd(-30, 30), done: () => {
+        land();
+        if (e.kind === 'times') { this.fx.ring(tx, ty, 16, 70, { color: '#ffd83a', width: 9 }); this.fx.stars(tx, ty, 7, { power: 1.2 }); }
+      } });
     });
   }
 
   on_bonus(e) {
-    this.step(260, (fast) => {
-      this.setCall(e.name, e.text);
-      this.setEq(e.clay, e.fire);
+    const all = e.name === 'All clear';
+    this.step(all ? 760 : 420, (fast) => {
+      this.setCall(e.name, `${e.text} Boost`);
+      this.setEq(e.points, e.boost, undefined, 0.4);
       if (fast) return;
-      sound.tool('times', 8);
-      bump(this.node.fire, 1.4);
+      const box = this.node.board.getBoundingClientRect();
+      this.fx.boom(box.left + box.width / 2, box.top + box.height / 2, `${e.name}!`, { sub: `${e.text} Boost`, color: '#ff4fa3', lite: '#ffc2e2', size: Math.min(50, innerWidth / 8.4), life: 1.25 });
+      if (!all) { sound.tile('times', 8); return; }
+      this.party = performance.now() + 1300;
+      this.fx.confetti(54);
+      this.fx.flash(0.25);
+      this.punch(7);
+      sound.allClear();
+      buzz.go([20, 30, 20, 30, 50]);
     });
   }
 
-  on_heat(e) {
-    this.step(e.gain ? 330 : 200, (fast) => {
-      const { view: v } = this;
-      const { target } = this.run.firing;
-      for (const i of e.removed) {
-        const cell = v.board[i];
-        v.board[i] = null;
-        if (!cell) continue;
-        this.start('gone', i, 170, { cell });
-        const [x, y] = this.spot(i);
-        const p = PAINT[cell.c] || { light: '#9a8a7c', mid: '#6d5d50', deep: '#40342c' };
-        this.fx.shards(x, y, this.css, [p.light, p.mid, p.deep, '#ffd98a'], fast ? 2 : e.removed.length > 18 ? 3 : 5, 1 + Math.min(0.6, e.lines * 0.12));
-        if (!fast && Math.random() < 0.6) this.fx.embers(x, y, this.css, 2);
-      }
-      for (const i of e.kept) {
-        const cell = v.board[i];
-        if (!cell) continue;
-        if (cell.hp) cell.hp--; else cell.g = null;
-      }
-      v.hot.clear();
-      v.cat = e.cat;
-      this.setHeat(e.heat, !fast);
-      const share = e.gain / target;
-      const cells = e.removed.length ? e.removed : e.kept;
-      const mid = cells.map((i) => this.spot(i)).reduce((s, [x, y]) => [s[0] + x / cells.length, s[1] + y / cells.length], [0, 0]);
-      const size = clamp(26 + Math.log10(1 + share * 12) * 30, 26, 62);
-      this.fx.label(mid[0], mid[1], `+${deg(e.gain)}`, { size, color: '#fff3cf', life: 1.05, rise: 46, pop: 1.5 });
+  on_score(e) {
+    // Wind up, smash together, throw the number at the score.
+    this.step(110, (fast) => {
       if (fast) return;
-      this.shake(share * 15);
-      sound.heat(share * 1.4);
-      buzz.go(share > 0.4 ? [18, 30, 36] : Math.round(12 + share * 50));
-      this.coach('heat');
+      move(this.node.points, [{ transform: 'none' }, { transform: 'translateX(-12px) rotate(-3deg)' }], { duration: 110, easing: 'ease-out' });
+      move(this.node.boost, [{ transform: 'none' }, { transform: 'translateX(12px) rotate(3deg)' }], { duration: 110, easing: 'ease-out' });
     });
+    const share = e.gain / this.run.level.goal;
+    this.step(470, (fast) => {
+      const { view: v, fx } = this;
+      this.box = null;
+      this.setEq(e.points, e.boost);
+      for (const i of e.removed) v.board[i] = null;
+      for (const i of e.kept) { const cell = v.board[i]; if (cell) { if (cell.hp) cell.hp--; else cell.g = null; } }
+      v.cat = e.cat;
+      if (fast) return;
+      const smash = (dir) => [{ transform: `translateX(${-12 * dir}px) rotate(${-3 * dir}deg)` }, { transform: `translateX(${15 * dir}px) scale(1.14) rotate(${4 * dir}deg)`, offset: 0.24 }, { transform: `translateX(${-3 * dir}px)`, offset: 0.6 }, { transform: 'none' }];
+      move(this.node.points, smash(1), { duration: 380, easing: 'ease-out' });
+      move(this.node.boost, smash(-1), { duration: 380, easing: 'ease-out' });
+      const [[ax, ay], [bx]] = [middle(this.node.points), middle(this.node.boost)];
+      const [x, y] = [(ax + bx) / 2, ay];
+      fx.ring(x, y, 12, 80 + share * 90, { width: 14, color: '#fff' });
+      fx.stars(x, y, 12 + Math.round(share * 16), { power: 1.5 + share, size: 20, five: share > 0.2 });
+      const size = clamp(36 + Math.log10(1 + share * 12) * 28, 36, 66);
+      const [tx, ty] = middle(this.node.score);
+      fx.number(clamp(x, 0, innerWidth), y + 4, `+${fmt(e.gain)}`, tx, ty, { size, wait: 0.34, fly: 0.2, done: () => { fx.ring(tx, ty, 20, 110, { color: '#ffe14a', width: 10 }); fx.stars(tx, ty, 10, { power: 1.4 }); } });
+      setTimeout(() => sound.fly(), 300);
+      sound.slam(share * 1.5);
+      this.punch(2 + share * 9);
+      buzz.go(share > 0.3 ? [24, 30, 40] : Math.round(16 + share * 50));
+    });
+    this.step(200, (fast) => this.setScore(e.score, !fast));
   }
 
   on_deal(e) {
-    this.step(170, (fast) => {
+    this.step(210, (fast) => {
       const { view: v } = this;
       v.tray = [...e.tray];
       v.no = e.no;
       v.max = e.max;
-      v.left = this.run.firing.deck.length;
-      v.dealt = fast ? 0 : performance.now();
+      v.left = this.run.level.deck.length;
+      v.swaps = this.run.level.swaps;
+      const now = performance.now();
+      v.born = e.tray.map((id, i) => (fast || id == null ? 0 : now + i * 85));
       this.paintHud();
-      if (fast) return;
-      sound.deal();
-      if (e.no === 3) this.coach('third');
+      if (!fast) sound.deal();
     });
   }
 
-  on_toss(e) {
-    this.step(190, (fast) => {
+  on_swap(e) {
+    this.step(190, () => { this.view.tray[e.slot] = null; });
+    this.step(260, (fast) => {
       const { view: v } = this;
       v.tray[e.slot] = e.id;
-      v.tosses = this.run.firing.tosses;
-      v.left = this.run.firing.deck.length;
+      v.swaps = this.run.level.swaps;
+      v.left = this.run.level.deck.length;
+      v.born[e.slot] = fast ? 0 : performance.now();
       this.paintHud();
       if (fast) return;
-      sound.toss();
-      buzz.go(14);
       const [x, y] = this.slotCenter(e.slot);
-      this.fx.embers(x, y, 40, 5, 0.6);
+      this.fx.ring(x, y, 8, 54, { width: 10 });
+      this.fx.stars(x, y, 9, { power: 1.1 });
+      bump(this.node.bin, 1.2);
+      sound.swap();
+      buzz.go(14);
     });
   }
 
-  on_toolup(e) {
+  on_tileup(e) {
     this.step(0, (fast) => {
-      this.paintShelf();
-      if (!fast) this.toolNode(e.uid)?.animate([{ transform: 'none' }, { transform: 'scale(1.16)' }, { transform: 'none' }], { duration: 200 });
+      const tile = this.run.tiles.find((t) => t.uid === e.uid);
+      const badge = tile && TILE[tile.id].badge?.(tile, this.run);
+      const node = this.tileNode(e.uid);
+      const label = node && $('.badge', node);
+      if (label && badge) label.textContent = badge;
+      if (!fast) move(node, [{ transform: 'none' }, { transform: 'rotate(-7deg) scale(1.1)' }, { transform: 'rotate(7deg) scale(1.1)' }, { transform: 'none' }], { duration: 260, easing: 'ease-in-out' });
     });
   }
 
-  on_rotate() {
-    this.step(0, (fast) => { if (!fast) { sound.pick(); buzz.go(8); } });
-  }
-
-  on_scrap() {
-    this.step(140, () => { this.view.tray = this.view.tray.map(() => null); sound.toss(); });
-  }
+  on_rotate(e) { this.step(0, (fast) => { if (!fast) { this.view.born[e.slot] = performance.now() - 120; sound.pick(); buzz.go(8); } }); }
+  on_scrap() { this.step(160, () => { this.view.tray = this.view.tray.map(() => null); sound.swap(); }); }
 
   on_sprout(e) {
-    this.step(e.uid ? 340 : 260, (fast) => {
+    this.step(e.kind === 'slime' ? 420 : 320, (fast) => {
       e.cells.forEach((i, n) => {
-        this.view.board[i] = e.kind === 'tile' ? { c: e.colors[n] } : { c: -1, k: e.kind, ...(e.kind === 'brick' ? { hp: 2 } : {}) };
-        if (!fast) this.start('sprout', i, 260, { wait: n * 40, cell: this.view.board[i] });
+        this.view.board[i] = e.kind === 'square' ? { c: e.colors[n] } : { c: -1, k: e.kind, ...(e.kind === 'stone' ? { hp: 2 } : {}) };
+        if (!fast) this.start('grow', i, 480, { wait: n * 70, cell: this.view.board[i] });
       });
+      this.from = { c: E.colOf(e.cells[0]) + 0.5, r: E.rowOf(e.cells[0]) + 0.5, color: 2 };
       if (fast) return;
-      sound.sprout();
-      if (e.uid) this.toolNode(e.uid)?.animate([{ transform: 'none' }, { transform: 'translateY(-7px) scale(1.1)' }, { transform: 'none' }], { duration: 260 });
-    });
-  }
-
-  on_smash(e) {
-    this.step(320, (fast) => {
-      for (const i of e.cells) {
-        const cell = this.view.board[i];
-        this.view.board[i] = null;
-        if (!cell || fast) continue;
-        this.start('gone', i, 150, { cell });
-        const [x, y] = this.spot(i);
-        const p = PAINT[cell.c] || PAINT[1];
-        this.fx.shards(x, y, this.css, [p.light, p.mid, p.deep], 6, 1.3);
-      }
-      if (fast) return;
-      sound.smash();
-      this.shake(6);
-      buzz.go([20, 20, 40]);
-    });
-  }
-
-  on_dip(e) {
-    this.step(280, (fast) => {
-      for (const i of e.cells) {
-        if (this.view.board[i]) this.view.board[i].c = e.color;
-        if (!fast) this.start('dip', i, 260);
-      }
-      if (!fast) sound.sprout();
+      this.box = null;
+      for (const i of e.cells) this.fx.stars(...this.spot(i), 6, { power: 0.9, size: 13, colors: e.kind === 'slime' ? ['#d8ff5c', '#8ed11a'] : ['#fff', '#ffe14a'] });
+      if (e.kind === 'slime') { sound.splat(); bump($('.sticker', this.node.bossbar), 1.5, 360); } else sound.grow();
+      move(this.tileNode(e.uid), [{ transform: 'none' }, { transform: 'translateY(-12px) scale(1.2)' }, { transform: 'none' }], { duration: 300 });
     });
   }
 
   on_turn(e) {
-    this.step(440, (fast) => {
+    this.step(500, (fast) => {
       const old = this.view.board;
       const next = Array(E.CELLS).fill(null);
       for (let i = 0; i < E.CELLS; i++) next[E.at(E.colOf(i), 7 - E.rowOf(i))] = old[i];
@@ -932,72 +1109,208 @@ export class Play {
       if (fast) return;
       this.anims.clear();
       this.turn = performance.now();
-      sound.toss();
+      sound.swap();
     });
   }
 
   on_cool(e) {
-    this.step(360, (fast) => {
-      this.setHeat(e.heat, !fast);
+    this.step(380, (fast) => {
+      this.setScore(e.score, !fast);
       if (fast) return;
-      const box = this.node.heat.getBoundingClientRect();
-      this.fx.label(box.left + box.width / 2 + 10, box.bottom + 16, `−${deg(e.lost)}`, { size: 22, color: '#a9c9ff', rise: -16 });
-      sound.cool();
+      const [x, y] = middle(this.node.score);
+      this.fx.label(x, y + 20, `−${fmt(e.lost)}`, { size: 24, colors: ['#e3efff', '#8fc0ff'], rise: -18 });
     });
   }
 
-  on_carry(e) { this.step(380, (fast) => { this.setHeat(e.heat, !fast); if (!fast) toast(`Overflow Flue carried over ${deg(e.heat)}.`); }); }
-  on_lent(e) { this.step(0, () => { const t = this.run.tools.find((x) => x.uid === e.uid); if (t) toast(`The Collector borrowed your ${TOOL[t.id].name}.`, { ms: 3000 }); }); }
-  on_gone(e) { this.step(220, (fast) => { this.paintShelf(); if (!fast) { toast(`Your ${TOOL[e.id].name} ${e.why}.`); sound.smash(); } }); }
-  on_levelup(e) { this.step(0, () => toast(`Almanac: ${PATTERN[e.pattern].name} is now level ${e.level}.`)); }
-  on_phoenix() { this.step(500, (fast) => { if (!fast) { toast('The urn shattered. 3 more trays!', { ms: 3000 }); this.shake(7); } }); }
-  on_trays(e) { this.step(120, (fast) => { this.view.max = e.max; this.paintHud(); if (!fast) sound.level(); }); }
-  on_supply(e) { this.step(0, (fast) => { this.paintShelf(); if (!fast && e.id === 'kindling') { toast('Kindling is lit. Your next clear gets ×2 Fire.'); sound.heat(0.2); } }); }
-  on_bagged(e) { this.step(200, (fast) => { if (!fast) { const [x, y] = this.slotCenter(e.slot); this.fx.label(x, y, 'Copied', { size: 20 }); sound.level(); } }); }
-  on_glazed(e) { this.step(200, (fast) => { if (!fast) { const [x, y] = this.slotCenter(e.slot); this.fx.embers(x, y, 70, 14); sound.level(); } }); }
-  on_overfire() { this.step(0, () => { this.setHeat(this.view.heat); this.paintHud(); }); }
+  on_gone(e) { this.step(260, (fast) => { const node = this.tileNode(e.uid); if (!fast && node) { const [x, y] = middle(node); this.fx.cubes(x, y, 44, 4, 10, 1.1); this.fx.ring(x, y, 8, 60); sound.splat(); toast(`Your ${TILE[e.id].name} ${e.why}!`); } this.paintShelf(); }); }
+  on_pinata() { this.step(650, (fast) => { if (!fast) { this.fx.confetti(60); sound.allClear(); toast('The Piñata burst: 3 more trays!'); this.punch(6); } }); }
+  on_lent(e) { this.step(0, (fast) => { const t = this.run.tiles.find((x) => x.uid === e.uid); if (t && !fast) toast(`Snatcher borrowed your ${TILE[t.id].name}!`, 3000); this.paintShelf(); }); }
+  on_levelup(e) {
+    this.step(320, (fast) => {
+      if (fast) return;
+      const node = this.tileNode(e.uid);
+      move(node, [{ transform: 'none' }, { transform: 'translateY(-14px) scale(1.25) rotate(-8deg)' }, { transform: 'none' }], { duration: 380 });
+      if (node) this.fx.stars(...middle(node), 12, { power: 1.3 });
+      sound.level(1);
+      toast(`${PATTERN[e.pattern].name} is now level ${e.level}!`);
+    });
+  }
+
+  on_keepGoing() {
+    this.step(350, (fast) => {
+      this.setScore(this.view.score);
+      this.paintHud();
+      if (fast) return;
+      const box = this.node.board.getBoundingClientRect();
+      this.fx.boom(box.left + box.width / 2, box.top + box.height / 2, 'Double it!', { sub: `Goal ${fmt(this.aimFor)}`, color: '#a34ffc', lite: '#e2bdff', size: Math.min(46, innerWidth / 8), life: 1.15 });
+      bump(this.node.goalbar, 1.06, 380);
+      sound.level(2);
+    });
+  }
+
+  on_booster(e) {
+    this.step(e.id === 'doubleup' ? 420 : 60, (fast) => {
+      this.paintShelf();
+      if (fast) return;
+      buzz.go(16);
+      if (e.id !== 'doubleup') return;
+      const box = this.node.board.getBoundingClientRect();
+      this.fx.boom(box.left + box.width / 2, box.top + box.height / 2, 'Double Up!', { sub: 'Next pop gets ×2', color: '#ff8d1a', lite: '#ffe08a', size: Math.min(44, innerWidth / 8.4), life: 1.2 });
+      sound.tile('times', 6);
+    });
+  }
+
+  on_smash(e) {
+    this.step(420, (fast) => {
+      const { view: v, fx, css } = this;
+      this.box = null;
+      for (const i of e.cells) {
+        const cell = v.board[i];
+        v.board[i] = null;
+        if (!cell || fast) continue;
+        this.start('pop', i, 220, { cell });
+        fx.cubes(...this.spot(i), css, cell.c, 5, 1.4);
+      }
+      if (fast) return;
+      const [x, y] = this.spot(E.at(e.r + 1, e.c + 1));
+      this.waves.push({ x: e.c + 1.5, y: e.r + 1.5, t0: performance.now(), power: 0.5 });
+      fx.boom(x, y, 'Smash!', { color: '#fb3b50', lite: '#ffb3a6', size: Math.min(44, innerWidth / 8), life: 0.8 });
+      fx.ring(x, y, css, css * 3.4, { width: 18 });
+      this.punch(9);
+      sound.slam(0.9);
+      sound.splat();
+      buzz.go([30, 20, 50]);
+    });
+  }
+
+  on_trays(e) {
+    this.step(420, (fast) => {
+      this.view.max = e.max;
+      this.paintHud();
+      if (fast) return;
+      const [x, y] = middle(this.node.trays);
+      this.fx.label(x, y - 26, '+1 tray', { size: 28, colors: ['#fff', '#a8ecff'], life: 1 });
+      this.fx.stars(x, y, 10, { power: 1.2 });
+      bump(this.node.trays, 1.25, 360);
+      sound.deal();
+    });
+  }
+
+  on_paint(e) {
+    this.step(520, (fast) => {
+      for (const i of e.cells) {
+        if (this.view.board[i]) this.view.board[i].c = e.color;
+        if (!fast) this.start('hop', i, 420, { wait: (E.rowOf(i) + E.colOf(i)) * 22 });
+      }
+      if (fast) return;
+      this.box = null;
+      for (const i of e.cells) this.fx.stars(...this.spot(i), 1, { power: 0.8, size: 12, colors: [paintOf(e.color).hi, '#fff'] });
+      sound.splat();
+      sound.grow();
+    });
+  }
+
+  on_bagged(e) {
+    this.step(440, (fast) => {
+      this.view.left = this.run.level.deck.length;
+      this.paintHud();
+      if (fast) return;
+      const [x, y] = this.slotCenter(e.slot);
+      const [tx, ty] = middle($('#bag'));
+      const size = this.traySize() / this.dpr;
+      this.back = { piece: E.pieceOf(this.run, this.run.level.tray[e.slot]), slot: -1, x, y, size, tx, ty, tsize: 5, tilt: 0, t0: performance.now(), ms: 420, bin: true };
+      this.hold();
+      this.fx.label(x, y - 20, 'Copied!', { size: 26, colors: ['#fff', '#b8ff9a'] });
+      setTimeout(() => bump($('#bag'), 1.3, 300), 400);
+      sound.swap();
+    });
+  }
+
+  on_enchanted(e) {
+    this.step(420, (fast) => {
+      if (fast) return;
+      const [x, y] = this.slotCenter(e.slot);
+      this.view.born[e.slot] = performance.now() - 90;
+      this.fx.ring(x, y, 10, 74, { width: 12, color: '#ffe14a' });
+      this.fx.stars(x, y, 16, { power: 1.5, five: true });
+      this.fx.label(x, y - 34, `${EFFECT[e.effect].name}!`, { size: 30, colors: ['#fff6b0', '#ffc41c'], life: 1 });
+      sound.level(1);
+    });
+  }
 
   on_hit() {
-    this.step(620, (fast) => {
+    this.step(1150, (fast) => {
       if (fast) return;
-      sound.hit();
-      this.fx.embers(innerWidth / 2, innerHeight * 0.8, innerWidth * 0.9, 46, 1.6);
-      buzz.go([16, 40, 24]);
+      const now = performance.now();
+      this.party = now + 2600;
+      this.view.board.forEach((cell, i) => { if (cell) this.start('hop', i, 520, { wait: (7 - E.rowOf(i) + E.colOf(i)) * 42 }); });
+      const box = this.node.board.getBoundingClientRect();
+      this.fx.boom(box.left + box.width / 2, box.top + box.height / 2, 'Goal!', { color: '#ffb31a', lite: '#fff6a8', size: 72, life: 1.35 });
+      this.fx.confetti(110);
+      this.fx.flash(0.35);
+      this.punch(9);
+      bump(this.node.goalbar, 1.06, 380);
+      sound.goal();
+      buzz.go([30, 40, 30, 40, 80]);
     });
   }
 
-  on_overkiln() {
-    this.step(1350, (fast) => {
-      this.glow(1);
+  /** Twice the goal: the biggest moment in the game. */
+  on_superpop() {
+    this.step(1750, (fast) => {
       if (fast) return;
-      sound.overkiln();
-      buzz.go([30, 40, 30, 40, 80]);
-      setTimeout(() => this.shake(9), 300);
-      const box = this.node.board.getBoundingClientRect();
-      this.fx.label(innerWidth / 2, box.top + box.height / 2, 'Overkiln!', { size: Math.min(74, innerWidth * 0.165), color: '#fff0bf', edge: '#7a1d10', life: 1.5, rise: 18, pop: 1.3 });
-      for (let k = 0; k < 4; k++) setTimeout(() => { this.fx.embers(innerWidth / 2, innerHeight * 0.92, innerWidth, 46, 2.5); this.wake(); }, k * 170);
+      const now = performance.now();
+      const { fx, node: n } = this;
+      this.party = now + 3200;
+      this.view.board.forEach((cell, i) => { if (cell) this.start('hop', i, 560, { wait: Math.hypot(E.rowOf(i) - 3.5, E.colOf(i) - 3.5) * 75 }); });
+      const box = n.board.getBoundingClientRect();
+      const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+      for (let k = 0; k < 5; k++) fx.ring(x, y, 20, 210 + k * 40, { width: 20, life: 0.6, wait: k * 110, color: PAINT[k].lite });
+      fx.boom(x, y, 'Superpop!', { sub: 'Goal doubled', color: '#a34ffc', lite: '#ff9ad2', size: Math.min(58, innerWidth / 6.6), life: 1.9 });
+      for (let k = 0; k < 3; k++) {
+        setTimeout(() => {
+          if (this.root.hidden) return;
+          fx.confetti(70);
+          fx.stars(x + rnd(-120, 120), y + rnd(-120, 120), 16, { power: 2, size: 24, five: true, colors: PAINT.map((p) => p.lite) });
+          this.punch(8 - k * 2);
+        }, k * 260);
+      }
+      fx.flash(0.5);
+      bump(n.goalbar, 1.08, 420);
+      sound.goal();
+      setTimeout(() => sound.allClear(), 620);
+      buzz.go([40, 30, 40, 30, 40, 30, 120]);
     });
   }
 
   on_over() {
-    this.step(900, (fast) => { this.glow(0); if (!fast) sound.lose(); });
+    this.step(1050, (fast) => {
+      if (fast) return;
+      this.view.board.forEach((cell, i) => { if (cell) this.start('fall', i, 900, { wait: (7 - E.rowOf(i)) * 60 + rnd(0, 120), cell }); });
+      this.view.board.fill(null);
+      sound.lose();
+    });
   }
 
   // ============================================================ first-time hints
 
-  coach(moment) {
-    if (meta.seen.coach || this.run.day > 1 || this.run.slot > 0) return;
-    const said = (this.said ||= {});
-    const say = (text) => { this.hintText = text; this.paintShelf(); };
-    if (moment === 'start') { this.said = {}; say('Drag a shape onto the board.'); }
-    if (moment === 'place' && !said.place) { said.place = 1; say('Fill a whole row or column to fire it.'); }
-    if (moment === 'heat') {
-      said.heat = (said.heat || 0) + 1;
-      if (said.heat === 1) say('Clay × Fire is your heat. Reach the target before you run out of trays.');
-      if (said.heat === 2) say('Clear again within 3 shapes to keep your streak. It adds Fire.');
-      if (said.heat === 3) say('Lines cleared together are worth far more than one at a time.');
-    }
-    if (moment === 'third' && !said.third) { said.third = 1; say('Shape doesn’t suit you? Drag it to the bin to swap it.'); }
-    if (moment === 'end') { meta.seen.coach = true; this.hintText = ''; saveMeta(); }
+  /** One tip at a time during the very first level. */
+  coach() {
+    const { run } = this;
+    if (meta.seen.coach || run.stage > 1 || run.round > 0 || run.phase !== 'play' || this.aim) return;
+    const { placed } = run.stats;
+    const { clears, trayNo, swaps } = run.level;
+    const said = (this.said ||= new Set());   // empty again in every new level
+    const tip = [
+      ['start', placed === 0, 'Drag a block onto the board!'],
+      ['line', placed > 0 && clears === 0, 'Fill a whole row or column to pop it!'],
+      ['sum', clears === 1, 'Points × Boost is your score.'],
+      ['combo', clears === 2, 'Pop again within 3 blocks for a combo!'],
+      ['many', clears === 3, 'Pop lines together for a huge Boost!'],
+      ['swap', clears > 3 && trayNo > 2 && swaps > 0, 'Don’t like a block? Drag it onto Swap.'],
+    ].find(([id, now]) => now && !said.has(id));
+    if (!tip) return;
+    if (clears) said.add(tip[0]);
+    this.hint(tip[2]);
   }
 }

@@ -1,43 +1,46 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<title>Overkiln art sheet</title>
-<link rel="stylesheet" href="../css/style.css">
+<title>Popcade art</title>
 <style>
-  body { position: static; overflow: auto; padding: 16px; background: #1b2429; color: #f2efe6; height: auto; }
-  .grid { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 18px; }
-  canvas { background: #10171b; border-radius: 10px; display: block; margin: 8px 0 18px; }
-  figure { margin: 0; width: 64px; text-align: center; font: 10px system-ui; color: #9fb0b5; }
+@font-face { font-family: "Popcade"; src: url("../fonts/popcade.ttf"); }
+body { margin: 0; padding: 12px; background: linear-gradient(#4aa8ff, #2a62f0 60%, #2148d0); color: #fff; font: 15px "Popcade"; }
+canvas { display: block; }
+.row { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; align-items: end; }
+.board { background: #16205a; border-radius: 12px; padding: 6px; }
+.cap { text-align: center; font: 11px system-ui; }
 </style>
-<div id="out"></div>
+<div id="logo"></div>
+<div class="row" id="plain"></div>
+<div class="row" id="effects"></div>
+<div class="row board" id="blocks"></div>
 <script type="module">
-  import { tileSprite, drawCat } from '../js/art.js';
-  import { TOOLS, SUPPLIES, PATRONS, PERKS, CRATES, EMPRESS } from '../js/content.js';
-  import { icon } from '../js/icons.js';
-  const out = document.getElementById('out');
-  const c = document.createElement('canvas');
-  c.width = 1120; c.height = 640; c.style.width = '560px';
-  const g = c.getContext('2d');
-  const s = 64;
-  for (let k = 0; k < 4; k++) for (let r = 0; r < 4; r++) for (let x = 0; x < 4; x++) g.drawImage(tileSprite({ c: k }, s), 10 + k * 280 + x * s, 10 + r * s);
-  ['stone', 'ember', 'gold', 'wax', 'pearl', 'crackle'].forEach((z, i) => { for (let k = 0; k < 2; k++) for (let m = 0; m < 2; m++) g.drawImage(tileSprite({ c: (i + k) % 4, g: z }, s), 10 + i * 160 + m * s, 290 + k * s); });
-  g.drawImage(tileSprite({ c: -1, k: 'weed' }, s), 10, 440);
-  g.drawImage(tileSprite({ c: -1, k: 'brick', hp: 2 }, s), 84, 440);
-  g.drawImage(tileSprite({ c: -1, k: 'brick', hp: 1 }, s), 158, 440);
-  g.drawImage(tileSprite({ c: 0 }, 160), 250, 440);
-  g.drawImage(tileSprite({ c: 2 }, 160), 420, 440);
-  g.drawImage(tileSprite({ c: 3 }, 160), 590, 440);
-  g.drawImage(tileSprite({ c: 1 }, 160), 760, 440);
-  drawCat(g, 940, 440, 150, 0);
-  out.append(c);
-  const row = (title, list, cls) => {
-    out.insertAdjacentHTML('beforeend', `<b>${title}</b><div class="grid">${list.map((t) => `<figure><span class="tile ${cls(t)}" style="--s:56px">${icon(t.id)}</span>${t.name}</figure>`).join('')}</div>`);
-  };
-  row('Tools', TOOLS, (t) => `t${t.tier}`);
-  row('Supplies', SUPPLIES, () => 'supply');
-  row('Patrons', [...PATRONS, EMPRESS], () => 'patron');
-  row('Crates', CRATES, () => 'supply');
-  row('Upgrades', PERKS, () => 'perk');
+import { EFFECTS } from '../js/content.js';
+import { PAINT, balloon, blockCanvas, square } from '../js/art.js';
+await document.fonts.load('40px "Popcade"');
+const dpr = Math.min(3, devicePixelRatio);
+const show = (root, canvas, size, text = '') => {
+  const d = document.createElement('div'); d.className = 'cap';
+  const copy = document.createElement('canvas'); copy.width = canvas.width; copy.height = canvas.height; copy.getContext('2d').drawImage(canvas, 0, 0);
+  copy.style.width = `${size}px`; d.append(copy, text); document.querySelector(root).append(d);
+};
+for (const size of [64, 44, 22]) PAINT.forEach((p, c) => show('#plain', square({ c }, size * dpr), size));
+for (const cell of [{ c: -1, k: 'slime' }, { c: -1, k: 'stone', hp: 2 }, { c: -1, k: 'stone', hp: 1 }]) show('#plain', square(cell, 44 * dpr), 44);
+EFFECTS.forEach((e, i) => { show('#effects', square({ c: i % 5, g: e.id }, 58 * dpr), 58, e.name); });
+EFFECTS.forEach((e, i) => { show('#effects', square({ c: (i + 2) % 5, g: e.id }, 42 * dpr), 42); });
+[['q3', 0], ['t1', 1, 'glitter'], ['v4', 3], ['l1', 2, 'gem'], ['s1', 4, 'zap'], ['r23', 1], ['b1', 3, 'jelly'], ['x1', 0, 'lucky'], ['h4', 2, 'rainbow']].forEach(([shape, color, effect]) => document.querySelector('#blocks').append(blockCanvas({ shape, color, effect }, 88, 3)));
+const c = document.createElement('canvas');
+c.width = 400 * dpr; c.height = 250 * dpr; c.style.width = '400px';
+const g = c.getContext('2d'); g.scale(dpr, dpr);
+const line = (text, colors, size, cx, y, tilt) => {
+  const letters = [...text].map((ch, i) => balloon(ch, colors[i], size, dpr));
+  const gap = -size * 0.02;
+  let x = cx - letters.reduce((s, l) => s + l.letterWidth + gap, -gap) / 2;
+  letters.forEach((l, i) => { g.save(); g.translate(x + l.letterWidth / 2, y); g.rotate(tilt[i]); g.drawImage(l, -l.letterWidth / 2 - l.pad, -l.boxHeight / 2 - l.pad, l.width / dpr, l.height / dpr); g.restore(); x += l.letterWidth + gap; });
+};
+line('POP', [0, 1, 2], 150, 200, 66, [-0.09, 0.05, 0.08]);
+line('CADE', [3, 4, 0, 1], 124, 200, 180, [-0.06, 0.04, -0.04, 0.07]);
+document.querySelector('#logo').append(c);
 </script>
 </html>

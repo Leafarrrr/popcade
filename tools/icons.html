@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Overkiln icons</title>
+  <title>Popcade icons</title>
   <style>
-    body { margin: 0; padding: 20px; background: #6f7f86; color: #10171b; font: 15px/1.5 system-ui; }
+    body { margin: 0; padding: 20px; background: #dfe6f2; color: #14184a; font: 15px/1.5 system-ui; }
     .row { display: flex; flex-wrap: wrap; gap: 24px; align-items: end; margin-bottom: 20px; }
     figure { margin: 0; }
     .phone canvas { border-radius: 22.5%; }
@@ -12,86 +12,95 @@
   </style>
 </head>
 <body>
-  <p>Draws the app icons with the game's own tile painter. Run <code>tools/serve.mjs</code>, open this page, and press Save.</p>
+  <p>Draws the app icons with the game's own block painter. Start the game with <code>npm start</code>, open this page, and press Save.</p>
   <div class="row" id="sheet"></div>
   <button id="save">Save</button> <span id="said"></span>
 
   <script type="module">
-    import { tileSprite } from '../js/art.js';
+    import { INK, square, sparkle, star } from '../js/art.js';
 
-    // Three glazed tiles, and the fourth gap has fire in it.
-    function flame(g, x, y, s) {
-      const path = (k, dx = 0, dy = 0) => {
-        g.save();
-        g.translate(x + s / 2 + dx, y + s * 0.93 + dy);
-        g.scale((s * k) / 100, (s * k) / 100);
-        g.beginPath();
-        g.moveTo(0, 0);
-        g.bezierCurveTo(-34, 0, -46, -24, -38, -48);
-        g.bezierCurveTo(-34, -38, -28, -33, -22, -34);
-        g.bezierCurveTo(-30, -58, -12, -74, -4, -98);
-        g.bezierCurveTo(8, -84, 12, -70, 10, -56);
-        g.bezierCurveTo(17, -60, 20, -66, 20, -73);
-        g.bezierCurveTo(37, -56, 46, -36, 38, -19);
-        g.bezierCurveTo(32, -6, 18, 0, 0, 0);
-        g.closePath();
-        g.restore();
-      };
-      g.fillStyle = '#f5b22d';
-      path(0.93);
-      g.fill();
-      g.fillStyle = '#fff0bf';
-      path(0.5, 0, -s * 0.015);
-      g.fill();
+    const blank = (size) => Object.assign(document.createElement('canvas'), { width: size, height: size });
+
+    /** The same shape in one flat color, grown by `grow` pixels on every side. */
+    function shadowOf(art, color, grow) {
+      const out = blank(art.width);
+      const g = out.getContext('2d');
+      for (let i = 0; i < 40; i++) g.drawImage(art, Math.cos((i * Math.PI) / 20) * grow, Math.sin((i * Math.PI) / 20) * grow);
+      g.globalCompositeOperation = 'source-in';
+      g.fillStyle = color;
+      g.fillRect(0, 0, art.width, art.height);
+      return out;
     }
 
+    /** Three glossy blocks, and a star where the fourth one popped. `share`: how much of the icon they fill. */
     function draw(size, share) {
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = size;
+      const canvas = blank(size);
       const g = canvas.getContext('2d');
-      const back = g.createRadialGradient(size / 2, size * 1.06, size * 0.06, size / 2, size * 0.8, size * 0.98);
-      back.addColorStop(0, '#ff8a3a');
-      back.addColorStop(0.34, '#c43a1b');
-      back.addColorStop(0.7, '#541b17');
-      back.addColorStop(1, '#1f1517');
+      const mid = size / 2;
+      const back = g.createRadialGradient(mid, mid * 0.86, 0, mid, mid * 0.86, size * 0.78);
+      ['#9feaff', '#37aaff', '#2a62f2', '#2b36c4'].forEach((c, i) => back.addColorStop([0, 0.42, 0.78, 1][i], c));
       g.fillStyle = back;
       g.fillRect(0, 0, size, size);
 
-      const gap = size * 0.018;
-      const cell = Math.floor((size * share - gap) / 2);
-      const left = Math.round((size - cell * 2 - gap) / 2);
-      const top = left;
-      const at = (r, c) => [left + c * (cell + gap), top + r * (cell + gap)];
-      const tile = (color, r, c) => g.drawImage(tileSprite({ c: color, g: null }, cell), ...at(r, c), cell, cell);
-      tile(0, 0, 0);
-      tile(2, 0, 1);
-      tile(3, 1, 1);
-      flame(g, ...at(1, 0), cell);
+      // Rays of light
+      g.save();
+      g.translate(mid, mid);
+      g.fillStyle = 'rgba(255, 255, 255, .17)';
+      for (let i = 0; i < 12; i++) {
+        g.rotate(Math.PI / 6);
+        g.beginPath(); g.moveTo(0, 0); g.lineTo(size, -size * 0.135); g.lineTo(size, size * 0.135); g.fill();
+      }
+      g.restore();
+
+      const art = blank(size);
+      const a = art.getContext('2d');
+      const cell = Math.round((size * share) / 2);
+      a.translate(mid - cell * 0.1, mid + cell * 0.1);   // the star sticks out at the top right
+      a.rotate(-0.1);
+      [[2, -1, -1], [0, -1, 0], [4, 0, 0]].forEach(([c, x, y]) => a.drawImage(square({ c }, cell), x * cell, y * cell, cell, cell));
+      const [x, y, r] = [cell * 0.56, -cell * 0.54, cell * 0.74];
+      a.lineJoin = 'round';
+      star(a, x, y, r, -Math.PI / 2 + 0.2);
+      a.lineWidth = cell * 0.2; a.strokeStyle = '#ad5f00'; a.stroke();
+      const gold = a.createLinearGradient(0, y - r, 0, y + r);
+      ['#fff9c9', '#ffe14a', '#ffb31a', '#ff8d1a'].forEach((c, i) => gold.addColorStop(i / 3, c));
+      a.lineWidth = cell * 0.1; a.strokeStyle = gold; a.fillStyle = gold; a.stroke(); a.fill();
+      a.fillStyle = 'rgba(255, 255, 255, .92)';
+      a.beginPath(); a.ellipse(x - r * 0.24, y - r * 0.3, r * 0.17, r * 0.1, -0.75, 0, 7); a.fill();
+
+      // A sticker: white edge, dark outline, and a thick dark lip below
+      const rim = size * share * 0.034;
+      const dark = shadowOf(art, INK, rim * 1.95);
+      for (let d = rim * 1.5; d > 0; d -= 1) g.drawImage(dark, 0, d);
+      g.drawImage(dark, 0, 0);
+      g.drawImage(shadowOf(art, '#fff', rim), 0, 0);
+      g.drawImage(art, 0, 0);
+
+      g.fillStyle = '#fff';
+      const s = size * share;
+      sparkle(g, mid - s * 0.57, mid - s * 0.5, s * 0.1, 0.2);
+      sparkle(g, mid + s * 0.58, mid + s * 0.12, s * 0.08, 0.1);
       return canvas;
     }
 
     const icons = [
-      ['icon-512.png', 512, 0.84, ''],
-      ['icon-192.png', 192, 0.84, ''],
-      ['apple-touch-icon.png', 180, 0.82, 'phone'],
-      ['maskable-512.png', 512, 0.58, 'round'],   // Android may crop this one to a circle
+      ['icon-512.png', 512, 0.64, ''],
+      ['icon-192.png', 192, 0.64, ''],
+      ['apple-touch-icon.png', 180, 0.63, 'phone'],
+      ['maskable-512.png', 512, 0.5, 'round'],   // Android may crop this one to a circle
     ];
+    const show = (canvas, wide, cls, text) => {
+      const fig = Object.assign(document.createElement('figure'), { className: cls });
+      canvas.style.width = `${wide}px`;
+      fig.append(canvas, Object.assign(document.createElement('figcaption'), { textContent: text }));
+      document.querySelector('#sheet').append(fig);
+    };
     const made = icons.map(([name, size, share, cls]) => {
       const canvas = draw(size, share);
-      const fig = document.createElement('figure');
-      fig.className = cls;
-      canvas.style.width = `${Math.min(size, 256)}px`;
-      fig.append(canvas, Object.assign(document.createElement('figcaption'), { textContent: `${name}, ${size}px` }));
-      document.querySelector('#sheet').append(fig);
+      show(canvas, Math.min(size, 256), cls, `${name}, ${size}px`);
       return [name, canvas];
     });
-    // How it looks at home screen size.
-    const small = draw(180, 0.82);
-    small.style.width = '60px';
-    const fig = document.createElement('figure');
-    fig.className = 'phone';
-    fig.append(small, Object.assign(document.createElement('figcaption'), { textContent: 'on a phone' }));
-    document.querySelector('#sheet').append(fig);
+    show(draw(180, 0.63), 60, 'phone', 'on a phone');
 
     document.querySelector('#save').onclick = async () => {
       for (const [name, canvas] of made) {

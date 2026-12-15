@@ -1,15 +1,18 @@
-// Paints glazed tiles on canvas. Each color has a pattern that joins up with its
-// neighbours, so a filled board reads as one mosaic and color is never the only cue.
+// Paints the blocks, the logo and other canvas art.
 import { SHAPES } from './shapes.js';
 
+export const INK = '#14184a';
+export const FONT = '"Popcade", system-ui, sans-serif';
+
 export const PAINT = [
-  { name: 'cobalt', light: '#5f93f5', mid: '#2f63d6', deep: '#1c3c9a', line: '#b4ccff' },
-  { name: 'saffron', light: '#ffd766', mid: '#f5b22d', deep: '#c97a0e', line: '#fff2bf' },
-  { name: 'tomato', light: '#ff8662', mid: '#e64b2f', deep: '#a82819', line: '#ffcdb8' },
-  { name: 'jade', light: '#5fd6a8', mid: '#25a87e', deep: '#0f6a53', line: '#c6f5df' },
+  { name: 'red', hi: '#ffb1a8', lite: '#ff7371', base: '#fb3b50', dark: '#cf1c40', deep: '#8c0c30' },
+  { name: 'yellow', hi: '#fff6b4', lite: '#ffe25a', base: '#ffc41c', dark: '#f29a00', deep: '#ad5f00' },
+  { name: 'green', hi: '#c2faab', lite: '#79e96c', base: '#33cb50', dark: '#129f45', deep: '#066b38' },
+  { name: 'blue', hi: '#b4f1ff', lite: '#63d6ff', base: '#1eb2ff', dark: '#0b82e8', deep: '#0656a8' },
+  { name: 'purple', hi: '#e9c2ff', lite: '#c784ff', base: '#a34ffc', dark: '#7727d6', deep: '#4e1396' },
 ];
-const CLAY = '#a9583a';
-const CLAY_DARK = '#6f3522';
+export const GREY = { name: 'grey', hi: '#eef1f8', lite: '#c9d0e0', base: '#a7b1c7', dark: '#7a86a1', deep: '#4b5570' };
+export const paintOf = (c) => PAINT[c] || GREY;
 
 // iPhones that stopped at iOS 15 can't draw rounded boxes by themselves.
 CanvasRenderingContext2D.prototype.roundRect ??= function roundRect(x, y, w, h, radius) {
@@ -22,257 +25,287 @@ CanvasRenderingContext2D.prototype.roundRect ??= function roundRect(x, y, w, h, 
   this.closePath();
 };
 
-function rounded(g, x, y, w, h, r) {
+const box = (g, x, y, w, h, r) => { g.beginPath(); g.roundRect(x, y, w, h, r); };
+const poly = (g, pts) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); };
+const fade = (g, y0, y1, ...stops) => {
+  const f = g.createLinearGradient(0, y0, 0, y1);
+  stops.forEach((c, i) => f.addColorStop(i / (stops.length - 1), c));
+  return f;
+};
+
+/** A four-point sparkle. */
+export function sparkle(g, x, y, r, turn = 0) {
   g.beginPath();
-  g.roundRect(x, y, w, h, r);
+  for (let i = 0; i < 4; i++) {
+    const a = turn + (i * Math.PI) / 2;
+    const b = a + Math.PI / 4;
+    g[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * r, y + Math.sin(a) * r);
+    g.quadraticCurveTo(x + Math.cos(b) * r * 0.16, y + Math.sin(b) * r * 0.16, x + Math.cos(a + Math.PI / 2) * r, y + Math.sin(a + Math.PI / 2) * r);
+  }
+  g.fill();
 }
 
-// Same speckles every time for a given tile size.
-function scatter(n, seed) {
-  let a = seed;
-  const next = () => { a = (Math.imul(a, 1103515245) + 12345) >>> 0; return (a >>> 8) / 16777216; };
-  return Array.from({ length: n }, () => [next(), next(), next()]);
+/** A five-point star with soft points. */
+export function star(g, x, y, r, turn = -Math.PI / 2) {
+  g.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = turn + (i * Math.PI) / 5;
+    const d = i % 2 ? r * 0.52 : r;
+    g[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * d, y + Math.sin(a) * d);
+  }
+  g.closePath();
 }
-const SPECKS = scatter(16, 77);
 
-// ---------------------------------------------------------------- patterns, on a unit square
+/** A comic-book burst: `n` points around an ellipse. */
+export function burst(g, x, y, rx, ry, n = 14, deep = 0.78, turn = 0) {
+  g.beginPath();
+  for (let i = 0; i < n * 2; i++) {
+    const a = turn + (i * Math.PI) / n;
+    const d = i % 2 ? deep : 1;
+    g[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * rx * d, y + Math.sin(a) * ry * d);
+  }
+  g.closePath();
+}
 
-const MOTIFS = [
-  // Cobalt: quarter discs in the corners, making whole circles where four tiles meet.
-  (g) => {
-    for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { g.beginPath(); g.moveTo(x, y); g.arc(x, y, 0.34, 0, Math.PI * 2); g.fill(); }
-    g.beginPath(); g.moveTo(0.5, 0.36); g.lineTo(0.64, 0.5); g.lineTo(0.5, 0.64); g.lineTo(0.36, 0.5); g.fill();
-  },
-  // Saffron: a diamond lattice.
-  (g) => {
-    g.lineWidth = 0.1;
-    g.beginPath(); g.moveTo(0.5, 0.03); g.lineTo(0.97, 0.5); g.lineTo(0.5, 0.97); g.lineTo(0.03, 0.5); g.closePath(); g.stroke();
-    g.beginPath(); g.arc(0.5, 0.5, 0.13, 0, Math.PI * 2); g.fill();
-  },
-  // Tomato: fish scales.
-  (g) => {
-    g.lineWidth = 0.1;
-    for (const r of [0.3, 0.56, 0.82]) { g.beginPath(); g.arc(0.5, 1.02, r, Math.PI, 0); g.stroke(); }
-  },
-  // Jade: petals, making interlocking rings.
-  (g) => {
-    const petal = (x0, y0, x1, y1, bend) => {
-      const mx = (x0 + x1) / 2; const my = (y0 + y1) / 2;
-      const nx = (y1 - y0) * bend; const ny = (x0 - x1) * bend;
-      g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo(mx + nx, my + ny, x1, y1); g.quadraticCurveTo(mx - nx, my - ny, x0, y0); g.fill();
-    };
-    petal(0.5, 0.5, 0.03, 0.03, 0.5); petal(0.5, 0.5, 0.97, 0.03, 0.5);
-    petal(0.5, 0.5, 0.03, 0.97, 0.5); petal(0.5, 0.5, 0.97, 0.97, 0.5);
-  },
-];
+// ---------------------------------------------------------------- one square of a block
 
-// ---------------------------------------------------------------- one tile
+const DOTS = [[0.24, 0.3, 0.09], [0.7, 0.22, 0.06], [0.78, 0.62, 0.1], [0.36, 0.72, 0.07], [0.55, 0.46, 0.05], [0.2, 0.56, 0.05], [0.6, 0.82, 0.06]];
+const TWINKLES = [[0.3, 0.28, 0.2, '#fff'], [0.72, 0.36, 0.15, '#fff6b0'], [0.48, 0.62, 0.22, '#fff'], [0.22, 0.72, 0.12, '#ffd1f3'], [0.78, 0.74, 0.16, '#fff'], [0.54, 0.16, 0.1, '#d6fbff']];
 
-function paintTile(g, s, { c, g: glaze, k, hp, faint }) {
-  const pad = s * 0.03;
+function paintSquare(g, s, { c, g: effect, k, hp }) {
+  if (k === 'slime') { paintSlime(g, s); return; }
+  if (k === 'stone') { paintStone(g, s, hp); return; }
+
+  const p = paintOf(c);
+  const pad = s * 0.022;
   const w = s - pad * 2;
-  const lip = s * (glaze === 'stone' ? 0.13 : 0.095);
+  const lip = s * 0.075;
   const h = w - lip;
-  const r = s * 0.15;
+  const r = s * 0.2;
+  const b = s * 0.15;
+  const [x0, y0, x1, y1] = [pad, pad, pad + w, pad + h];
 
-  if (k === 'weed') return paintWeed(g, s);
-  if (k === 'brick') return paintBrick(g, s, hp);
-
-  const p = PAINT[c] || { light: '#d9d3c6', mid: '#b9b1a2', deep: '#877f72', line: '#f4f0e6' };
-
-  // The unglazed clay body shows along the bottom edge.
-  g.fillStyle = CLAY_DARK;
-  rounded(g, pad, pad, w, w, r); g.fill();
-  g.fillStyle = CLAY;
-  rounded(g, pad, pad, w, w - s * 0.028, r); g.fill();
-
-  // Glaze face
-  g.save();
-  rounded(g, pad, pad, w, h, r);
-  g.clip();
-  const face = g.createLinearGradient(0, pad, 0, pad + h);
-  face.addColorStop(0, p.light); face.addColorStop(0.38, p.mid); face.addColorStop(1, p.deep);
-  g.fillStyle = face;
-  g.fillRect(0, 0, s, s);
+  g.fillStyle = effect === 'rainbow' ? '#4e1396' : p.deep;
+  box(g, pad, pad, w, w, r); g.fill();
 
   g.save();
-  g.translate(pad, pad);
-  g.scale(w, h);
-  g.globalAlpha = glaze === 'gold' ? 1 : faint ? 0.17 : 0.5;
-  g.fillStyle = g.strokeStyle = glaze === 'gold' ? '#ffe08a' : p.line;
-  (MOTIFS[c] || (() => {}))(g);
+  box(g, x0, y0, w, h, r); g.clip();
+
+  // Beveled sides: light from above.
+  if (effect === 'rainbow') {
+    const band = g.createLinearGradient(x0, y0, x1, y1);
+    [...PAINT.map((q) => q.base), PAINT[0].base].forEach((col, i, all) => band.addColorStop(i / (all.length - 1), col));
+    g.fillStyle = band; g.fillRect(0, 0, s, s);
+    g.fillStyle = 'rgba(255,255,255,.55)'; poly(g, [[x0, y0], [x1, y0], [x1 - b, y0 + b], [x0 + b, y0 + b]]); g.fill();
+    g.fillStyle = 'rgba(255,255,255,.22)'; poly(g, [[x0, y0], [x0 + b, y0 + b], [x0 + b, y1 - b], [x0, y1]]); g.fill();
+    g.fillStyle = 'rgba(40,0,80,.14)'; poly(g, [[x1, y0], [x1, y1], [x1 - b, y1 - b], [x1 - b, y0 + b]]); g.fill();
+    g.fillStyle = 'rgba(40,0,80,.3)'; poly(g, [[x0, y1], [x0 + b, y1 - b], [x1 - b, y1 - b], [x1, y1]]); g.fill();
+  } else {
+    g.fillStyle = p.base; g.fillRect(0, 0, s, s);
+    g.fillStyle = p.hi; poly(g, [[x0, y0], [x1, y0], [x1 - b, y0 + b], [x0 + b, y0 + b]]); g.fill();
+    g.fillStyle = p.lite; poly(g, [[x0, y0], [x0 + b, y0 + b], [x0 + b, y1 - b], [x0, y1]]); g.fill();
+    g.globalAlpha = 0.6; g.fillStyle = p.dark; poly(g, [[x1, y0], [x1, y1], [x1 - b, y1 - b], [x1 - b, y0 + b]]); g.fill();
+    g.globalAlpha = 1; g.fillStyle = p.dark; poly(g, [[x0, y1], [x0 + b, y1 - b], [x1 - b, y1 - b], [x1, y1]]); g.fill();
+  }
+
+  // The flat top, with a soft shine across it.
+  const [fx, fy, fw, fh] = [x0 + b, y0 + b, w - b * 2, h - b * 2];
+  g.save();
+  box(g, fx, fy, fw, fh, r * 0.5); g.clip();
+  if (effect !== 'rainbow') { g.fillStyle = fade(g, fy, fy + fh, p.lite, p.base); g.fillRect(fx, fy, fw, fh); }
+  if (effect) paintEffect(g, effect, p, fx, fy, fw, fh);
+  g.globalAlpha = effect === 'zap' || effect === 'lucky' ? 0.14 : 0.26;
+  g.fillStyle = '#fff';
+  g.beginPath(); g.moveTo(fx, fy); g.lineTo(fx + fw, fy); g.lineTo(fx + fw, fy + fh * 0.16);
+  g.quadraticCurveTo(fx + fw * 0.45, fy + fh * 0.22, fx, fy + fh * 0.74); g.closePath(); g.fill();
   g.restore();
 
-  if (glaze) paintGlaze(g, s, glaze, pad, w, h, r);
+  if (effect === 'glitter') for (const [x, y, z, col] of TWINKLES) { g.fillStyle = col; sparkle(g, x0 + x * w, y0 + y * h, z * s); }
 
-  // Wet shine along the top edge
-  g.globalAlpha = 0.5;
-  g.strokeStyle = '#fff';
-  g.lineWidth = s * 0.035;
-  g.lineCap = 'round';
-  g.beginPath();
-  g.moveTo(pad + r * 0.55, pad + h * 0.36);
-  g.quadraticCurveTo(pad + s * 0.075, pad + s * 0.075, pad + w * 0.42, pad + s * 0.075);
-  g.stroke();
-  g.globalAlpha = 1;
+  // Wet highlight in the corner
+  g.globalAlpha = 0.95;
+  g.strokeStyle = '#fff'; g.lineCap = 'round'; g.lineWidth = s * 0.055;
+  g.beginPath(); g.moveTo(x0 + s * 0.085, y0 + s * 0.25); g.quadraticCurveTo(x0 + s * 0.085, y0 + s * 0.085, x0 + s * 0.25, y0 + s * 0.085); g.stroke();
+  g.beginPath(); g.moveTo(x0 + s * 0.37, y0 + s * 0.082); g.lineTo(x0 + s * 0.39, y0 + s * 0.082); g.stroke();
   g.restore();
 }
 
-function paintGlaze(g, s, glaze, pad, w, h, r) {
-  if (glaze === 'stone') {
-    g.fillStyle = 'rgba(40,24,18,.2)';
-    g.fillRect(0, 0, s, s);
-    for (const [x, y, z] of SPECKS) {
-      g.fillStyle = z > 0.45 ? '#2c1a14' : '#f6ead6';
-      g.beginPath(); g.arc(pad + x * w, pad + y * h, s * (0.02 + z * 0.028), 0, 7); g.fill();
-    }
-  } else if (glaze === 'ember') {
-    const hot = g.createRadialGradient(s / 2, pad + h / 2, s * 0.12, s / 2, pad + h / 2, s * 0.66);
-    hot.addColorStop(0, 'rgba(255,120,20,0)'); hot.addColorStop(0.55, 'rgba(255,120,20,.5)'); hot.addColorStop(1, '#ffdc7a');
-    g.fillStyle = hot;
-    g.fillRect(0, 0, s, s);
-    g.strokeStyle = '#fff1b8'; g.lineWidth = s * 0.04; g.lineJoin = 'round';
-    g.beginPath();
-    g.moveTo(pad, pad + h * 0.62); g.lineTo(s * 0.34, s * 0.5); g.lineTo(s * 0.48, s * 0.62); g.lineTo(s * 0.66, s * 0.36); g.lineTo(s, s * 0.3);
-    g.moveTo(s * 0.48, s * 0.62); g.lineTo(s * 0.56, s);
-    g.stroke();
-  } else if (glaze === 'gold') {
-    const gold = g.createLinearGradient(0, 0, s, s);
-    gold.addColorStop(0, '#fff3b8'); gold.addColorStop(0.5, '#e2a11f'); gold.addColorStop(1, '#ffe694');
-    g.strokeStyle = gold; g.lineWidth = s * 0.17;
-    rounded(g, pad, pad, w, h, r); g.stroke();
-  } else if (glaze === 'wax') {
-    g.fillStyle = 'rgba(255,252,240,.34)';
-    g.fillRect(0, 0, s, s);
-    g.fillStyle = 'rgba(255,252,240,.82)';
-    g.beginPath();
-    g.moveTo(0, 0); g.lineTo(s, 0); g.lineTo(s, s * 0.3);
-    g.bezierCurveTo(s * 0.9, s * 0.3, s * 0.92, s * 0.5, s * 0.8, s * 0.5);
-    g.bezierCurveTo(s * 0.68, s * 0.5, s * 0.72, s * 0.28, s * 0.58, s * 0.28);
-    g.bezierCurveTo(s * 0.44, s * 0.28, s * 0.5, s * 0.68, s * 0.36, s * 0.68);
-    g.bezierCurveTo(s * 0.22, s * 0.68, s * 0.28, s * 0.36, s * 0.14, s * 0.36);
-    g.bezierCurveTo(s * 0.06, s * 0.36, s * 0.06, s * 0.42, 0, s * 0.42);
-    g.fill();
-  } else if (glaze === 'pearl') {
-    const sheen = g.createLinearGradient(0, 0, s, s);
-    sheen.addColorStop(0, '#ffe3ee'); sheen.addColorStop(0.3, '#d6f3ff'); sheen.addColorStop(0.55, '#fffbe0'); sheen.addColorStop(0.8, '#dffbe6'); sheen.addColorStop(1, '#e9ddff');
-    g.fillStyle = sheen;
-    const m = s * 0.13;
-    rounded(g, pad + m, pad + m, w - m * 2, h - m * 2, r * 0.7); g.fill();
-    // All four colors in the middle
-    PAINT.forEach((q, i) => {
-      g.fillStyle = q.mid;
-      g.beginPath(); g.moveTo(s / 2, pad + h / 2); g.arc(s / 2, pad + h / 2, s * 0.19, (i * Math.PI) / 2, ((i + 1) * Math.PI) / 2); g.fill();
+function paintEffect(g, effect, p, x, y, w, h) {
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  if (effect === 'gem') {
+    const rim = [[x, y], [cx, y], [x + w, y], [x + w, cy], [x + w, y + h], [cx, y + h], [x, y + h], [x, cy]];
+    const shade = [0.78, 0.5, 0.12, 0, 0.02, 0.1, 0.34, 0.62];
+    rim.forEach((a, i) => {
+      const q = rim[(i + 1) % 8];
+      poly(g, [a, q, [cx, cy]]);
+      g.fillStyle = i === 3 || i === 4 ? p.dark : p.base; g.fill();
+      g.globalAlpha = shade[i]; g.fillStyle = '#fff'; g.fill(); g.globalAlpha = 1;
     });
-  } else if (glaze === 'crackle') {
-    g.fillStyle = 'rgba(255,255,255,.18)';
-    g.fillRect(0, 0, s, s);
-    g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = s * 0.032; g.lineJoin = 'round';
-    const web = [[[0, 0.3], [0.3, 0.36], [0.46, 0.14], [0.5, 0]], [[0.3, 0.36], [0.36, 0.62], [0.14, 0.78], [0, 0.74]], [[0.36, 0.62], [0.64, 0.58], [0.74, 0.32], [1, 0.26]], [[0.46, 0.14], [0.74, 0.32]], [[0.64, 0.58], [0.8, 0.78], [1, 0.74]], [[0.14, 0.78], [0.3, 1]], [[0.8, 0.78], [0.66, 1]]];
-    for (const line of web) { g.beginPath(); line.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](pad + x * w, pad + y * h)); g.stroke(); }
+    const d = w * 0.27;
+    poly(g, [[cx, cy - d], [cx + d, cy], [cx, cy + d], [cx - d, cy]]);
+    g.fillStyle = p.hi; g.fill();
+    g.fillStyle = '#fff'; sparkle(g, x + w * 0.76, y + h * 0.22, w * 0.3);
+  } else if (effect === 'zap') {
+    g.fillStyle = fade(g, y, y + h, p.deep, p.dark); g.fillRect(x, y, w, h);
+    const pts = [[0.6, 0.02], [0.18, 0.58], [0.46, 0.58], [0.36, 0.98], [0.84, 0.38], [0.54, 0.38], [0.74, 0.02]].map(([a, b]) => [x + a * w, y + b * h]);
+    g.lineJoin = 'round';
+    poly(g, pts); g.strokeStyle = INK; g.lineWidth = w * 0.18; g.stroke();
+    g.fillStyle = fade(g, y, y + h, '#fffbd0', '#ffe03a'); g.fill();
+  } else if (effect === 'lucky') {
+    g.fillStyle = fade(g, y, y + h, p.dark, p.deep); g.fillRect(x, y, w, h);
+    g.beginPath(); g.arc(cx, cy + h * 0.03, w * 0.46, 0, 7); g.fillStyle = '#a85c00'; g.fill();
+    g.beginPath(); g.arc(cx, cy - h * 0.02, w * 0.45, 0, 7); g.fillStyle = fade(g, y, y + h, '#fff3a0', '#ffb800'); g.fill();
+    star(g, cx, cy, w * 0.32); g.lineJoin = 'round'; g.fillStyle = g.strokeStyle = '#e07b00'; g.lineWidth = w * 0.06; g.stroke(); g.fill();
+  } else if (effect === 'jelly') {
+    g.fillStyle = fade(g, y, y + h, 'rgba(255,255,255,.7)', 'rgba(255,255,255,.18)'); g.fillRect(x, y, w, h);
+    for (const [a, b, z] of DOTS) {
+      g.beginPath(); g.arc(x + a * w, y + b * h, z * w * 1.5, 0, 7);
+      g.fillStyle = 'rgba(255,255,255,.5)'; g.fill();
+      g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = w * 0.035; g.stroke();
+    }
   }
 }
 
-function paintWeed(g, s) {
-  g.fillStyle = '#26331c';
-  rounded(g, s * 0.05, s * 0.05, s * 0.9, s * 0.9, s * 0.2); g.fill();
-  g.fillStyle = '#4c6b2c';
-  for (const [x, y, z] of SPECKS) { g.beginPath(); g.arc(s * (0.16 + x * 0.68), s * (0.16 + y * 0.68), s * (0.07 + z * 0.08), 0, 7); g.fill(); }
-  g.strokeStyle = '#a3cf5c'; g.lineWidth = s * 0.06; g.lineCap = 'round';
-  for (const [x, bx, ty] of [[0.5, 0.5, 0.16], [0.46, 0.2, 0.34], [0.54, 0.8, 0.3]]) {
-    g.beginPath(); g.moveTo(s * x, s * 0.82); g.quadraticCurveTo(s * x, s * 0.5, s * bx, s * ty); g.stroke();
-  }
+function eye(g, x, y, r) {
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  g.fillStyle = INK; g.beginPath(); g.arc(x + r * 0.2, y + r * 0.22, r * 0.58, 0, 7); g.fill();
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(x + r * 0.02, y - r * 0.02, r * 0.2, 0, 7); g.fill();
 }
 
-function paintBrick(g, s, hp) {
-  g.fillStyle = '#1c1210';
-  rounded(g, s * 0.03, s * 0.03, s * 0.94, s * 0.94, s * 0.1); g.fill();
-  const bricks = [[0.07, 0.08, 0.5, 0.26], [0.61, 0.08, 0.32, 0.26], [0.07, 0.38, 0.28, 0.26], [0.39, 0.38, 0.54, 0.26], [0.07, 0.68, 0.5, 0.25], [0.61, 0.68, 0.32, 0.25]];
-  bricks.forEach(([x, y, w, h], i) => {
-    g.fillStyle = ['#8a5a4a', '#74493b', '#7d5143', '#8f6050', '#6d4437', '#84564a'][i];
-    rounded(g, s * x, s * y, s * w, s * h, s * 0.035); g.fill();
-  });
+function paintSlime(g, s) {
+  g.fillStyle = '#4c7a00'; box(g, s * 0.04, s * 0.1, s * 0.92, s * 0.87, s * 0.3); g.fill();
+  g.fillStyle = fade(g, 0, s, '#d8ff5c', '#8ed11a'); box(g, s * 0.04, s * 0.05, s * 0.92, s * 0.84, s * 0.32); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.65)'; g.beginPath(); g.ellipse(s * 0.3, s * 0.18, s * 0.14, s * 0.06, -0.3, 0, 7); g.fill();
+  eye(g, s * 0.34, s * 0.46, s * 0.13); eye(g, s * 0.66, s * 0.46, s * 0.13);
+  g.strokeStyle = '#3f6400'; g.lineWidth = s * 0.055; g.lineCap = 'round';
+  g.beginPath(); g.arc(s * 0.5, s * 0.6, s * 0.11, 0.2, Math.PI - 0.2); g.stroke();
+}
+
+function paintStone(g, s, hp) {
+  paintSquare(g, s, { c: -1 });
+  g.save();
+  box(g, s * 0.03, s * 0.03, s * 0.94, s * 0.87, s * 0.2); g.clip();
+  g.fillStyle = 'rgba(60,70,100,.28)';
+  for (const [x, y, z] of DOTS) { g.beginPath(); g.ellipse(x * s, y * s, z * s * 1.1, z * s * 0.8, 0.4, 0, 7); g.fill(); }
   if (hp === 1) {
-    g.strokeStyle = '#1c1210'; g.lineWidth = s * 0.055; g.lineJoin = 'round';
-    g.beginPath(); g.moveTo(s * 0.3, s * 0.03); g.lineTo(s * 0.46, s * 0.34); g.lineTo(s * 0.34, s * 0.52); g.lineTo(s * 0.6, s * 0.72); g.lineTo(s * 0.54, s * 0.97); g.stroke();
+    g.strokeStyle = '#333c57'; g.lineWidth = s * 0.055; g.lineJoin = 'round';
+    g.beginPath(); g.moveTo(s * 0.34, 0); g.lineTo(s * 0.48, s * 0.3); g.lineTo(s * 0.34, s * 0.52); g.lineTo(s * 0.62, s * 0.68); g.lineTo(s * 0.54, s); g.moveTo(s * 0.48, s * 0.3); g.lineTo(s * 0.74, s * 0.36); g.stroke();
   }
+  g.restore();
 }
 
 // ---------------------------------------------------------------- sprites
 
 const cache = new Map();
 
-/** A ready-drawn tile, `s` device pixels wide. */
-export function tileSprite(cell, s) {
+/** A ready-drawn square, `s` device pixels wide. */
+export function square(cell, s) {
   const size = Math.max(4, Math.round(s));
   const key = `${cell.c}|${cell.g || ''}|${cell.k || ''}|${cell.hp || ''}|${size}`;
   let canvas = cache.get(key);
   if (!canvas) {
     canvas = document.createElement('canvas');
     canvas.width = canvas.height = size;
-    paintTile(canvas.getContext('2d'), size, cell);
-    if (cache.size > 400) cache.clear();
+    paintSquare(canvas.getContext('2d'), size, cell);
+    if (cache.size > 500) cache.clear();
     cache.set(key, canvas);
   }
   return canvas;
 }
 
-/** Draw a shape with its top-left corner at (x, y), `cell` pixels per tile. */
-export function drawShape(g, piece, x, y, cell) {
-  const sprite = tileSprite({ c: piece.color, g: piece.glaze }, cell);
+/** Draw a block with its top-left corner at (x, y), `cell` pixels per square. */
+export function drawBlock(g, piece, x, y, cell, sharp = 1) {
+  const sprite = square({ c: piece.color, g: piece.effect }, cell * sharp);
   for (const [r, c] of SHAPES[piece.shape].cells) g.drawImage(sprite, x + c * cell, y + r * cell, cell, cell);
 }
 
-/** A canvas element showing one shape, for menus. `box` is its size in CSS pixels. */
-export function shapeCanvas(piece, box, maxCells = 5) {
+/** A canvas element showing one block, for menus. `size` is its size in CSS pixels. */
+export function blockCanvas(piece, size, maxCells = 3) {
   const dpr = Math.min(3, window.devicePixelRatio || 1);
   const shape = SHAPES[piece.shape];
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = Math.round(box * dpr);
-  canvas.style.width = canvas.style.height = `${box}px`;
-  const g = canvas.getContext('2d');
-  const cell = Math.floor((box * dpr) / Math.max(maxCells, shape.w, shape.h));
-  drawShape(g, piece, (canvas.width - cell * shape.w) / 2, (canvas.height - cell * shape.h) / 2, cell);
+  canvas.width = canvas.height = Math.round(size * dpr);
+  canvas.style.width = canvas.style.height = `${size}px`;
+  const cell = Math.floor((size * dpr) / Math.max(maxCells, shape.w, shape.h));
+  drawBlock(canvas.getContext('2d'), piece, (canvas.width - cell * shape.w) / 2, (canvas.height - cell * shape.h) / 2, cell);
   return canvas;
 }
 
-/** One letter of the game's name on a glazed tile. */
-export function letterTile(letter, color, box) {
-  const s = Math.round(box * Math.min(3, window.devicePixelRatio || 1));
+const LIT = { single: [[2], []], double: [[1, 3], []], cross: [[2], [2]], triple: [[1, 2, 3], []], quad: [[1, 3], [1, 3]], megapop: [[0, 2, 4], [1, 3]] };
+
+/** A little board with a pattern's lines lit up. */
+export function patternCanvas(id, size) {
+  const dpr = Math.min(3, window.devicePixelRatio || 1);
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = s;
+  canvas.width = canvas.height = Math.round(size * dpr);
+  canvas.style.width = canvas.style.height = `${size}px`;
   const g = canvas.getContext('2d');
-  paintTile(g, s, { c: color, faint: true });
-  g.font = `${s * 0.72}px "Overkiln Display"`;
-  g.textAlign = 'center';
-  g.textBaseline = 'alphabetic';
-  g.fillStyle = 'rgba(8, 14, 18, .42)';
-  g.fillText(letter, s * 0.5, s * 0.745);
-  g.fillStyle = '#fffaf0';
-  g.fillText(letter, s * 0.5, s * 0.71);
+  const cell = Math.floor((canvas.width - 8 * dpr) / 5);
+  const pad = (canvas.width - cell * 5) / 2;
+  g.fillStyle = INK;
+  g.beginPath(); g.roundRect(0, 0, canvas.width, canvas.height, 9 * dpr); g.fill();
+  const [rows, cols] = LIT[id];
+  for (let r = 0; r < 5; r++) {
+    for (let c = 0; c < 5; c++) {
+      const [x, y] = [pad + c * cell, pad + r * cell];
+      const on = rows.includes(r) || cols.includes(c);
+      if (on) g.drawImage(square({ c: rows.includes(r) ? r % 5 : (c + 2) % 5 }, cell), x, y, cell, cell);
+      else { g.fillStyle = '#27318a'; g.beginPath(); g.roundRect(x + dpr, y + dpr, cell - 2 * dpr, cell - 2 * dpr, 3 * dpr); g.fill(); }
+    }
+  }
   return canvas;
 }
 
-/** The workshop cat, asleep on its cell. */
-export function drawCat(g, x, y, s, t = 0) {
-  const breathe = 1 + Math.sin(t / 700) * 0.025;
-  g.save();
-  g.translate(x + s / 2, y + s * 0.9);
-  g.scale(s, s * breathe);
-  g.fillStyle = 'rgba(0,0,0,.35)';
-  g.beginPath(); g.ellipse(0, 0.02, 0.42, 0.07, 0, 0, 7); g.fill();
-  const body = new Path2D('M-.38 0C-.44-.26-.28-.5 0-.5c.3 0 .44.24.39.5z');
-  const head = new Path2D('M-.36-.2c0-.07 0-.2.02-.32l.11.08c.06-.02.13-.02.19 0l.11-.08C.09-.4.1-.28.09-.2.07-.06-.34-.06-.36-.2z');
-  g.lineWidth = 0.05; g.lineJoin = 'round';
-  g.strokeStyle = '#12181c';
-  g.fillStyle = '#f3efe5';
-  g.stroke(body); g.fill(body);
-  g.fillStyle = '#e58a3a';
-  g.save(); g.clip(body); g.beginPath(); g.ellipse(0.2, -0.46, 0.2, 0.16, 0.3, 0, 7); g.fill(); g.restore();
-  g.fillStyle = '#f3efe5';
-  g.stroke(head); g.fill(head);
-  g.strokeStyle = '#12181c'; g.lineWidth = 0.035; g.lineCap = 'round';
-  g.beginPath(); g.arc(-0.235, -0.25, 0.045, 0.2, Math.PI - 0.2); g.stroke();
-  g.beginPath(); g.arc(-0.045, -0.25, 0.045, 0.2, Math.PI - 0.2); g.stroke();
-  g.restore();
+/** One square on a canvas of its own, for menus. */
+export const squareCanvas = (cell, size) => {
+  const dpr = Math.min(3, window.devicePixelRatio || 1);
+  const from = square(cell, size * dpr);
+  const c = document.createElement('canvas');
+  c.width = from.width; c.height = from.height;
+  c.style.width = c.style.height = `${size}px`;
+  c.getContext('2d').drawImage(from, 0, 0);
+  return c;
+};
+
+// ---------------------------------------------------------------- balloon letters, for the logo
+
+/** One fat, shiny letter. Returns a canvas; the letter sits in its middle. */
+export function balloon(letter, color, size, dpr = 1) {
+  const s = Math.round(size * dpr);
+  const pad = Math.round(s * 0.2);
+  const face = document.createElement('canvas');
+  const g = face.getContext('2d');
+  g.font = `${s}px ${FONT}`;
+  const wide = Math.ceil(g.measureText(letter).width);
+  const [w, h] = [wide + pad * 2, Math.round(s * 0.7) + pad * 2];
+  face.width = w; face.height = h;
+  const p = paintOf(color);
+  const [x, y] = [pad, pad + s * 0.7];
+  const set = (ctx) => { ctx.font = `${s}px ${FONT}`; ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round'; };
+
+  // The colored face with its shine, on its own so the shine stays inside the letter
+  set(g);
+  g.fillStyle = fade(g, y - s * 0.7, y, p.lite, p.base, p.dark);
+  g.strokeStyle = g.fillStyle; g.lineWidth = s * 0.035;
+  g.strokeText(letter, x, y); g.fillText(letter, x, y);
+  g.globalCompositeOperation = 'source-atop';
+  g.fillStyle = 'rgba(255,255,255,.34)';
+  g.beginPath(); g.ellipse(w * 0.42, y - s * 0.62, w * 0.62, s * 0.34, -0.06, 0, 7); g.fill();
+  g.globalCompositeOperation = 'source-over';
+
+  const out = document.createElement('canvas');
+  out.width = w; out.height = h;
+  const o = out.getContext('2d');
+  set(o);
+  o.strokeStyle = o.fillStyle = INK; o.lineWidth = s * 0.19;
+  o.strokeText(letter, x, y + s * 0.05); o.strokeText(letter, x, y);
+  o.strokeStyle = o.fillStyle = p.deep; o.lineWidth = s * 0.035;
+  for (const d of [0.05, 0.035, 0.02]) { o.strokeText(letter, x, y + s * d); o.fillText(letter, x, y + s * d); }
+  o.drawImage(face, 0, 0);
+  out.letterWidth = wide / dpr;
+  out.pad = pad / dpr;
+  out.boxHeight = (s * 0.7) / dpr;
+  out.dpr = dpr;
+  return out;
 }
