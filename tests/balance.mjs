@@ -1,72 +1,66 @@
-// Plays many runs and prints how they went. Run with: npm run balance -- [runs] [casual|careful] [year] [workshop]
+// Plays many runs and prints how they went. Run with: npm run balance -- [runs] [casual|careful] [difficulty] [kit]
 import { playRun } from './bot.mjs';
-import { PATRONS, TOOLS, targetFor } from '../js/content.js';
+import { BOSSES, TILES, goalFor } from '../js/content.js';
 
-const [runs = '200', skill = 'casual', year = '1', workshop = 'corner'] = process.argv.slice(2);
+const [runs = '200', skill = 'casual', difficulty = '1', kit = 'classic'] = process.argv.slice(2);
 const N = Number(runs);
 const careful = skill === 'careful';
 
 const median = (list) => { const s = [...list].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0; };
+const percent = (a, b) => `${((100 * (a || 0)) / b).toFixed(0)}%`;
 
-const reached = {};
-const cleared = {};
-const spare = {};
-const heat = {};
-const over = {};
-const deaths = {};
-const faced = {};
-const withTool = {};
-const coins = {};
+const at = {};          // one row per level
+const bosses = {};
+const withTile = {};
+const plays = {};
 let wins = 0;
 let lines = 0;
-let firings = 0;
-const plays = {};
+let levels = 0;
 const t0 = Date.now();
 
 for (let i = 0; i < N; i++) {
-  const run = playRun({ seed: `bal${i}`, year: Number(year), workshop }, {
+  const run = playRun({ seed: `bal${i}`, difficulty: Number(difficulty), kit }, {
     careful,
-    onFiring(r) {
-      const key = `${r.day}.${r.slot + 1}`;
-      const f = r.firing;
-      reached[key] = (reached[key] || 0) + 1;
-      (heat[key] ||= []).push(f.heat / f.target);
-      (coins[key] ||= []).push(r.coins);
-      firings++;
-      if (r.slot === 2) for (const q of f.quirks) faced[q] = (faced[q] || 0) + 1;
-      if (r.phase === 'sealed') {
-        cleared[key] = (cleared[key] || 0) + 1;
-        (spare[key] ||= []).push(f.trayMax - f.trayNo);
-        if (f.overkiln) over[key] = (over[key] || 0) + 1;
-      } else if (r.slot === 2) for (const q of f.quirks) deaths[q] = (deaths[q] || 0) + 1;
+    onLevel(r) {
+      const f = r.level;
+      const row = (at[`${r.stage}-${r.round + 1}`] ||= { reached: 0, cleared: 0, superpops: 0, score: [], spare: [], coins: [], powers: [] });
+      row.reached++;
+      row.score.push(f.score / f.goal);
+      row.coins.push(r.coins);
+      row.powers.push(Object.values(r.powers).reduce((a, b) => a + b, 0));
+      levels++;
+      const won = r.phase === 'cleared';
+      if (won) {
+        row.cleared++;
+        row.spare.push(f.trayMax - f.trayNo);
+        if (f.superpop) row.superpops++;
+      }
+      if (r.round === 2) for (const q of f.quirks) { bosses[q] ||= [0, 0]; bosses[q][0]++; if (!won) bosses[q][1]++; }
     },
   });
   if (run.won) wins++;
   lines += run.stats.lines;
   for (const [k, n] of Object.entries(run.stats.plays)) plays[k] = (plays[k] || 0) + n;
-  for (const t of run.tools) {
-    withTool[t.id] ||= { n: 0, won: 0, day: 0 };
-    withTool[t.id].n++;
-    withTool[t.id].day += run.day;
-    if (run.won) withTool[t.id].won++;
+  for (const t of run.tiles) {
+    const row = (withTile[t.id] ||= { n: 0, stage: 0 });
+    row.n++;
+    row.stage += run.stage;
   }
 }
 
-console.log(`${N} ${skill} runs, year ${year}, ${workshop}: ${wins} won (${((100 * wins) / N).toFixed(1)}%)  ${((Date.now() - t0) / 1000).toFixed(1)}s`);
-console.log(`lines per firing ${(lines / firings).toFixed(1)}   patterns ${Object.entries(plays).map(([k, n]) => `${k} ${n}`).join('  ')}`);
-console.log('\nfiring   target   got there  passed   heat/target  spare trays  overkiln  coins');
-for (let day = 1; day <= 7; day++) {
-  for (let slot = 1; slot <= 3; slot++) {
-    const k = `${day}.${slot}`;
-    if (!reached[k]) continue;
-    console.log(
-      `${k.padEnd(6)}${String(targetFor(day, slot - 1, Number(year))).padStart(9)}${String(reached[k]).padStart(11)}`
-      + `${`${((100 * (cleared[k] || 0)) / reached[k]).toFixed(0)}%`.padStart(9)}${median(heat[k]).toFixed(2).padStart(13)}`
-      + `${String(median(spare[k] || [])).padStart(12)}${`${((100 * (over[k] || 0)) / reached[k]).toFixed(0)}%`.padStart(11)}${String(median(coins[k])).padStart(7)}`,
-    );
+console.log(`${N} ${skill} runs, difficulty ${difficulty}, ${kit}: ${wins} won (${((100 * wins) / N).toFixed(1)}%)  ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+console.log(`lines per level ${(lines / levels).toFixed(1)}   patterns ${Object.entries(plays).map(([k, n]) => `${k} ${n}`).join('  ')}`);
+console.log('\nlevel      goal  got there  passed  score/goal  spare trays  superpop  coins  powers');
+for (let stage = 1; stage <= 7; stage++) {
+  for (let round = 0; round < 3; round++) {
+    const k = `${stage}-${round + 1}`;
+    const row = at[k];
+    if (!row) continue;
+    console.log(`${k.padEnd(5)}${String(goalFor(stage, round, Number(difficulty))).padStart(10)}${String(row.reached).padStart(11)}${percent(row.cleared, row.reached).padStart(8)}`
+      + `${median(row.score).toFixed(2).padStart(12)}${String(median(row.spare)).padStart(13)}${percent(row.superpops, row.reached).padStart(10)}${String(median(row.coins)).padStart(7)}${String(median(row.powers)).padStart(8)}`);
   }
 }
-console.log('\npatron loss rate');
-console.log(PATRONS.map((p) => `${p.id} ${faced[p.id] ? `${((100 * (deaths[p.id] || 0)) / faced[p.id]).toFixed(0)}%` : '-'}`).join('   '));
-console.log('\naverage last day while holding each tool');
-console.log(TOOLS.filter((t) => withTool[t.id]).map((t) => ({ id: t.id, d: withTool[t.id].day / withTool[t.id].n, n: withTool[t.id].n })).sort((a, b) => b.d - a.d).map((x) => `${x.id} ${x.d.toFixed(1)}(${x.n})`).join('  '));
+console.log('\nhow often each boss wins');
+console.log(BOSSES.filter((b) => bosses[b.id]).map((b) => `${b.id} ${percent(bosses[b.id][1], bosses[b.id][0])}`).join('   '));
+console.log('\naverage last stage while holding each tile');
+console.log(TILES.filter((t) => withTile[t.id]).map((t) => ({ id: t.id, s: withTile[t.id].stage / withTile[t.id].n, n: withTile[t.id].n })).sort((a, b) => b.s - a.s).map((x) => `${x.id} ${x.s.toFixed(1)}(${x.n})`).join('  '));

@@ -1,16 +1,19 @@
 // The screen never reads the rules while it animates: it replays the events each move returns.
-// This plays many runs with random tools and supplies, applies those events to a copy of the
+// This plays many runs with random tiles and boosters, applies those events to a copy of the
 // board the way js/play.js does, and checks that the copy always ends up the same.
 import * as E from '../js/engine.js';
-import { SUPPLIES, SUPPLY, TOOLS, WORKSHOPS } from '../js/content.js';
+import { BOOSTERS, BOOSTER, KITS, TILES } from '../js/content.js';
 import { plan, shop } from './bot.mjs';
 
 const RUNS = Number(process.argv[2] || 60);
 const any = (list) => list[Math.floor(Math.random() * list.length)];
 
 const look = (run) => {
-  const f = run.firing;
-  return { board: f.board.map((cell) => (cell ? { ...cell } : null)), tray: [...f.tray], cat: f.cat, heat: f.heat, coins: run.coins, streak: f.streak };
+  const f = run.level;
+  return {
+    board: f.board.map((cell) => (cell ? { ...cell } : null)), tray: [...f.tray], cat: f.cat, score: f.score,
+    coins: run.coins, combo: f.combo, no: f.trayNo, max: f.trayMax, tiles: run.tiles.map((t) => t.uid).join(),
+  };
 };
 
 function apply(v, events) {
@@ -18,23 +21,26 @@ function apply(v, events) {
     switch (e.t) {
       case 'place':
         v.tray[e.slot] = null;
-        for (const i of e.cells) v.board[i] = { c: e.color, g: e.glaze };
+        for (const i of e.cells) v.board[i] = { c: e.color, g: e.effect };
         break;
-      case 'streak': case 'lines': v.streak = e.streak; break;
-      case 'tile': case 'tool': v.coins = e.coins; break;
-      case 'heat':
+      case 'combo': case 'lines': v.combo = e.combo; break;
+      case 'square': case 'tile': v.coins = e.coins; break;
+      case 'score':
         for (const i of e.removed) v.board[i] = null;
         for (const i of e.kept) { if (v.board[i].hp) v.board[i].hp--; else v.board[i].g = null; }
         v.cat = e.cat;
-        v.heat = e.heat;
+        v.score = e.score;
+        v.coins = e.coins;
         break;
-      case 'deal': v.tray = [...e.tray]; break;
-      case 'toss': v.tray[e.slot] = e.id; break;
+      case 'deal': v.tray = [...e.tray]; v.no = e.no; v.max = e.max; break;
+      case 'trays': v.no = e.no; v.max = e.max; break;
+      case 'swap': v.tray[e.slot] = e.id; break;
+      case 'scrap': v.tray = v.tray.map(() => null); break;
       case 'sprout':
-        e.cells.forEach((i, n) => { v.board[i] = e.kind === 'tile' ? { c: e.colors[n] } : { c: -1, k: e.kind, ...(e.kind === 'brick' ? { hp: 2 } : {}) }; });
+        e.cells.forEach((i, n) => { v.board[i] = e.kind === 'square' ? { c: e.colors[n] } : { c: -1, k: e.kind, ...(e.kind === 'stone' ? { hp: 2 } : {}) }; });
         break;
       case 'smash': for (const i of e.cells) v.board[i] = null; break;
-      case 'dip': for (const i of e.cells) if (v.board[i]) v.board[i].c = e.color; break;
+      case 'paint': for (const i of e.cells) if (v.board[i]) v.board[i].c = e.color; break;
       case 'turn': {
         const next = Array(E.CELLS).fill(null);
         for (let i = 0; i < E.CELLS; i++) next[E.at(E.colOf(i), 7 - E.rowOf(i))] = v.board[i];
@@ -42,7 +48,8 @@ function apply(v, events) {
         v.cat = e.cat;
         break;
       }
-      case 'cool': case 'carry': v.heat = e.heat; break;
+      case 'gone': v.tiles = v.tiles.split(',').filter((uid) => Number(uid) !== e.uid).join(); break;
+      case 'cool': case 'carry': v.score = e.score; break;
       default:
     }
   }
@@ -53,35 +60,38 @@ const same = (a, b) => (!a && !b) || (a && b && a.c === b.c && (a.g || null) ===
 function difference(run, v) {
   const now = look(run);
   const i = now.board.findIndex((cell, k) => !same(cell, v.board[k]));
-  if (i >= 0) return `cell ${i}: rules ${JSON.stringify(now.board[i])}, screen ${JSON.stringify(v.board[i])}`;
-  for (const key of ['heat', 'cat', 'coins', 'streak']) if (now[key] !== v[key]) return `${key}: rules ${now[key]}, screen ${v[key]}`;
+  if (i >= 0) return `square ${i}: rules ${JSON.stringify(now.board[i])}, screen ${JSON.stringify(v.board[i])}`;
+  // A lost Balloon or a Piñata shows up in the trays with the next deal.
+  for (const key of ['score', 'cat', 'coins', 'combo', 'no', 'tiles']) if (now[key] !== v[key]) return `${key}: rules ${now[key]}, screen ${v[key]}`;
+  const left = (tray) => tray.filter((id) => id != null).join();
+  if (run.phase === 'play' && left(now.tray) !== left(v.tray)) return `tray: rules ${now.tray}, screen ${v.tray}`;
   return null;
 }
 
-/** Fills the shelf and pockets at random, so every tool and supply gets used. */
+/** Fills the shelf and pockets at random, so every tile and booster gets used. */
 function stock(run) {
-  run.tools = run.tools.filter(() => Math.random() < 0.5);
-  while (run.tools.length < E.shelfSize(run)) {
-    const def = any(TOOLS.filter((t) => !run.tools.some((x) => x.id === t.id)));
-    run.tools.push({ uid: run.nextId++, id: def.id, paid: def.cost, ...(def.n === undefined ? {} : { n: def.n }) });
+  run.tiles = run.tiles.filter(() => Math.random() < 0.5);
+  while (run.tiles.length < E.shelfSize(run)) {
+    const def = any(TILES.filter((t) => !run.tiles.some((x) => x.id === t.id)));
+    run.tiles.push({ uid: run.nextId++, id: def.id, paid: def.cost, ...(def.n === undefined ? {} : { n: def.n }) });
   }
-  while (run.supplies.length < E.pocketSize(run)) run.supplies.push(any(SUPPLIES).id);
+  while (run.boosters.length < E.pocketSize(run)) run.boosters.push(any(BOOSTERS).id);
 }
 
 function move(run) {
-  const f = run.firing;
-  if (run.supplies.length && Math.random() < 0.4) {
-    const i = Math.floor(Math.random() * run.supplies.length);
-    const { target } = SUPPLY[run.supplies[i]];
+  const f = run.level;
+  if (run.boosters.length && Math.random() < 0.4) {
+    const i = Math.floor(Math.random() * run.boosters.length);
+    const { target } = BOOSTER[run.boosters[i]];
     if (E.canUse(run, i)) {
-      if (target === 'none') return E.useSupply(run, i);
-      if (target === 'shape') return E.useSupply(run, i, f.tray.findIndex((id, s) => id != null && E.canPlay(run, s)));
-      return E.useSupply(run, i, any(f.board.map((_, k) => k).filter((k) => E.canUse(run, i, k))));
+      if (target === 'none') return E.useBooster(run, i);
+      if (target === 'shape') return E.useBooster(run, i, f.tray.findIndex((id, s) => id != null && E.canPlay(run, s)));
+      return E.useBooster(run, i, any(f.board.map((_, k) => k).filter((k) => E.canUse(run, i, k))));
     }
   }
   const best = plan(run, false);
   const slots = f.tray.map((_, s) => s).filter((s) => E.canPlay(run, s));
-  if (f.tosses > 0 && (!best || Math.random() < 0.05)) return E.toss(run, any(slots));
+  if (f.swaps > 0 && (!best || Math.random() < 0.05)) return E.swap(run, any(slots));
   if (best) return E.place(run, best.slot, best.r, best.c);
   return E.isStuck(run) ? E.scrapTray(run) : E.rotate(run, any(slots));
 }
@@ -89,27 +99,27 @@ function move(run) {
 let moves = 0;
 for (let n = 0; n < RUNS; n++) {
   const seed = `replay-${n}-${Math.random().toString(36).slice(2)}`;
-  const run = E.newRun({ seed, workshop: WORKSHOPS[n % WORKSHOPS.length].id, year: 1 + (n % 5) });
+  const run = E.newRun({ seed, kit: KITS[n % KITS.length].id, difficulty: 1 + (n % 5) });
   let v = null;
-  for (let guard = 0; run.phase !== 'over' && run.day < 14 && guard < 20000; guard++) {
+  for (let guard = 0; run.phase !== 'over' && run.stage < 14 && guard < 20000; guard++) {
     let events = null;
     if (run.phase === 'ready') {
       stock(run);
-      run.firing.target = Math.round(run.firing.target * 0.35);
+      run.level.goal = Math.round(run.level.goal * 0.35);
+      const before = look(run);
       events = E.light(run);
-      v = { ...look(run), board: Array(E.CELLS).fill(null), heat: 0, coins: run.coins };
+      v = { ...before, board: Array(E.CELLS).fill(null), score: 0, cat: run.level.cat, combo: run.level.combo };
     } else if (run.phase === 'play') events = move(run);
-    else if (run.phase === 'hit') events = (Math.random() < 0.6 ? E.overfire : E.seal)(run);
-    else if (run.phase === 'sealed') E.collect(run);
-    else if (run.phase === 'victory') E.keepFiring(run);
-    else if (run.phase === 'gift') E.takeGift(run, Math.floor(Math.random() * run.gift.length));
-    else if (run.phase === 'market') shop(run);
+    else if (run.phase === 'hit') events = (Math.random() < 0.6 ? E.keepGoing : E.cashIn)(run);
+    else if (run.phase === 'cleared') E.collect(run);
+    else if (run.phase === 'victory') E.goEndless(run);
+    else if (run.phase === 'shop') shop(run);
     if (!events) continue;
     moves++;
     apply(v, events);
     const wrong = difference(run, v);
     if (wrong) {
-      console.error(`  FAIL  ${wrong}\n        seed ${seed}, day ${run.day}, events ${events.map((e) => e.t).join(' ')}`);
+      console.error(`  FAIL  ${wrong}\n        seed ${seed}, stage ${run.stage}, events ${events.map((e) => e.t).join(' ')}`);
       process.exit(1);
     }
   }
