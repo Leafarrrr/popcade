@@ -1,8 +1,8 @@
-// Plays many runs and prints how they went. Run with: npm run balance -- [runs] [casual|careful] [difficulty] [kit]
+// Plays many runs and prints how they went. Run with: npm run balance -- [runs] [casual|careful] [token] [map]
 import { playRun } from './bot.mjs';
 import { BOSSES, TILES, goalFor } from '../js/content.js';
 
-const [runs = '200', skill = 'casual', difficulty = '1', kit = 'classic'] = process.argv.slice(2);
+const [runs = '200', skill = 'casual', difficulty = '1', map = 'classic'] = process.argv.slice(2);
 const N = Number(runs);
 const careful = skill === 'careful';
 
@@ -19,7 +19,7 @@ let levels = 0;
 const t0 = Date.now();
 
 for (let i = 0; i < N; i++) {
-  const run = playRun({ seed: `bal${i}`, difficulty: Number(difficulty), kit }, {
+  const run = playRun({ seed: `bal${i}`, difficulty: Number(difficulty), map }, {
     careful,
     onLevel(r) {
       const f = r.level;
@@ -48,7 +48,7 @@ for (let i = 0; i < N; i++) {
   }
 }
 
-console.log(`${N} ${skill} runs, difficulty ${difficulty}, ${kit}: ${wins} won (${((100 * wins) / N).toFixed(1)}%)  ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+console.log(`${N} ${skill} runs, token ${difficulty}, ${map}: ${wins} won (${((100 * wins) / N).toFixed(1)}%)  ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 console.log(`lines per level ${(lines / levels).toFixed(1)}   patterns ${Object.entries(plays).map(([k, n]) => `${k} ${n}`).join('  ')}`);
 console.log('\nlevel      goal  got there  passed  score/goal  spare trays  superpop  coins  powers');
 for (let stage = 1; stage <= 7; stage++) {
