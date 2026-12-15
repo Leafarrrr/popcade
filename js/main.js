@@ -1,233 +1,242 @@
 // Starts the app and moves between screens. The run's phase decides what is showing.
 import * as E from './engine.js';
-import { DAYS, SUPPLY } from './content.js';
+import { blockCanvas } from './art.js';
+import { FX, motion } from './fx.js';
+import { icon } from './icons.js';
 import { Play } from './play.js';
 import * as S from './screens.js';
+import { Shop } from './shop.js';
 import { buzz, sound } from './sound.js';
 import { dropRun, finishDaily, loadRun, meta, record, saveMeta, saveRun } from './store.js';
-import { $, closeSheet, dismissSheet, sheetOpen, toast } from './ui.js';
+import { Title } from './title.js';
+import { $, $$, closeCover, closeSheet, coverOpen, dismissSheet, paintRays, sheetOpen, toast, wire } from './ui.js';
 
-const RESCUE = ['hammer', 'fresh', 'grout', 'chip', 'spare'];   // supplies that can help when nothing fits
-
-/** What to say when no shape in the tray fits, and what the button does. */
-function stuckMessage(run) {
-  const f = run.firing;
-  const last = f.trayNo >= f.trayMax && !E.hasTool(run, 'phoenix');
-  const ways = [];
-  if (f.tosses > 0) ways.push('toss a shape in the bin');
-  if (run.supplies.some((id) => RESCUE.includes(id))) ways.push('use a supply');
-  const [button, otherwise] = !last ? ['Scrap tray', 'scrap the tray'] : f.hit ? ['Seal', 'seal the kiln'] : ['End run', 'end the run here'];
-  let text = last ? 'that was your last tray.' : 'scrap what’s left and draw a new tray.';
-  if (ways.length) text = `${ways.join(', ')} or ${otherwise}.`;
-  return { text: text[0].toUpperCase() + text.slice(1), button };
-}
+const RESCUE = ['hammer', 'fresh', 'patch', 'filler', 'spare'];   // boosters that can help when nothing fits
+const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 
 const app = {
+  fx: new FX($('#fx')),
   run: null,
-  slot: 'run',          // which save this run lives in: 'run' or 'daily'
-  play: null,
+  slot: 'run',            // which save this run lives in: 'run' or 'daily'
   installPrompt: null,
 
   // ---------------------------------------------------------------- runs
 
   start(opts) {
+    if (this.fx.wipe) return;
     this.slot = opts.daily ? 'daily' : 'run';
     this.run = E.newRun(opts);
+    this.run.before = { ...meta.best };
     meta.runs++;
-    saveMeta();
     this.save();
-    this.show();
+    this.wipe(() => this.open());
   },
 
-  startDaily(date) {
-    const saved = loadRun('daily');
-    if (saved?.daily === date) { this.resume('daily'); return; }
-    this.start({ seed: `daily-${date}`, daily: date });
+  daily() {
+    const { date, done, going } = S.titleState();
+    if (done) S.dailyDone(this, date, done);
+    else if (going) this.resume('daily');
+    else this.start({ seed: `daily-${date}`, daily: date });
   },
 
   resume(slot) {
     const run = loadRun(slot);
-    if (!run) { S.title(this); return; }
+    if (!run || this.fx.wipe) return;
     this.slot = slot;
     this.run = run;
-    this.show();
+    this.wipe(() => this.open());
   },
 
   save() {
-    const opened = record(this.run);
-    if (this.run.phase === 'over') {
-      if (this.run.daily) finishDaily(this.run);
+    const { run } = this;
+    const opened = record(run);
+    if (run.phase === 'over') {
+      if (run.daily) finishDaily(run);
       dropRun(this.slot);
-    } else saveRun(this.slot, this.run);
-    if (opened.length) setTimeout(() => toast(`New workshop: ${opened[0].name}`, { ms: 3200 }), 900);
+    } else saveRun(this.slot, run);
+    if (opened.length) setTimeout(() => toast(`<b>New kit!</b>${opened[0].name} is ready for your next run.`, 3400), 1500);
   },
 
-  quit() {
-    closeSheet();
-    this.play.seq.clear();
-    this.play.fx.clear();
-    this.run = null;
-    S.title(this);
-    this.play.glow(0.5);
+  /** Back to the title. With `then`, something else opens over it right away. */
+  quit(then = null) {
+    this.wipe(() => {
+      this.run = null;
+      this.show('title');
+      title.enter(!then);
+      if (then) then(); else this.offerUpdate?.();
+    });
   },
 
   giveUp() {
     if (this.run.daily) finishDaily(this.run);
-    dropRun(this.slot);
-    this.quit();
+    this.finish();
   },
 
-  finishRun() {
+  finish() {
     dropRun(this.slot);
     this.quit();
   },
 
   // ---------------------------------------------------------------- what is on screen
 
-  /** Draw whatever the run's phase calls for. */
-  show() {
-    const { run } = this;
+  show(name, sky = name) {
+    for (const s of $$('.screen')) s.hidden = s.id !== name;
+    closeCover();
     closeSheet();
-    if (run.phase === 'market') {
-      this.play.fx.clear();
-      S.market(this);
-      this.play.glow(0.28);
-      if (run.crate) S.crate(this);
+    play.leave();
+    shop.leave();
+    document.body.dataset.sky = sky;
+  },
+
+  /** Shows whatever the run's phase calls for. */
+  open() {
+    const { run } = this;
+    if (run.phase === 'shop') {
+      this.show('shop');
+      shop.enter(run);
       return;
     }
-    this.showBoard();
-    if (run.phase === 'ready') S.dayPlan(this);
-    else if (run.phase === 'gift') S.gift(this);
-    else this.settled();
+    const boss = run.round === 2;
+    this.show('play', boss ? 'boss' : 'play');
+    play.enter(run);
+    if (run.phase === 'victory') S.victory(this);
+    else if (run.phase === 'ready') {
+      if (boss) S.bossIntro(this);
+      else if (run.round === 0) S.stageIntro(this);
+      else this.begin();
+    }
   },
 
-  showBoard() {
-    $('#screen').hidden = true;
-    $('#screen').className = '';
-    $('#play').hidden = false;
-    this.play.enter(this.run);
+  /** A curtain of blocks, with `mid` behind it. */
+  wipe(mid) {
+    if (this.fx.wipe) return;
+    const { classList } = document.documentElement;
+    classList.add('wiping');
+    sound.wipe();
+    this.fx.cover(() => { mid(); sound.wipeOut(); }, () => { classList.remove('wiping'); this.settled(); });
   },
 
-  /** Redraw after a sheet changed something. */
+  /** Nothing is moving any more: ask the player for whatever comes next. */
+  settled() {
+    const { run } = this;
+    if (!run || play.root.hidden || play.seq.busy || play.drag || sheetOpen() || coverOpen() || this.fx.wipe) return;
+    if (run.phase === 'hit') S.hitChoice(this);
+    else if (run.phase === 'cleared') S.cleared(this);
+    else if (run.phase === 'over') S.over(this);
+    else if (run.phase === 'play' && !play.aim) {
+      if (E.isStuck(run)) this.stuck(); else play.coach();
+    }
+  },
+
+  stuck() {
+    const { run } = this;
+    const f = run.level;
+    const last = f.trayNo >= f.trayMax && (f.hit || !E.hasTile(run, 'pinata'));
+    const ways = [f.swaps > 0 && 'Swap one', run.boosters.some((id) => RESCUE.includes(id)) && 'use a booster'].filter(Boolean).join(' or ');
+    const small = ways ? `${ways[0].toUpperCase()}${ways.slice(1)}, or` : last && !f.hit ? 'That was your last tray.' : '';
+    if (play.node.notice.hidden) sound.deny();
+    play.hint('');
+    play.notice(`<span><b>No block fits!</b>${small ? `<small>${small}</small>` : ''}</span><button class="candy small" data-do="scrap"><span>${!last ? 'Next tray' : f.hit ? 'Cash in' : 'End run'}</span></button>`, f.swaps > 0);
+  },
+
+  /** Draw again after a sheet has closed. */
   refresh() {
     if (!this.run) return;
-    if (this.run.phase === 'market') S.market(this);
-    else {
-      this.play.paintShelf();
-      this.settled();
-    }
+    if (!shop.root.hidden) shop.paint();
+    else { play.paintShelf(); this.settled(); }
   },
 
-  /** The board has finished animating. */
-  settled() {
-    const { run, play } = this;
-    if (!run || sheetOpen() || play.root.hidden || play.seq.busy) return;
-    if (run.phase === 'hit') S.hitChoice(this);
-    else if (run.phase === 'sealed') S.payout(this);
-    else if (run.phase === 'victory') S.victory(this);
-    else if (run.phase === 'over') S.over(this);
-    else if (run.phase === 'play' && !play.aim && !play.drag && E.isStuck(run)) {
-      const { text, button } = stuckMessage(run);
-      play.showNotice(`<p><b>Nothing fits</b>${text}</p><button class="btn small" data-do="scrap">${button}</button>`, run.firing.tosses > 0);
-    }
-  },
+  // Effects are drawn in front of everything, so clear them before a sheet opens.
+  tileInfo(uid) { this.fx.clear(); S.tileSheet(this, uid); },
+  boosterInfo(i) { this.fx.clear(); S.boosterSheet(this, i); },
+  bag() { play.finish(); this.fx.clear(); S.bag(this); },
+  menu() { play.finish(); this.fx.clear(); S.menu(this); },
 
-  // ---------------------------------------------------------------- moves
+  // ---------------------------------------------------------------- moving on
 
-  light() {
-    closeSheet();
-    const ev = E.light(this.run);
-    this.play.enter(this.run);
-    this.play.view.board.fill(null);
-    this.play.view.tray = [];
-    if (ev.some((e) => e.t === 'carry')) this.play.setHeat(0);
-    sound.heat(0.35);
-    this.play.act(() => ev);
-    this.play.coach('start');
+  begin() {
+    closeCover();
+    play.begin();
   },
-
-  seal() {
-    closeSheet();
-    this.play.act(() => E.seal(this.run));
-  },
-
-  overfire() {
-    closeSheet();
-    this.play.act(() => E.overfire(this.run));
-    toast('Double the target for a free crate.');
-  },
+  cashIn() { if (!play.drag) play.act(() => E.cashIn(this.run)); },
+  keepGoing() { play.act(() => E.keepGoing(this.run)); },
 
   collect() {
-    this.play.coach('end');
-    E.collect(this.run);
+    if (this.fx.wipe || !E.collect(this.run)) return;
+    meta.seen.coach = true;
     this.save();
-    if (this.run.phase === 'victory') {
-      if (this.run.daily) finishDaily(this.run);
-      sound.overkiln();
-    }
-    this.show();
+    if (this.run.won && this.run.daily) finishDaily(this.run);
+    this.wipe(() => this.open());
   },
 
-  keepFiring() {
-    E.keepFiring(this.run);
+  endless() {
+    if (this.fx.wipe || !E.goEndless(this.run)) return;
     this.save();
-    this.show();
+    this.wipe(() => this.open());
   },
 
-  takeGift(i) {
-    E.takeGift(this.run, i);
+  leaveShop() {
+    if (this.fx.wipe || !E.leaveShop(this.run)) return;
     this.save();
-    this.show();
-  },
-
-  leaveMarket() {
-    E.leaveMarket(this.run);
-    this.save();
-    this.show();
-  },
-
-  useSupply(i) {
-    const def = SUPPLY[this.run.supplies[i]];
-    if (def.target === 'none') this.play.useSupply(i);
-    else this.play.startAim(i);
+    this.wipe(() => this.open());
   },
 
   // ---------------------------------------------------------------- settings
 
   applySettings() {
     const s = meta.settings;
-    sound.setOn(s.sound);
+    if (sound.on !== s.sound) sound.setOn(s.sound);
     buzz.on = s.buzz;
-    this.play.fx.calm = s.calm || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    motion.less = s.calm;
+    play.base = s.fast ? 2 : 1;
     document.documentElement.classList.toggle('calm', s.calm);
   },
 };
 
-// ================================================================ buttons on the board screen
+const title = new Title(app);
+const play = new Play(app);
+const shop = new Shop(app);
+Object.assign(app, { title, play, shop });
 
-function wireBoard() {
-  const root = $('#play');
-  root.addEventListener('click', (e) => {
-    const node = e.target.closest('[data-tool], [data-supply], [data-do], #bag, #menu');
-    if (!node || !app.run) return;
-    sound.unlock();
-    if (node.dataset.do === 'scrap') { app.play.act(() => E.scrapTray(app.run)); return; }
-    if (node.dataset.do === 'cancelAim') { app.play.cancelAim(); return; }
-    if (node.dataset.do === 'seal') { if (!app.play.drag) app.seal(); return; }
-    if (app.play.seq.busy) app.play.seq.flush();
-    sound.tap();
-    if (node.id === 'bag') S.bag(app, () => app.refresh());
-    else if (node.id === 'menu') S.menu(app);
-    else if (node.dataset.tool) S.toolSheet(app, Number(node.dataset.tool));
-    else if (node.dataset.supply) S.supplySheet(app, Number(node.dataset.supply));
-  });
-  // The market has a shelf too.
-  $('#screen').addEventListener('click', (e) => {
-    const node = e.target.closest('.market [data-tool], .market [data-supply]');
-    if (!node) return;
-    sound.tap();
-    if (node.dataset.tool) S.toolSheet(app, Number(node.dataset.tool));
-    else S.supplySheet(app, Number(node.dataset.supply));
+// ================================================================ buttons
+
+for (const [where, names] of [['#title', { book: 'star', help: 'help', settings: 'gear' }], ['#shop', { menu: 'pause' }]]) {
+  for (const [id, art] of Object.entries(names)) $(`${where} [data-do="${id}"]`).innerHTML = icon(art);
+}
+
+wire($('#title'), {
+  play: () => S.newGame(app),
+  resume: () => app.resume('run'),
+  daily: () => app.daily(),
+  install: () => S.install(app),
+  book: () => S.book(),
+  help: () => S.help(),
+  settings: () => S.settings(app),
+});
+wire($('#play'), {
+  menu: () => app.menu(),
+  bag: () => app.bag(),
+  cash: () => app.cashIn(),
+  more: () => app.keepGoing(),
+  scrap: () => play.act(() => E.scrapTray(app.run)),
+  cancelAim: () => play.cancelAim(),
+});
+
+// ================================================================ the sky: slow sunbeams and big blocks drifting by
+
+function paintSky() {
+  const rays = document.createElement('canvas');
+  rays.className = 'spin';
+  paintRays(rays, 0.085);
+  $('#sky').append(rays);
+  [['t1', 4, 8, 12, 150], ['q2', 1, 74, 7, 120], ['l1', 2, 82, 46, 170], ['s1', 0, -6, 52, 150], ['v3', 3, 12, 78, 160], ['c1', 1, 70, 80, 130]].forEach(([shape, color, x, y, size], i) => {
+    const c = blockCanvas({ shape, color }, size, 2);
+    c.className = 'drift';
+    c.style.left = `${x}%`;
+    c.style.top = `${y}%`;
+    c.style.setProperty('--t', `${13 + i * 2.3}s`);
+    c.style.setProperty('--d', `${-i * 4}s`);
+    $('#sky').append(c);
   });
 }
 
@@ -235,14 +244,16 @@ function wireBoard() {
 
 /** One step back, as the phone's back button means it. False when there is nowhere left to go. */
 function goBack() {
-  if (dismissSheet()) return true;
-  if (!sheetOpen()) {
-    const arrow = $('#screen:not([hidden]) [data-do="back"]');
-    if (arrow) arrow.click();
-    else if (app.run) S.menu(app);
-    else return false;
-  } else if (['ready', 'over'].includes(app.run?.phase)) app.quit();
-  return true; // any other sheet is a choice that has to be made
+  if (app.fx.wipe || dismissSheet() || sheetOpen()) return true;
+  if (coverOpen()) {
+    const button = $('#cover [data-do="back"]') || $('#cover [data-do="title"]');
+    if (button) button.click();
+    else if (app.run?.phase === 'ready') app.quit();
+    return true; // any other cover is a choice that has to be made
+  }
+  if (!app.run) return false;
+  if (play.aim) play.cancelAim(); else app.menu();
+  return true;
 }
 
 function wirePhone() {
@@ -251,17 +262,18 @@ function wirePhone() {
   document.addEventListener('contextmenu', (e) => e.preventDefault());
   document.addEventListener('gesturestart', (e) => e.preventDefault());
   // Stop the page itself from being dragged or bounced while playing.
-  document.addEventListener('touchmove', (e) => { if (!e.target.closest?.('.scroll, .sheet')) e.preventDefault(); }, { passive: false });
+  document.addEventListener('touchmove', (e) => { if (!e.target.closest?.('.scroll')) e.preventDefault(); }, { passive: false });
 
-  let timer = 0;
-  const resize = () => { clearTimeout(timer); timer = setTimeout(() => { app.play.layout(); app.play.fx.resize(); }, 60); };
-  window.addEventListener('resize', resize);
-  window.addEventListener('orientationchange', resize);
+  let resizing = 0;
+  window.addEventListener('resize', () => {
+    cancelAnimationFrame(resizing);
+    resizing = requestAnimationFrame(() => { app.fx.resize(); play.layout(); title.layout(); });
+  });
 
   // Android's back button has to find something to go back to, so keep one spare history entry.
   // iPhones have no such button, and there the entry would only invite stray edge swipes.
   if (!S.isApple()) {
-    const hold = () => { if (!history.state?.overkiln) history.pushState({ overkiln: 1 }, ''); };
+    const hold = () => { if (!history.state?.popcade) history.pushState({ popcade: 1 }, ''); };
     window.addEventListener('pointerup', hold);
     window.addEventListener('popstate', () => (goBack() ? hold() : history.back()));
   }
@@ -270,20 +282,20 @@ function wirePhone() {
     e.preventDefault();
     app.installPrompt = e;
   });
-  window.addEventListener('appinstalled', () => { $('.install')?.remove(); toast('Overkiln is on your home screen.'); });
+  window.addEventListener('appinstalled', () => { $('.install')?.remove(); toast('Popcade is on your home screen.'); });
 }
 
 function wireOffline() {
-  const local = ['localhost', '127.0.0.1'].includes(location.hostname) && !location.search.includes('sw');
-  if (!('serviceWorker' in navigator) || local) return;
+  if (!('serviceWorker' in navigator) || (LOCAL && !location.search.includes('sw'))) return;
   let asked = false;
   navigator.serviceWorker.register('sw.js').then((reg) => {
-    const offer = () => {
-      if (!reg.waiting || !navigator.serviceWorker.controller) return;
-      toast('A new version is ready.', { action: 'Restart', ms: 12000, onAction: () => { asked = true; reg.waiting?.postMessage('update'); } });
+    // Only on the title screen: during a game the message would lie over the tray.
+    app.offerUpdate = () => {
+      if (app.run || !reg.waiting || !navigator.serviceWorker.controller) return;
+      toast('A new version is ready.', 12000, { label: 'Restart', run: () => { asked = true; reg.waiting?.postMessage('update'); } });
     };
-    offer();
-    reg.addEventListener('updatefound', () => reg.installing?.addEventListener('statechange', offer));
+    app.offerUpdate();
+    reg.addEventListener('updatefound', () => reg.installing?.addEventListener('statechange', app.offerUpdate));
     document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
   }).catch(() => { /* the game still works online */ });
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (asked) location.reload(); });
@@ -291,18 +303,43 @@ function wireOffline() {
 
 // ================================================================ go
 
+/** Draw the busy screens once behind a cover, so nothing stutters the first time you see them. */
+async function warmUp() {
+  const veil = document.createElement('div');
+  veil.id = 'warm';
+  document.body.append(veil);
+  const drawn = () => new Promise((ok) => { requestAnimationFrame(() => requestAnimationFrame(ok)); setTimeout(ok, 900); });
+  const run = E.newRun({ seed: 'warm' });
+  E.light(run);
+  app.show('play');
+  play.enter(run);
+  app.fx.boom(150, 200, 'Triple!', { size: 40, life: 0.5 });
+  app.fx.cubes(150, 300, 40, 1, 6);
+  app.fx.stars(150, 300, 6, { five: true });
+  app.fx.ring(150, 300, 10, 90);
+  await drawn();
+  run.level.hit = true;
+  E.cashIn(run);
+  E.collect(run);
+  app.show('shop');
+  shop.enter(run);
+  await drawn();
+  app.fx.clear();
+  return () => { veil.className = 'off'; setTimeout(() => veil.remove(), 300); };
+}
+
 async function boot() {
-  // The board draws text on canvas, so the font has to be ready first.
-  try { await document.fonts.load('40px "Overkiln Display"', 'OVERKILN 0123'); } catch { /* fall back to system fonts */ }
-  app.play = new Play(app);
+  paintSky();
   app.applySettings();
-  wireBoard();
   wirePhone();
-  app.play.glow(0.5);
-  S.title(app);
+  // Text is drawn on canvas, so the font has to be ready first.
+  try { await document.fonts.load('40px "Popcade"'); } catch { /* fall back to system fonts */ }
+  const reveal = await warmUp();
+  app.show('title');
+  title.enter();
+  reveal();
   wireOffline();
-  // Handy in the browser console while developing.
-  if (['localhost', '127.0.0.1'].includes(location.hostname)) Object.assign(window, { app, E, DAYS });
+  if (LOCAL) window.popcade = { app, play, shop, title, E, S, meta, saveMeta }; // for testing
 }
 
 boot();

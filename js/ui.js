@@ -1,14 +1,16 @@
-// Small helpers shared by every screen.
-import { PATRON, PERK, SUPPLY, TOOL } from './content.js';
-import { hasTool, pocketSize, shelfSize } from './engine.js';
-import { icon } from './icons.js';
-import { sound } from './sound.js';
+// Small helpers shared by every screen, and the two things that can lie over one:
+// a sheet (a panel with a sign on top) and a cover (the whole screen in one color).
+import { BOOSTER, TILE } from './content.js';
+import { moveTile, shelfSize } from './engine.js';
+import { BACK, icon, sticker } from './icons.js';
+import { buzz, sound } from './sound.js';
 
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
-/** Turns "[f:+4 Fire]" into a colored word. */
-export const words = (text) => text.replace(/\[(\w):([^\]]+)\]/g, '<span class="k-$1">$2</span>');
+/** Turns "[b:+4 Boost]" into a colored word. */
+export const words = (text) => text.replace(/\[(\w):([^\]]+)\]/g, '<b class="k-$1">$2</b>');
+export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 const SUFFIX = [[1e12, 'T'], [1e9, 'B'], [1e6, 'M']];
 export function fmt(n) {
@@ -20,111 +22,200 @@ export function fmt(n) {
   }
   return Math.round(n).toLocaleString('en-US');
 }
-export const deg = (n) => `${fmt(n)}°`;
-export const fmtFire = (n) => (n >= 100 ? fmt(n) : String(Math.round(n * 10) / 10));
+export const fmtBoost = (n) => (n >= 100 ? fmt(n) : String(Math.round(n * 10) / 10));
 
-export const ui = (id, cls = '') => `<span class="ui ${cls}">${icon(id)}</span>`;
-export const coins = (n) => `<span class="price">${n}${ui('coin', 'coin')}</span>`;
+export const colorsOf = (id) => { const [a, b] = BACK[id] || ['#ffe25a', '#ffb01c']; return `--a:${a};--b:${b}`; };
+export const tag = (n, poor = false) => `<span class="tag ${poor ? 'poor' : ''}">${icon('coin')}${n}</span>`;
+/** A tile or booster as a picture. `cls`: the tier (t0 to t2), or "round" for a booster. */
+export const chip = (id, cls) => `<span class="tile ${cls}" style="${colorsOf(id)}">${sticker(id)}</span>`;
 
-// ---------------------------------------------------------------- tiles
+// ---------------------------------------------------------------- moving things
 
-export const toolTile = (id, extra = '', inner = '') => `<span class="tile t${TOOL[id].tier} ${extra}">${icon(id)}${inner}</span>`;
-export const supplyTile = (id) => `<span class="tile supply">${icon(id)}</span>`;
-export const patronTile = (id) => `<span class="tile patron">${icon(id)}</span>`;
-export const perkTile = (id) => `<span class="tile perk">${icon(id)}</span>`;
+const BOUNCE = 'cubic-bezier(.3, 1.8, .5, 1)';
+export const move = (node, frames, opts = {}) => node?.animate?.(frames, { duration: 260, easing: BOUNCE, ...opts });
+export const bump = (node, scale = 1.18, ms = 220) => move(node, [{ transform: 'scale(1)' }, { transform: `scale(${scale})`, offset: 0.3 }, { transform: 'scale(1)' }], { duration: ms, easing: 'ease-out' });
+export const middle = (node) => { const b = node.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; };
 
-/** The row of tools and supplies, used while playing and in the market. */
-export function shelfHTML(run) {
-  const size = shelfSize(run);
-  const pockets = pocketSize(run);
-  const parts = [];
-  for (let i = 0; i < size; i++) {
-    const tool = run.tools[i];
-    if (!tool) { parts.push('<i class="slot"></i>'); continue; }
-    const def = TOOL[tool.id];
-    const badge = def.badge ? `<em class="badge" style="font-style:normal">${def.badge(tool, run)}</em>` : '';
-    const state = `${tool.lent ? 'lent' : ''} ${!tool.lent && def.ready?.(tool, run) ? 'ready' : ''}`;
-    parts.push(`<button data-tool="${tool.uid}" aria-label="${def.name}" class="tile t${def.tier} ${state}">${icon(tool.id)}${badge}</button>`);
-  }
-  for (let i = 0; i < pockets; i++) {
-    const id = run.supplies[i];
-    const gap = i === 0 ? 'gap' : '';
-    parts.push(id === undefined ? `<i class="slot pocket ${gap}"></i>` : `<button data-supply="${i}" aria-label="${SUPPLY[id].name}" class="tile supply ${gap}">${icon(id)}</button>`);
-  }
-  return { html: parts.join(''), n: size + pockets };
+/** Calls the function named in data-do when something inside `root` is pressed. */
+export function wire(root, actions) {
+  root.addEventListener('click', (e) => press(e, root, actions));
+}
+function press(e, root, actions) {
+  const b = e.target.closest('[data-do]');
+  if (!b || !root.contains(b) || b.disabled) return;
+  const fn = actions[b.dataset.do];
+  if (!fn) return;
+  sound.unlock();
+  if (!('quiet' in b.dataset)) sound.tap();
+  fn(b.dataset.arg, b);
 }
 
+// ---------------------------------------------------------------- the shelf
+
+/** The row of tiles the player owns, then the boosters. Used while playing and in the shop. */
 export function fillShelf(node, run) {
-  const { html, n } = shelfHTML(run);
-  node.style.setProperty('--n', n);
-  node.innerHTML = html;
+  const size = shelfSize(run);
+  const all = size + run.boosters.length;
+  node.classList.toggle('two', all > 7);
+  node.style.setProperty('--n', all > 7 ? Math.ceil(all / 2) : all);
+  node.innerHTML = Array.from({ length: size }, (_, i) => {
+    const tile = run.tiles[i];
+    if (!tile) return '<i class="slot"></i>';
+    const def = TILE[tile.id];
+    const badge = def.badge ? `<span class="badge">${def.badge(tile, run)}</span>` : '';
+    const state = tile.lent ? 'lent' : def.ready?.(tile, run) ? 'ready' : '';
+    return `<button data-tile="${tile.uid}" aria-label="${def.name}" class="tile t${def.tier} ${state}" style="${colorsOf(tile.id)}">${sticker(tile.id)}${badge}</button>`;
+  }).join('') + run.boosters.map((id, i) => `<button data-booster="${i}" aria-label="Booster: ${BOOSTER[id].name}" class="tile round" style="${colorsOf(id)}">${sticker(id)}</button>`).join('');
 }
 
-export const nameOf = { tool: (id) => TOOL[id].name, supply: (id) => SUPPLY[id].name, perk: (id) => PERK[id].name, patron: (id) => PATRON[id]?.name };
-export { hasTool };
-
-// ---------------------------------------------------------------- sheets and messages
-
-const overlay = $('#overlay');
-let onDismiss = null;
-
-/** Opens a panel. With `dismiss`, tapping outside closes it and calls that function. */
-export function openSheet(html, { center = false, dismiss = null, cls = '' } = {}) {
-  overlay.className = center ? 'center' : '';
-  overlay.innerHTML = `<div class="sheet ${cls}" role="dialog" aria-modal="true">${html}</div>`;
-  overlay.hidden = false;
-  onDismiss = dismiss;
-  const message = $('#toast');
-  if (!message.classList.contains('click')) message.classList.remove('on');
-  return overlay.firstElementChild;
+/**
+ * Tap a tile on the shelf to read about it, drag it to another place to change the order.
+ * `host` says which run it is, and what to do after a tap or a move.
+ */
+export function wireShelf(node, host) {
+  let d = null;
+  // Where a tile belongs on the shelf, also while it is still sliding there.
+  const home = (n) => [n.offsetLeft + n.offsetWidth / 2, n.offsetTop + n.offsetHeight / 2];
+  node.addEventListener('pointerdown', (e) => {
+    const tile = e.target.closest('[data-tile]');
+    if (d || !tile || e.button > 0) return;
+    d = { node: tile, uid: Number(tile.dataset.tile), x: e.clientX, y: e.clientY, from: home(tile), pointer: e.pointerId, moved: false };
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!d || e.pointerId !== d.pointer) return;
+    if (!d.node.isConnected) { d = null; return; } // the shelf was drawn again
+    const run = host.run();
+    const [dx, dy] = [e.clientX - d.x, node.classList.contains('two') ? e.clientY - d.y : 0];
+    if (!d.moved) {
+      if (Math.hypot(dx, dy) < 9 || run.tiles.length < 2 || !host.free()) return;
+      d.moved = true;
+      d.node.classList.add('lifted');
+      sound.pick();
+    }
+    const [x, y] = [d.from[0] + dx, d.from[1] + dy];
+    const all = $$('[data-tile]', node);
+    const was = all.map(home);
+    const far = was.map(([a, b]) => Math.hypot(a - x, b - y));
+    const i = all.indexOf(d.node);
+    const to = far.indexOf(Math.min(...far));
+    if (far[to] < far[i] - d.node.offsetWidth * 0.2) {
+      // Take that place, and let the others slide over.
+      const dir = Math.sign(to - i);
+      for (let k = i; k !== to; k += dir) moveTile(run, d.uid, dir);
+      if (dir > 0) all[to].after(d.node); else all[to].before(d.node);
+      all.forEach((other, k) => {
+        const now = home(other);
+        if (other === d.node || (now[0] === was[k][0] && now[1] === was[k][1])) return;
+        move(other, [{ transform: `translate(${was[k][0] - now[0]}px, ${was[k][1] - now[1]}px)` }, { transform: 'none' }], { duration: 200, easing: 'ease-out' });
+      });
+      sound.tease(1);
+      buzz.go(6);
+    }
+    const [hx, hy] = home(d.node);
+    d.node.style.transform = `translate(${x - hx}px, ${y - hy - 7}px) scale(1.12)`;
+  });
+  const drop = (e) => {
+    if (!d || e.pointerId !== d.pointer) return;
+    const { node: tile, moved } = d;
+    d = null;
+    if (!moved) return;
+    tile.classList.remove('lifted');
+    move(tile, [{ transform: tile.style.transform }, { transform: 'none' }], { duration: 240 });
+    tile.style.transform = '';
+    sound.place(2);
+    quiet = performance.now();
+    host.moved();
+  };
+  let quiet = -1e9; // letting go of a dragged tile also counts as a click
+  window.addEventListener('pointerup', drop);
+  window.addEventListener('pointercancel', drop);
+  node.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-tile], [data-booster]');
+    if (!b || performance.now() - quiet < 350) return;
+    sound.unlock();
+    sound.tap();
+    if (b.dataset.tile) host.tile(Number(b.dataset.tile)); else host.booster(Number(b.dataset.booster));
+  });
 }
+
+// ---------------------------------------------------------------- sheets
+
+const sheet = $('#sheet');
+let dismiss = null;
+
+/** A panel over the screen. `dismiss` runs when the player taps beside it; leave it out to force a choice. */
+export function openSheet(title, html, { actions = {}, onDismiss = null, cls = '' } = {}) {
+  dismiss = onDismiss;
+  const x = onDismiss ? `<button class="candy red knob x" data-do="x" aria-label="Close">${icon('close')}</button>` : '';
+  sheet.innerHTML = `<div class="paper ${cls}" role="dialog" aria-modal="true" aria-label="${title}"><h2 class="fat sign">${title}</h2>${x}${html}</div>`;
+  sheet.hidden = false;
+  sheet.onclick = (e) => {
+    if (e.target === sheet && dismiss) { sound.tap(); dismissSheet(); } else press(e, sheet, { x: dismissSheet, ...actions });
+  };
+  return sheet.firstElementChild;
+}
+export const sheetOpen = () => !sheet.hidden;
 export function closeSheet() {
-  overlay.hidden = true;
-  overlay.innerHTML = '';
-  onDismiss = null;
+  sheet.hidden = true;
+  sheet.innerHTML = '';
+  dismiss = null;
 }
-export const sheetOpen = () => !overlay.hidden;
+/** Closes the sheet the way a tap beside it does. False if the player has to choose something. */
 export function dismissSheet() {
-  if (!onDismiss) return false;
-  const fn = onDismiss;
+  if (!dismiss) return false;
+  const after = dismiss;
   closeSheet();
-  fn();
+  after();
   return true;
 }
-overlay.addEventListener('pointerdown', (e) => { if (e.target === overlay) overlay.armed = true; });
-overlay.addEventListener('pointerup', (e) => {
-  if (e.target === overlay && overlay.armed) dismissSheet();
-  overlay.armed = false;
-});
+
+// ---------------------------------------------------------------- covers
+
+const cover = $('#cover');
+
+/** Fills the screen with one color and slow rays. `actions` as in wire(). */
+export function openCover(cls, html, actions = {}, glow = 0.2) {
+  cover.className = cls;
+  cover.innerHTML = `<canvas class="rays"></canvas>${html}`;
+  paintRays($('.rays', cover), glow, 900);
+  cover.hidden = false;
+  cover.onclick = (e) => press(e, cover, actions);
+  return cover;
+}
+export const coverOpen = () => !cover.hidden;
+export function closeCover() {
+  cover.hidden = true;
+  cover.innerHTML = '';
+  cover.className = '';
+  cover.onclick = null;
+}
+
+/** Faint sunbeams, for the sky and behind covers. */
+export function paintRays(canvas, alpha = 0.1, size = 480) {
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext('2d');
+  g.scale(size / 480, size / 480);
+  const f = g.createRadialGradient(240, 240, 10, 240, 240, 240);
+  f.addColorStop(0, `rgba(255,255,255,${alpha * 1.6})`);
+  f.addColorStop(1, `rgba(255,255,255,${alpha * 0.5})`);
+  g.fillStyle = f;
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2;
+    g.beginPath(); g.moveTo(240, 240); g.arc(240, 240, 340, a, a + Math.PI / 14); g.closePath(); g.fill();
+  }
+}
+
+// ---------------------------------------------------------------- toasts
 
 let toastTimer = 0;
-export function toast(text, { action, onAction, ms = 2200 } = {}) {
+/** A short message at the bottom. `action`: { label, run } adds a button. */
+export function toast(html, ms = 2400, action = null) {
   const node = $('#toast');
-  node.textContent = text;
-  node.classList.toggle('click', !!action);
-  if (action) {
-    const b = document.createElement('button');
-    b.textContent = action;
-    b.onclick = onAction;
-    node.append(b);
-  }
+  node.innerHTML = html + (action ? `<button class="candy go small"><span>${action.label}</span></button>` : '');
   node.classList.add('on');
+  node.classList.toggle('asks', !!action);
+  node.classList.toggle('high', /win|sour/.test(cover.className)); // the buttons are further down there
+  if (action) $('button', node).onclick = () => { node.classList.remove('on', 'asks'); action.run(); };
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => node.classList.remove('on', 'click'), ms);
-}
-
-/** Calls the function named in data-do when a button inside `root` is pressed. */
-export function wire(root, actions) {
-  root.onclick = (e) => {
-    const b = e.target.closest('[data-do]');
-    if (!b || !root.contains(b) || b.disabled) return;
-    const fn = actions[b.dataset.do];
-    if (!fn) return;
-    sound.tap();
-    fn(b.dataset.arg, b);
-  };
-}
-
-export function bump(node, scale = 1.16) {
-  node.animate?.([{ transform: 'scale(1)' }, { transform: `scale(${scale})` }, { transform: 'scale(1)' }], { duration: 170, easing: 'ease-out' });
+  toastTimer = setTimeout(() => node.classList.remove('on', 'asks'), ms);
 }
