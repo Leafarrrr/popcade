@@ -1,6 +1,7 @@
 // What is kept on the phone: the run in progress, records, unlocks and settings.
-import { DIFFICULTIES, KITS, LAST_STAGE } from './content.js';
+import { LAST_STAGE, OPEN_TOKENS, TOKENS } from './content.js';
 import { isValidSave } from './engine.js';
+import { MAPS } from './maps.js';
 
 const PREFIX = 'popcade.';
 const memory = {};   // holds what could not be saved, for example in a private window
@@ -27,15 +28,18 @@ const FRESH = {
   runs: 0,
   wins: 0,
   lines: 0,                                    // most lines cleared at once
-  difficulty: 1,                               // hardest difficulty unlocked
+  token: OPEN_TOKENS,                          // the number of the last token that is open
+  won: {},                                     // map -> the hardest token it was won with
   daily: {},                                   // date -> result
   seen: {},                                    // hints already shown
   settings: { sound: true, buzz: true, fast: false, calm: false },
 };
 
-const saved = read('meta') || {};
+// Before there were tokens, difficulties opened one by one, starting with only the first.
+const { difficulty = 1, ...saved } = read('meta') || {};
 export const meta = {
   ...JSON.parse(JSON.stringify(FRESH)),
+  token: Math.max(OPEN_TOKENS, difficulty + 1),
   ...saved,
   best: { ...FRESH.best, ...saved.best },
   settings: { ...FRESH.settings, ...saved.settings },
@@ -57,8 +61,8 @@ export function eraseAll() {
 
 // ---------------------------------------------------------------- unlocks and records
 
-export function isOpen(kit) {
-  const need = kit.unlock;
+export function isOpen(map) {
+  const need = map.unlock;
   if (!need) return true;
   if (need.key === 'stage') return meta.best.stage >= need.at;
   return meta[need.key] >= need.at;
@@ -66,9 +70,9 @@ export function isOpen(kit) {
 
 const remember = (list, id) => { if (!list.includes(id)) list.push(id); };
 
-/** Updates records from the run. Returns the kits this opened. */
+/** Updates records from the run. Returns the maps this opened. */
 export function record(run) {
-  const before = KITS.filter(isOpen);
+  const before = MAPS.filter(isOpen);
   for (const tile of run.tiles) remember(meta.tiles, tile.id);
   if (run.round === 2 && run.phase === 'cleared') remember(meta.bosses, run.boss.id);
   meta.best.score = Math.max(meta.best.score, run.stats.score);
@@ -78,10 +82,12 @@ export function record(run) {
   if (run.won && !run.countedWin) {
     run.countedWin = true;
     meta.wins++;
-    if (run.difficulty === meta.difficulty && meta.difficulty < DIFFICULTIES.length) meta.difficulty++;
+    const map = run.map || 'classic';            // a run from before there were maps has none
+    meta.won[map] = Math.max(meta.won[map] || 0, run.difficulty);
+    if (run.difficulty === meta.token && meta.token < TOKENS.length) run.opened = ++meta.token;
   }
   saveMeta();
-  return KITS.filter((k) => isOpen(k) && !before.includes(k));
+  return MAPS.filter((m) => isOpen(m) && !before.includes(m));
 }
 
 // ---------------------------------------------------------------- the daily run

@@ -8,30 +8,26 @@
 import { hash, roll, rollInt, pick, shuffle, pickWeighted, randomSeed } from './rng.js';
 import { SHAPES, SHAPE_IDS } from './shapes.js';
 import {
-  ALL_COLORS, BASE_POCKETS, BASE_SHELF, BASE_SWAPS, BASE_TRAYS, COLORS, PACKS, FINAL_BOSS, FINAL_PAIRS,
+  ALL_COLORS, BASE_POCKETS, BASE_SHELF, BASE_SWAPS, BASE_TRAYS, COLORS, PACK, PACKS, FINAL_BOSS, FINAL_PAIRS,
   EFFECTS, LAST_STAGE, MIN_BAG, BOSS, BOSSES, PATTERN, PATTERNS, POWER, POWERS, POWER_COST, ROUND_PAY,
-  COMBO_GRACE, BOOSTERS, BOOSTER, SQUARE_POINTS, TILE, TILES, KIT, fmtTimes, patternFor, goalFor,
+  COMBO_GRACE, BOOSTERS, BOOSTER, SQUARE_POINTS, STAR_TIMES, TILE, TILES, fmtTimes, patternFor, goalFor, tokenSum,
 } from './content.js';
+import { MAP, at, colOf, rowOf } from './maps.js';
 
+export { at, colOf, rowOf };
 export const SAVE_VERSION = 2;
-export const SIZE = 8;
-export const CELLS = SIZE * SIZE;
-
-export const at = (r, c) => r * SIZE + c;
-export const rowOf = (i) => Math.floor(i / SIZE);
-export const colOf = (i) => i % SIZE;
 
 // ================================================================ setup
 
 export function newRun(opts = {}) {
-  const kit = KIT[opts.kit] || KIT.classic;
+  const map = MAP[opts.map] || MAP.classic;
   const seed = opts.seed || randomSeed();
   const run = {
     v: SAVE_VERSION,
     seed,
     daily: opts.daily || null,
-    kit: kit.id,
-    difficulty: opts.difficulty || 1,
+    map: map.id,
+    difficulty: opts.difficulty || 1,     // the number of the token it is played with
     rng: {
       bag: hash(`${seed}:bag`), luck: hash(`${seed}:luck`),
       shop: hash(`${seed}:shop`), fate: hash(`${seed}:fate`),
@@ -39,7 +35,7 @@ export function newRun(opts = {}) {
     phase: 'ready',
     stage: 1,
     round: 0,
-    coins: kit.coins ?? 5,
+    coins: map.coins ?? 5,
     bag: [],
     nextId: 1,
     tiles: [],
@@ -60,10 +56,11 @@ export function newRun(opts = {}) {
     stats: { score: 0, best: 0, bestPattern: null, lines: 0, mostLines: 0, placed: 0, superpops: 0, swapped: 0, plays: {}, levels: 0 },
   };
 
-  const colors = kit.colors || ALL_COLORS;
-  const spread = shuffle(run, 'bag', kit.bag.map((_, i) => colors[i % colors.length]));
-  kit.bag.forEach((shape, i) => addShape(run, { shape, color: spread[i], effect: null }));
-  if (kit.tile) addTile(run, kit.tile);
+  const colors = map.colors || ALL_COLORS;
+  const spread = shuffle(run, 'bag', map.bag.map((_, i) => colors[i % colors.length]));
+  map.bag.forEach((shape, i) => addShape(run, { shape, color: spread[i], effect: null }));
+  if (map.tile) addTile(run, map.tile);
+  run.boosters = pickSome(run, 'luck', BOOSTERS, map.boosters ?? 1);
 
   chooseBoss(run);
   prepare(run);
@@ -84,6 +81,18 @@ function addTile(run, id) {
   return tile;
 }
 
+/** Picks `n` different things from a list of { id, w }, and returns their ids. */
+function pickSome(run, stream, list, n) {
+  const pool = list.slice();
+  const out = [];
+  while (out.length < n && pool.length) {
+    const x = pickWeighted(run, stream, pool);
+    pool.splice(pool.indexOf(x), 1);
+    out.push(x.id);
+  }
+  return out;
+}
+
 function chooseBoss(run) {
   const { stage } = run;
   if (stage % LAST_STAGE === 0) {
@@ -99,6 +108,7 @@ function chooseBoss(run) {
     run.boss = { id, quirks: [id] };
     // After the last stage every boss is twice the trouble.
     if (stage > LAST_STAGE) run.boss.quirks = [...pick(run, 'fate', FINAL_PAIRS)];
+    else if (tokenSum(run.difficulty, 'tricks')) run.boss.quirks.push(secondTrick(run, id));
   }
   if (run.boss.quirks.includes('thief')) {
     const owned = COLORS.map((_, k) => k).filter((k) => run.bag.some((p) => p.color === k));
@@ -106,23 +116,39 @@ function chooseBoss(run) {
   }
 }
 
-/** What the boss wants, in words. One line per quirk. */
-export function bossLines(boss) {
-  return boss.quirks.map((q) => BOSS[q].text.replace('{color}', COLORS[boss.color ?? 0]));
+/** With the Gold Token every boss borrows a trick from another one that goes well with its own. */
+function secondTrick(run, id) {
+  const friends = FINAL_PAIRS.filter((pair) => pair.includes(id)).map(([a, b]) => (a === id ? b : a));
+  return pick(run, 'fate', friends.length ? friends : ['slimeball', 'thief', 'blockhead', 'dizzy']);
+}
+
+const TURNING = { quarter: 'makes a quarter turn', half: 'makes a half turn', flip: 'flips over' };
+
+/** What the boss does, in words. One line per trick. */
+export function bossLines(run) {
+  const map = mapOf(run);
+  const { boss } = run;
+  return boss.quirks.map((q) => BOSS[q].text
+    .replace('{color}', COLORS[boss.color ?? 0]).replace('{stones}', manyStones(map)).replace('{turn}', TURNING[map.turn]));
 }
 
 export const bossName = (boss) => (boss.id === FINAL_BOSS.id ? FINAL_BOSS.name : BOSS[boss.id].name);
 
+/** The goal of a level in this stage. */
+export function goalOf(run, round) {
+  const goal = goalFor(run.stage, round, run.difficulty);
+  return round === 2 && run.boss.quirks.includes('giant') ? Math.round(goal * 1.5) : goal;
+}
+
 /** Work out the next level without starting it, so the player can see what is coming. */
 function prepare(run) {
   const quirks = run.round === 2 ? run.boss.quirks : [];
-  let goal = goalFor(run.stage, run.round, run.difficulty);
-  if (quirks.includes('giant')) goal = Math.round(goal * 1.5);
+  const goal = goalOf(run, run.round);
   run.phase = 'ready';
   run.level = {
     goal, quirks, color: run.boss.color ?? null,
     score: 0, hit: false, over: false, superpop: false,
-    board: Array(CELLS).fill(null),
+    board: emptyBoard(run),
     deck: [], used: [], tray: [], need: 0, step: 'place', queue: [],
     trayNo: 0, trayMax: 0, swaps: 0,
     combo: 0, grace: 0, clears: 0, trayClears: 0, doubled: false, cat: -1,
@@ -132,8 +158,8 @@ function prepare(run) {
 // ================================================================ looking things up
 
 export const power = (run, id) => run.powers[id] || 0;
-export const difficulty = (run) => run.difficulty;
-const kitOf = (run) => KIT[run.kit] || KIT.classic;
+export const mapOf = (run) => MAP[run.map] || MAP.classic;
+export const emptyBoard = (run) => mapOf(run).on.map(() => null);
 const activeTiles = (run) => run.tiles.filter((t) => !t.lent);
 export const hasTile = (run, id) => activeTiles(run).some((t) => t.id === id);
 export const hasQuirk = (run, id) => run.level.quirks.includes(id);
@@ -143,14 +169,13 @@ function sumMods(run, key) {
   return activeTiles(run).reduce((sum, t) => sum + (TILE[t.id].mods?.[key] || 0), 0);
 }
 
-export const shelfSize = (run) => BASE_SHELF + (kitOf(run).shelf || 0) + power(run, 'shelf');
+export const shelfSize = (run) => BASE_SHELF + (mapOf(run).shelf || 0) + power(run, 'shelf');
 export const pocketSize = (run) => BASE_POCKETS + power(run, 'belt');
 export const graceSize = (run) => COMBO_GRACE + power(run, 'keeper');
 export const comboStep = (run) => 1 + sumMods(run, 'comboBoost');
 
 function trayCount(run) {
-  let n = BASE_TRAYS + (kitOf(run).trays || 0) + power(run, 'extratray') + sumMods(run, 'trays');
-  if (run.difficulty >= 5) n -= 1;
+  let n = BASE_TRAYS + (mapOf(run).trays || 0) + tokenSum(run.difficulty, 'trays') + power(run, 'extratray') + sumMods(run, 'trays');
   if (hasQuirk(run, 'speedy')) n -= 2;
   if (hasQuirk(run, 'double')) n += 3;
   return Math.max(3, n);
@@ -158,49 +183,41 @@ function trayCount(run) {
 
 function swapCount(run) {
   if (hasQuirk(run, 'sticky')) return 0;
-  let n = BASE_SWAPS + (kitOf(run).swaps || 0) + 2 * power(run, 'swapper') + sumMods(run, 'swaps');
-  if (run.difficulty >= 3) n -= 1;
-  return Math.max(0, n);
+  return Math.max(0, BASE_SWAPS + (mapOf(run).swaps || 0) + tokenSum(run.difficulty, 'swaps') + 2 * power(run, 'swapper') + sumMods(run, 'swaps'));
 }
 
 /** Shapes you must place before the next tray comes. */
 function handSize(run) {
-  return hasQuirk(run, 'double') ? 2 : kitOf(run).hand || 3;
+  return hasQuirk(run, 'double') ? 2 : mapOf(run).hand || 3;
 }
 
 // ================================================================ board helpers
 
-export function fits(board, shape, r, c) {
-  if (r < 0 || c < 0 || r + shape.h > SIZE || c + shape.w > SIZE) return false;
-  return shape.cells.every(([y, x]) => !board[at(r + y, c + x)]);
+export function fits(run, shape, r, c) {
+  const { w, on } = mapOf(run);
+  const { board } = run.level;
+  if (r < 0 || c < 0 || c + shape.w > w) return false;
+  return shape.cells.every(([y, x]) => on[at(r + y, c + x)] && !board[at(r + y, c + x)]);
 }
 
-export function fitsAnywhere(board, shape) {
-  for (let r = 0; r + shape.h <= SIZE; r++) {
-    for (let c = 0; c + shape.w <= SIZE; c++) if (fits(board, shape, r, c)) return true;
+export function fitsAnywhere(run, shape) {
+  const { h, w } = mapOf(run);
+  for (let r = 0; r + shape.h <= h; r++) {
+    for (let c = 0; c + shape.w <= w; c++) if (fits(run, shape, r, c)) return true;
   }
   return false;
 }
 
 /** Rows and columns that clear on this board, given tiles and bosses. */
 export function fullLines(run, board = run.level.board) {
-  const edgeless = hasQuirk(run, 'frame');
-  const spareGap = hasTile(run, 'magnet') ? 1 : 0;
-  const rows = [];
-  const cols = [];
-  for (let n = 0; n < SIZE; n++) {
-    if (edgeless && (n === 0 || n === SIZE - 1)) continue;
-    let inRow = 0;
-    let inCol = 0;
-    for (let k = 0; k < SIZE; k++) {
-      if (board[at(n, k)]) inRow++;
-      if (board[at(k, n)]) inCol++;
-    }
-    if (inRow >= SIZE - spareGap) rows.push(n);
-    if (inCol === SIZE) cols.push(n);
-  }
-  return { rows, cols };
+  const map = mapOf(run);
+  const gaps = (line) => line.reduce((n, i) => n + (board[i] ? 0 : 1), 0);
+  const full = (lines, spare) => lines.map((_, n) => n).filter((n) => canClear(run, lines, n) && gaps(lines[n]) <= spare);
+  return { rows: full(map.rows, hasTile(run, 'magnet') ? 1 : 0), cols: full(map.cols, 0) };
 }
+
+/** The Frame never lets the outermost lines clear. */
+const canClear = (run, lines, n) => !hasQuirk(run, 'frame') || (n > 0 && n < lines.length - 1);
 
 /** What would clear if this shape went here. Used for the highlight while dragging. */
 export function previewLines(run, slot, r, c) {
@@ -227,7 +244,7 @@ export function isStuck(run) {
     if (!canPlay(run, slot)) continue;
     let shape = SHAPES[pieceOf(run, f.tray[slot]).shape];
     for (let turns = 0; turns < (spin ? 4 : 1); turns++) {
-      if (fitsAnywhere(f.board, shape)) return false;
+      if (fitsAnywhere(run, shape)) return false;
       shape = SHAPES[shape.turned];
     }
   }
@@ -238,6 +255,7 @@ export function isStuck(run) {
 
 export function light(run) {
   const f = run.level;
+  const map = mapOf(run);
   const ev = [];
   run.phase = 'play';
 
@@ -259,21 +277,20 @@ export function light(run) {
   run.carry = 0;
   run.carryCombo = 0;
 
-  if (hasQuirk(run, 'blockhead')) {
-    const cells = [];
-    const spots = shuffle(run, 'fate', [...Array(CELLS).keys()]);
-    for (const i of spots) {
-      if (cells.length === 8) break;
-      f.board[i] = { c: -1, g: null, k: 'stone', hp: 2, t: 1 };
-      cells.push(i);
-    }
+  const stones = (hasQuirk(run, 'blockhead') ? manyStones(map) : 0) + tokenSum(run.difficulty, 'stones');
+  if (stones) {
+    const cells = shuffle(run, 'fate', map.cells).slice(0, stones);
+    for (const i of cells) f.board[i] = { c: -1, g: null, k: 'stone', hp: 2, t: 1 };
     sprout(f, ev, 'stone', cells);
   }
-  if (hasTile(run, 'cat')) f.cat = rollInt(run, 'luck', CELLS);
+  if (hasTile(run, 'cat')) f.cat = pick(run, 'luck', map.cells);
 
   deal(run, ev);
   return ev;
 }
+
+/** Blockhead's stones: one for every 8 spaces. */
+const manyStones = (map) => Math.round(map.cells.length / 8);
 
 function drawShape(f, run) {
   if (!f.deck.length) {
@@ -304,7 +321,7 @@ export function place(run, slot, r, c) {
   if (!canPlay(run, slot)) return null;
   const piece = pieceOf(run, f.tray[slot]);
   const shape = SHAPES[piece.shape];
-  if (!fits(f.board, shape, r, c)) return null;
+  if (!fits(run, shape, r, c)) return null;
 
   const ev = [];
   const cells = shape.cells.map(([y, x]) => at(r + y, c + x));
@@ -445,15 +462,16 @@ function bossTurn(run, ev) {
     f.score = score;
   }
   if (hasQuirk(run, 'dizzy')) {
-    const turned = Array(CELLS).fill(null);
-    for (let i = 0; i < CELLS; i++) turned[at(colOf(i), SIZE - 1 - rowOf(i))] = f.board[i];
+    const { cells, spin } = mapOf(run);
+    const turned = emptyBoard(run);
+    for (const i of cells) turned[spin[i]] = f.board[i];
     f.board = turned;
-    if (f.cat >= 0) f.cat = at(colOf(f.cat), SIZE - 1 - rowOf(f.cat));
+    if (f.cat >= 0) f.cat = spin[f.cat];
     ev.push({ t: 'turn', cat: f.cat });
     settle(run, ev, { cells: [] }); // with a Super Magnet, a turned column can be a finished row
   }
   if (hasQuirk(run, 'slimeball')) {
-    const gaps = shuffle(run, 'fate', emptyCells(f.board)).slice(0, 2);
+    const gaps = shuffle(run, 'fate', emptyCells(run)).slice(0, 2);
     for (const i of gaps) f.board[i] = { c: -1, g: null, k: 'slime', t: f.trayNo };
     if (gaps.length) {
       sprout(f, ev, 'slime', gaps);
@@ -467,7 +485,7 @@ function sprout(f, ev, kind, cells, uid) {
   ev.push({ t: 'sprout', kind, cells, colors: cells.map((i) => f.board[i].c), uid });
 }
 
-const emptyCells = (board) => board.reduce((out, cell, i) => (cell ? out : (out.push(i), out)), []);
+const emptyCells = (run) => mapOf(run).cells.filter((i) => !run.level.board[i]);
 
 // ================================================================ scoring
 
@@ -499,6 +517,7 @@ function miss(run, ev) {
 
 function score(run, ev, src, rows, cols) {
   const f = run.level;
+  const map = mapOf(run);
   const pattern = patternFor(rows.length, cols.length);
   const level = hasQuirk(run, 'judge') ? 1 : run.patterns[pattern.id];
   const grey = hasQuirk(run, 'pooper');
@@ -508,9 +527,7 @@ function score(run, ev, src, rows, cols) {
   let boost = pattern.boost + pattern.upBoost * (level - 1);
 
   // ---- which squares go, in ripple order from the shape that did it
-  const inLine = new Set();
-  for (const r of rows) for (let k = 0; k < SIZE; k++) inLine.add(at(r, k));
-  for (const c of cols) for (let k = 0; k < SIZE; k++) inLine.add(at(k, c));
+  const inLine = new Set([...rows.flatMap((r) => map.rows[r]), ...cols.flatMap((c) => map.cols[c])]);
   const middle = src.cells.reduce((s, i) => [s[0] + rowOf(i) / src.cells.length, s[1] + colOf(i) / src.cells.length], [0, 0]);
   const reach = (i) => Math.hypot(rowOf(i) - middle[0], colOf(i) - middle[1]);
   const fresh = new Set(src.cells);
@@ -544,7 +561,7 @@ function score(run, ev, src, rows, cols) {
   // ---- each square
   const tiles = activeTiles(run);
   const c = {
-    run, f, rows, cols, squares, remaining,
+    run, f, map, rows, cols, squares, remaining,
     lines: rows.length + cols.length,
     pattern: pattern.id,
     family: src.family || null,
@@ -581,6 +598,7 @@ function score(run, ev, src, rows, cols) {
         if (t.effect === 'rainbow') dPoints += 5;
         if (t.effect === 'zap') dBoost += 2;
         if (t.effect === 'glitter') times *= 1.2;
+        if (map.stars.has(t.i)) times *= STAR_TIMES;
         if (t.effect === 'lucky' && c.chance(1 / 3)) coin += 1;
         for (const me of perSquare) {
           const got = TILE[me.id].square(t, c, me);
@@ -629,7 +647,7 @@ function score(run, ev, src, rows, cols) {
     if (f.board[i].hp) f.board[i].hp--;
     else f.board[i].g = null;
   }
-  if (f.cat < 0 && hasTile(run, 'cat')) f.cat = rollInt(run, 'luck', CELLS);
+  if (f.cat < 0 && hasTile(run, 'cat')) f.cat = pick(run, 'luck', map.cells);
 
   const s = run.stats;
   s.lines += c.lines;
@@ -652,15 +670,16 @@ function loseTile(run, ev, me, why) {
 
 function helperApi(run, ev) {
   const f = run.level;
+  const map = mapOf(run);
   return {
     chance: (p) => roll(run, 'luck') < p,
     lose: (me, why) => loseTile(run, ev, me, why),
 
     /** Beanstalk: one square appears in the gap with the most squares and walls around it. */
     grow(me, color) {
-      const gaps = emptyCells(f.board);
-      if (!gaps.length || gaps.length === CELLS) return;
-      const snug = (i) => 4 - neighbours(i).filter((n) => !f.board[n]).length;
+      const gaps = emptyCells(run);
+      if (!gaps.length || gaps.length === map.cells.length) return;
+      const snug = (i) => 4 - map.beside[i].filter((n) => !f.board[n]).length;
       const most = Math.max(...gaps.map(snug));
       const i = pick(run, 'luck', gaps.filter((g) => snug(g) === most));
       f.board[i] = { c: color, g: null, t: f.trayNo };
@@ -671,17 +690,15 @@ function helperApi(run, ev) {
     /** Toy Robot: fill up to two gaps in the fullest unfinished line. */
     fillGap(me) {
       let best = null;
-      const edgeless = hasQuirk(run, 'frame');
-      for (let n = 0; n < SIZE; n++) {
-        if (edgeless && (n === 0 || n === SIZE - 1)) continue;
-        for (const line of [rowCells(n), colCells(n)]) {
+      for (const lines of [map.rows, map.cols]) {
+        lines.forEach((line, n) => {
           const gaps = line.filter((i) => !f.board[i]);
-          if (gaps.length && gaps.length < SIZE && (!best || gaps.length < best.length)) best = gaps;
-        }
+          if (canClear(run, lines, n) && gaps.length && gaps.length < line.length && (!best || gaps.length < best.length)) best = gaps;
+        });
       }
       if (!best) return;
       // Prefer gaps whose crossing line is also nearly full.
-      const crowd = (i) => [...rowCells(rowOf(i)), ...colCells(colOf(i))].filter((k) => f.board[k]).length;
+      const crowd = (i) => [...map.rows[rowOf(i)], ...map.cols[colOf(i)]].filter((k) => f.board[k]).length;
       const cells = best.sort((a, b) => crowd(b) - crowd(a) || a - b).slice(0, 2);
       for (const i of cells) f.board[i] = { c: rollInt(run, 'luck', COLORS.length), g: null, t: f.trayNo };
       sprout(f, ev, 'square', cells, me.uid);
@@ -695,20 +712,6 @@ function helperApi(run, ev) {
       ev.push({ t: 'levelup', pattern: id, level: run.patterns[id], uid: me.uid });
     },
   };
-}
-
-const rowCells = (r) => Array.from({ length: SIZE }, (_, k) => at(r, k));
-const colCells = (c) => Array.from({ length: SIZE }, (_, k) => at(k, c));
-
-function neighbours(i) {
-  const r = rowOf(i);
-  const c = colOf(i);
-  const out = [];
-  if (r > 0) out.push(i - SIZE);
-  if (r < SIZE - 1) out.push(i + SIZE);
-  if (c > 0) out.push(i - 1);
-  if (c < SIZE - 1) out.push(i + 1);
-  return out;
 }
 
 // ================================================================ the end of a level
@@ -768,10 +771,10 @@ export function goEndless(run) {
 // ================================================================ the shop
 //
 // Two tiles, which can be swapped for new ones. One superpower, the same for a whole stage
-// until it is bought. Two packs: each lets you pick 1 of 3 blocks, effects or patterns.
+// until it is bought. Two packs: each lets you pick 1 of 3 blocks, effects, patterns or boosters.
 
 export function priceOf(run, base) {
-  const markup = (kitOf(run).markup || 0) + (run.difficulty >= 4 ? 1 : 0) - power(run, 'coupons');
+  const markup = (mapOf(run).markup || 0) + tokenSum(run.difficulty, 'markup') - power(run, 'coupons');
   return Math.max(1, base + markup);
 }
 
@@ -787,7 +790,9 @@ function openShop(run) {
   stockTiles(run);
   const kinds = PACKS.slice();
   for (let i = 0; i < 2; i++) {
-    const def = pickWeighted(run, 'shop', kinds);
+    // The first shop of a run always has a Booster Pack, so the booster slots get used early on.
+    const first = i === 0 && run.stage === 1 && run.round === 0;
+    const def = first ? PACK.boosters : pickWeighted(run, 'shop', kinds);
     kinds.splice(kinds.indexOf(def), 1);
     run.shop.packs.push({ id: def.id, price: priceOf(run, def.cost) });
   }
@@ -864,6 +869,14 @@ export function sellTile(run, uid) {
   return price;
 }
 
+/** A booster sells for 1 coin, to make room for another. */
+export function sellBooster(run, i) {
+  if (run.phase !== 'shop' || run.boosters[i] === undefined) return 0;
+  run.boosters.splice(i, 1);
+  run.coins++;
+  return 1;
+}
+
 export function moveTile(run, uid, dir) {
   const from = run.tiles.findIndex((t) => t.uid === uid);
   const to = from + dir;
@@ -890,6 +903,7 @@ export function openPack(run, i) {
   const pack = run.shop?.packs[i];
   if (run.phase !== 'shop' || !pack || pack.sold || run.pack) return 'no';
   if (run.coins < pack.price) return 'poor';
+  if (pack.id === 'boosters' && run.boosters.length >= pocketSize(run)) return 'full';
   run.coins -= pack.price;
   pack.sold = true;
   run.pack = { kind: pack.id, options: packOptions(run, pack.id) };
@@ -900,18 +914,11 @@ function packOptions(run, kind) {
   if (kind === 'blocks') {
     return shuffle(run, 'shop', SHAPE_IDS).slice(0, 3).map((shape) => ({
       shape,
-      color: pick(run, 'shop', kitOf(run).colors || ALL_COLORS),
+      color: pick(run, 'shop', mapOf(run).colors || ALL_COLORS),
       effect: roll(run, 'shop') < 0.3 ? pickWeighted(run, 'shop', EFFECTS).id : null,
     }));
   }
-  const pool = (kind === 'effects' ? EFFECTS : PATTERNS).slice();
-  const out = [];
-  while (out.length < 3 && pool.length) {
-    const x = pickWeighted(run, 'shop', pool);
-    pool.splice(pool.indexOf(x), 1);
-    out.push(x.id);
-  }
-  return out;
+  return pickSome(run, 'shop', { effects: EFFECTS, patterns: PATTERNS, boosters: BOOSTERS }[kind], 3);
 }
 
 /** Choose from an open pack. An effect needs a second step: which block gets it. */
@@ -930,6 +937,10 @@ export function pickPack(run, i) {
   if (pack.kind === 'patterns') {
     run.patterns[choice]++;
     return { pattern: choice };
+  }
+  if (pack.kind === 'boosters') {
+    run.boosters.push(choice);
+    return { booster: choice };
   }
   const piece = pieceOf(run, choice);
   piece.effect = pack.effect;
@@ -960,6 +971,7 @@ export function leaveShop(run) {
 export function canUse(run, i, target) {
   const def = BOOSTER[run.boosters[i]];
   const f = run.level;
+  const map = mapOf(run);
   if (!def || run.phase !== 'play' || f.step !== 'place') return false;
   if (def.target === 'none') {
     if (def.id === 'doubleup') return !f.doubled;
@@ -967,36 +979,41 @@ export function canUse(run, i, target) {
   }
   if (target === undefined) {
     if (def.target === 'filled') return f.board.some((cell) => cell && cell.c >= 0);
-    if (def.target === 'empty' || def.target === 'row') return f.board.some((cell) => !cell);
+    if (def.target === 'empty' || def.target === 'row') return emptyCells(run).length > 0;
     if (def.target === 'cell') return f.board.some(Boolean);
     return f.tray.some((id, slot) => id != null && canPlay(run, slot));
   }
   if (def.target === 'shape') return canPlay(run, target);
+  if (!map.on[target]) return false;
   if (def.target === 'empty') return !f.board[target];
   if (def.target === 'filled') return !!f.board[target] && f.board[target].c >= 0;
-  if (def.target === 'row') return rowCells(rowOf(target)).some((cell) => !f.board[cell]);
-  return target >= 0 && target < CELLS;
+  if (def.target === 'row') return map.rows[rowOf(target)].some((cell) => !f.board[cell]);
+  return true;
+}
+
+/** The spaces a booster reaches from this one: a Hammer's 3×3 area, a whole row, or just the one. */
+export function reachOf(run, i, target) {
+  const { h, w, on, rows } = mapOf(run);
+  const { target: kind } = BOOSTER[run.boosters[i]];
+  if (kind === 'row') return rows[rowOf(target)];
+  if (kind !== 'cell') return [target];
+  const [r0, c0] = [[rowOf(target), h], [colOf(target), w]].map(([n, size]) => Math.min(size - 3, Math.max(0, n - 1)));
+  return [0, 1, 2].flatMap((y) => [0, 1, 2].map((x) => at(r0 + y, c0 + x))).filter((k) => on[k]);
 }
 
 export function useBooster(run, i, target) {
   const def = BOOSTER[run.boosters[i]];
   if (!canUse(run, i, target) || (def.target !== 'none' && target === undefined)) return null;
   const f = run.level;
+  const area = target === undefined || def.target === 'shape' ? [] : reachOf(run, i, target);
   const ev = [{ t: 'booster', id: def.id }];
   run.boosters.splice(i, 1);
 
   switch (def.id) {
     case 'hammer': {
-      const r0 = Math.min(SIZE - 3, Math.max(0, rowOf(target) - 1));
-      const c0 = Math.min(SIZE - 3, Math.max(0, colOf(target) - 1));
-      const cells = [];
-      for (let r = r0; r < r0 + 3; r++) {
-        for (let c = c0; c < c0 + 3; c++) {
-          if (f.board[at(r, c)]) cells.push(at(r, c));
-          f.board[at(r, c)] = null;
-        }
-      }
-      ev.push({ t: 'smash', cells, r: r0, c: c0 });
+      const cells = area.filter((cell) => f.board[cell]);
+      for (const cell of cells) f.board[cell] = null;
+      ev.push({ t: 'smash', cells, at: target });
       break;
     }
     case 'fresh': {
@@ -1010,7 +1027,7 @@ export function useBooster(run, i, target) {
       f.doubled = true;
       break;
     case 'patch': {
-      const gaps = rowCells(rowOf(target)).filter((cell) => !f.board[cell])
+      const gaps = area.filter((cell) => !f.board[cell])
         .sort((a, b) => Math.abs(a - target) - Math.abs(b - target)).slice(0, 3);
       for (const cell of gaps) f.board[cell] = { c: rollInt(run, 'luck', COLORS.length), g: null, t: f.trayNo };
       sprout(f, ev, 'square', gaps);
@@ -1066,5 +1083,8 @@ export function patternValue(run, id) {
   return { points: p.points + p.upPoints * n, boost: p.boost + p.upBoost * n };
 }
 
-/** Saved runs from an older version of the rules are not loaded. */
-export const isValidSave = (run) => !!run && run.v === SAVE_VERSION && Array.isArray(run.bag) && !!run.level;
+/**
+ * Saved runs from an older version of the rules are not loaded, and neither are runs on a board
+ * that has another size by now. Runs from before there were maps carry on with the classic one.
+ */
+export const isValidSave = (run) => !!run && run.v === SAVE_VERSION && Array.isArray(run.bag) && run.level?.board.length === mapOf(run).on.length;

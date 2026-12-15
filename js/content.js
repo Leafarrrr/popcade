@@ -19,6 +19,7 @@ export const BASE_SHELF = 5;
 export const BASE_POCKETS = 2;
 export const COMBO_GRACE = 3;
 export const MIN_BAG = 12;
+export const STAR_TIMES = 1.2;       // what a square popped on a star space does to the Boost
 export const LAST_STAGE = 7;
 export const ROUND_PAY = [5, 5, 8];
 export const POWER_COST = 8;
@@ -28,9 +29,10 @@ export const levelName = (stage, round) => `${stage}-${round + 1}`;
 
 // ---------------------------------------------------------------- goals
 
-const STAGE_GOAL = [800, 2000, 4200, 8000, 14500, 25000, 42000];
+const STAGE_GOAL = [800, 1950, 4000, 7600, 13800, 24000, 40000];
 const ROUND_GOAL = [1, 1.4, 1.9];
 
+/** `difficulty` is the number of the token the run is played with. */
 export function goalFor(stage, round, difficulty = 1) {
   let base;
   if (stage <= STAGE_GOAL.length) base = STAGE_GOAL[stage - 1];
@@ -39,7 +41,7 @@ export function goalFor(stage, round, difficulty = 1) {
     const n = stage - STAGE_GOAL.length;
     base = STAGE_GOAL[STAGE_GOAL.length - 1] * Math.pow(2.1 + n * 0.25, n);
   }
-  const raw = base * ROUND_GOAL[round] * (1 + 0.25 * (difficulty - 1));
+  const raw = base * ROUND_GOAL[round] * (1 + tokenSum(difficulty, 'goal'));
   const step = Math.pow(10, Math.max(1, Math.floor(Math.log10(raw)) - 1));
   return Math.round(raw / step) * step;
 }
@@ -173,8 +175,8 @@ export const TILES = [
   },
   {
     id: 'train', name: 'Toy Train', tier: 0, cost: 4,
-    text: () => 'Squares cleared on the outer edge of the board give [p:+7 Points].',
-    square: (s) => (s.r === 0 || s.c === 0 || s.r === 7 || s.c === 7) && { points: 7 },
+    text: () => 'Squares cleared on the edge of the board give [p:+7 Points].',
+    square: (s, c) => c.map.edge.has(s.i) && { points: 7 },
   },
   {
     id: 'soda', name: 'Shaken Soda', tier: 0, cost: 4, n: 0,
@@ -281,7 +283,7 @@ export const TILES = [
   {
     id: 'pinball', name: 'Pinball Bumpers', tier: 1, cost: 6,
     text: () => 'Squares cleared in a corner of the board give [p:+40 Points] and [b:+5 Boost].',
-    square: (s) => (s.r === 0 || s.r === 7) && (s.c === 0 || s.c === 7) && { points: 40, boost: 5 },
+    square: (s, c) => c.map.corner.has(s.i) && { points: 40, boost: 5 },
   },
   {
     id: 'wagon', name: 'Toy Wagon', tier: 1, cost: 6,
@@ -382,6 +384,7 @@ export const PACKS = [
   { id: 'blocks', name: 'Block Pack', cost: 3, w: 30, text: 'Pick 1 of 3 new blocks for your bag.' },
   { id: 'effects', name: 'Effect Pack', cost: 4, w: 28, text: 'Pick 1 of 3 special effects, then the block that gets it.' },
   { id: 'patterns', name: 'Pattern Pack', cost: 4, w: 32, text: 'Pick 1 of 3 patterns to level up.' },
+  { id: 'boosters', name: 'Booster Pack', cost: 3, w: 28, text: 'Pick 1 of 3 boosters. It waits in a slot beside your tiles until you use it.' },
 ];
 export const PACK = byId(PACKS);
 
@@ -404,14 +407,15 @@ export const POWER = byId(POWERS);
 
 // ---------------------------------------------------------------- bosses
 
+// `book` is what the sticker book says, where `text` depends on the run.
 export const BOSSES = [
   { id: 'sticky', name: 'Sticky', from: 1, text: 'Everything is stuck. No swaps.' },
   { id: 'slimeball', name: 'Slimeball', from: 1, text: 'Two slime squares appear after every tray. Slime scores nothing.' },
   { id: 'speedy', name: 'Speedy', from: 1, text: '2 fewer trays.' },
-  { id: 'thief', name: 'Color Thief', from: 1, text: '{color} squares score nothing.' },
-  { id: 'blockhead', name: 'Blockhead', from: 1, text: 'Starts with 8 stones on the board. A stone takes two clears to break.' },
+  { id: 'thief', name: 'Color Thief', from: 1, text: '{color} squares score nothing.', book: 'Squares of one color score nothing.' },
+  { id: 'blockhead', name: 'Blockhead', from: 1, text: 'Starts with {stones} stones on the board. A stone takes two clears to break.', book: 'Starts with stones on the board. A stone takes two clears to break.' },
   { id: 'peekaboo', name: 'Peekaboo', from: 1, text: 'You see only one block at a time.' },
-  { id: 'dizzy', name: 'Dizzy', from: 1, text: 'The board makes a quarter turn after every tray.' },
+  { id: 'dizzy', name: 'Dizzy', from: 1, text: 'The board {turn} after every tray.', book: 'The board turns after every tray.' },
   { id: 'bigshot', name: 'Big Shot', from: 2, text: 'Single lines give only half their score.' },
   { id: 'frame', name: 'The Frame', from: 2, text: 'The outermost rows and columns never clear.' },
   { id: 'double', name: 'Double Trouble', from: 2, text: 'Trays hold only 2 blocks. You get 3 more trays.' },
@@ -432,55 +436,26 @@ export const FINAL_PAIRS = [
   ['peekaboo', 'thief'], ['dizzy', 'bigshot'], ['pooper', 'blockhead'], ['giant', 'dizzy'],
 ];
 
-// ---------------------------------------------------------------- starting kits
+// ---------------------------------------------------------------- tokens
+//
+// The token you play with sets how hard a run is. Each one has a rule of its own, on top of the
+// rules of every token before it. `rule` is the same in a few words; `over` is the token whose
+// rule it takes the place of.
 
-const STANDARD_BAG = [
-  'dot', 'h2', 'v2', 'h3', 'v3', 'h4', 'v4', 'h5', 'v5', 'q2', 'q2', 'q3', 'r23', 'r32',
-  'c1', 'c2', 'c3', 'c4', 'l1', 'l2', 'j1', 'j2', 't1', 't3', 's1', 'z2', 'b1', 'b3',
+export const TOKENS = [
+  { n: 1, name: 'White Token', text: 'The normal game.' },
+  { n: 2, name: 'Blue Token', rule: '\u22121 swap', text: '1 fewer swap every level.', mods: { swaps: -1 } },
+  { n: 3, name: 'Green Token', rule: 'Goals +15%', text: 'Goals are 15% higher.', mods: { goal: 0.15 } },
+  { n: 4, name: 'Red Token', rule: 'Prices +1', text: 'Everything in the shop costs 1 more.', mods: { markup: 1 } },
+  { n: 5, name: 'Purple Token', rule: '2 stones', text: 'Every level starts with 2 stones on the board.', mods: { stones: 2 } },
+  { n: 6, name: 'Orange Token', rule: '\u22121 tray', text: '1 fewer tray every level.', mods: { trays: -1 } },
+  { n: 7, name: 'Black Token', rule: 'Goals +30%', over: 3, text: 'Goals are 30% higher.', mods: { goal: 0.15 } },
+  { n: 8, name: 'Gold Token', rule: 'Double bosses', text: 'Every boss has a second trick.', mods: { tricks: 1 } },
 ];
+/** The first few tokens can be used from the start. Winning with the last open one opens the next. */
+export const OPEN_TOKENS = 3;
 
-export const KITS = [
-  {
-    id: 'classic', name: 'Classic', bag: STANDARD_BAG,
-    text: 'A balanced bag of 28 blocks. The place to start.',
-    unlock: null,
-  },
-  {
-    id: 'long', name: 'Long Shot',
-    bag: ['h2', 'v2', 'h3', 'h3', 'v3', 'v3', 'h4', 'h4', 'v4', 'v4', 'h5', 'v5', 'q2', 'q2', 'q3', 'r23', 'r23', 'r32', 'r32', 'c1', 'c2', 'c3', 'c4', 'dot'],
-    swaps: -1,
-    text: 'Bars, bricks and squares. No hooks, tees or zigzags. 1 fewer swap.',
-    unlock: { key: 'stage', at: 3, text: 'Reach stage 3' },
-  },
-  {
-    id: 'twotone', name: 'Two-Tone', bag: STANDARD_BAG, colors: [BLUE, RED],
-    text: 'Every block starts blue or red. Great for color tiles.',
-    unlock: { key: 'stage', at: 4, text: 'Reach stage 4' },
-  },
-  {
-    id: 'small', name: 'Small Fry',
-    bag: ['dot', 'dot', 'h2', 'h2', 'v2', 'v2', 'h3', 'h3', 'v3', 'v3', 'h4', 'v4', 'c1', 'c2', 'c3', 'c4', 'c1', 'c3', 'q2', 'q2', 'q2', 'd1', 'd2', 't1', 't2', 'l1', 'j2', 's1'],
-    hand: 4,
-    text: 'Small blocks, four to a tray.',
-    unlock: { key: 'lines', at: 4, text: 'Clear 4 lines at once' },
-  },
-  {
-    id: 'bigshelf', name: 'Big Shelf', bag: STANDARD_BAG, shelf: 1, trays: -1,
-    text: 'Room for 6 tiles, but 1 fewer tray every level.',
-    unlock: { key: 'stage', at: 6, text: 'Reach stage 6' },
-  },
-  {
-    id: 'saver', name: 'Super Saver', bag: STANDARD_BAG, coins: 14, tile: 'piggy', markup: 1,
-    text: 'Start with 14 coins and a Piggy Bank. Everything costs 1 more.',
-    unlock: { key: 'wins', at: 1, text: 'Beat the Block King' },
-  },
-];
-export const KIT = byId(KITS);
-
-export const DIFFICULTIES = [
-  { n: 1, text: 'The normal game.' },
-  { n: 2, text: 'Goals are 25% higher.' },
-  { n: 3, text: 'Goals are 50% higher. 1 fewer swap.' },
-  { n: 4, text: 'Goals are 75% higher. 1 fewer swap. Everything costs 1 more.' },
-  { n: 5, text: 'Goals are doubled. 1 fewer swap. Everything costs 1 more. 1 fewer tray.' },
-];
+/** What token `n` and all those before it add to something, for example the trays of a level. */
+export const tokenSum = (n, key) => TOKENS.slice(0, n).reduce((sum, t) => sum + (t.mods?.[key] || 0), 0);
+/** The rules in force with token `n`, in a few words each. */
+export const tokenRules = (n) => TOKENS.slice(0, n).filter((t) => t.rule && !TOKENS.slice(t.n, n).some((later) => later.over === t.n)).map((t) => t.rule);

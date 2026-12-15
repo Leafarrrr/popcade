@@ -6,7 +6,7 @@ import { calm, coinArt, rnd } from './fx.js';
 import { PACK_LOOK, icon, packArt, sticker } from './icons.js';
 import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
-import { $, $$, bump, closeCover, colorsOf, fillShelf, fmt, middle, move, openCover, tag, toast, wire, wireShelf, words } from './ui.js';
+import { $, $$, bump, chip, closeCover, colorsOf, fillShelf, fmt, middle, move, openCover, tag, toast, wire, wireShelf, words } from './ui.js';
 
 export class Shop {
   constructor(app) {
@@ -73,14 +73,15 @@ export class Shop {
   paintDeck() {
     const { run, picked, node: { deck } } = this;
     for (const item of $$('.item', this.root)) item.classList.toggle('on', item.dataset.arg === picked);
+    for (const own of $$('.tile', this.node.shelf)) own.classList.toggle('on', picked === (own.dataset.tile ? `own:${own.dataset.tile}` : `booster:${own.dataset.booster}`));
     const it = picked && this.describe(picked);
     if (!it) {
       deck.innerHTML = `<div class="idle"><p>${run.coins > 2 ? 'Tap anything to see what it does' : 'All spent! Ready for the next one?'}</p><div class="nav"><button class="candy blue knob" data-do="bag" aria-label="Your bag">${icon('bag')}</button><button class="candy go big" data-do="next"><span>Next level</span></button></div></div>`;
       return;
     }
-    const sell = picked.startsWith('own:');
+    const sell = /^(own|booster):/.test(picked);
     const short = !sell && run.coins < it.price;
-    const button = it.price === undefined ? '' : `<button class="candy ${sell ? 'red' : short ? 'off' : 'go'}" data-do="${sell ? 'sell' : 'buy'}" data-quiet><span>${sell ? 'Sell' : 'Buy'}</span><span>${it.price}</span>${icon('coin')}</button>`;
+    const button = `<button class="candy ${sell ? 'red' : short ? 'off' : 'go'}" data-do="${sell ? 'sell' : 'buy'}" data-quiet><span>${sell ? 'Sell' : 'Buy'}</span><span>${it.price}</span>${icon('coin')}</button>`;
     deck.innerHTML = `<div class="info"><div><h2 class="fat">${it.name}</h2><span class="kind ${it.cls}">${it.kind}</span><p>${words(it.text)}</p></div>${button}</div>`;
   }
 
@@ -90,7 +91,7 @@ export class Shop {
     if (kind === 'tile') { const o = run.shop.offers[arg]; const d = TILE[o.id]; return { name: d.name, kind: `${TIERS[d.tier]} tile`, cls: `t${d.tier}`, text: d.text({ n: d.n }), price: o.price }; }
     if (kind === 'power') { const d = POWER[run.offer.id]; return { name: d.name, kind: 'Superpower: lasts the whole run', cls: 'power', text: d.text, price: E.powerPrice(run) }; }
     if (kind === 'pack') { const p = run.shop.packs[arg]; const d = PACK[p.id]; return { name: d.name, kind: 'Opens right away', cls: '', text: d.text, price: p.price }; }
-    if (kind === 'booster') { const d = BOOSTER[run.boosters[arg]]; return d && { name: d.name, kind: 'Your booster: use it in a level', cls: '', text: d.text }; }
+    if (kind === 'booster') { const d = BOOSTER[run.boosters[arg]]; return d && { name: d.name, kind: 'Yours. Use it in a level.', cls: '', text: d.text, price: 1 }; }
     const t = run.tiles.find((x) => x.uid === Number(arg));
     return t && { name: TILE[t.id].name, kind: 'Yours. Drag to change the order.', cls: `t${TILE[t.id].tier}`, text: TILE[t.id].text(t), price: E.sellPrice(t) };
   }
@@ -130,12 +131,14 @@ export class Shop {
     buzz.go(16);
   }
 
-  refuse(why) {
+  /** `what`: the half of the shelf that may be full, 'tiles' or 'pockets'. */
+  refuse(why, what = 'tiles') {
     sound.deny();
     buzz.go([20, 30, 20]);
     const shaky = [0, -9, 8, -6, 4, 0].map((x) => ({ transform: `translateX(${x}px)` }));
-    move(why === 'full' ? this.node.shelf : this.node.coins, shaky, { duration: 320, easing: 'linear' });
-    toast(why === 'full' ? 'Your shelf is full. Tap one of your tiles to sell it.' : 'Not enough coins.');
+    const full = why === 'full';
+    move(full ? $(`.${what}`, this.node.shelf) : this.node.coins, shaky, { duration: 320, easing: 'linear' });
+    toast(!full ? 'Not enough coins.' : what === 'tiles' ? 'Your shelf is full. Tap one of your tiles to sell it.' : 'Your booster slots are full. Tap a booster to sell it.');
   }
 
   async buy() {
@@ -151,30 +154,33 @@ export class Shop {
     this.picked = null;
     this.busy = true;
     const { token } = this;
-    await (kind === 'tile' ? this.flyToShelf(node, run.tiles[run.tiles.length - 1]) : this.unleash(node, run.offer.id));
+    if (kind === 'tile') {
+      const from = $('.art', node).getBoundingClientRect();
+      move(node, [{ transform: 'none' }, { transform: 'scale(1.14, .8)', offset: 0.3 }, { transform: 'scale(0)' }], { duration: 260, easing: 'ease-in', fill: 'forwards' });
+      fillShelf(this.node.shelf, run);
+      await this.land('[data-tile]', from);
+    } else await this.unleash(node, run.offer.id);
     this.busy = false;
     if (token === this.token) this.paint();
   }
 
-  /** The tile pops out of its card, loops through the air and lands on the shelf. */
-  async flyToShelf(node, tile) {
-    const from = $('.art', node).getBoundingClientRect();
-    const slot = this.node.shelf.children[this.run.tiles.length - 1].getBoundingClientRect();
-    const fly = document.createElement('span');
-    fly.className = `tile t${TILE[tile.id].tier}`;
-    fly.style.cssText = `${colorsOf(tile.id)};position:fixed;z-index:40;left:${slot.left}px;top:${slot.top}px;width:${slot.width}px`;
-    fly.innerHTML = sticker(tile.id);
+  /** The newest tile or booster loops through the air, from where it was to its place on the shelf. */
+  async land(kind, from) {
+    const node = $$(kind, this.node.shelf).pop();
+    const to = node.getBoundingClientRect();
+    const fly = node.cloneNode(true);
+    fly.style.cssText += `;position:fixed;z-index:40;left:${to.left}px;top:${to.top}px;width:${to.width}px`;
     document.body.append(fly);
-    const dx = from.left + from.width / 2 - slot.left - slot.width / 2;
-    const dy = from.top + from.height / 2 - slot.top - slot.height / 2;
-    move(node, [{ transform: 'none' }, { transform: 'scale(1.14, .8)', offset: 0.3 }, { transform: 'scale(0)' }], { duration: 260, easing: 'ease-in', fill: 'forwards' });
+    node.style.visibility = 'hidden';
+    const [dx, dy] = [from.left + from.width / 2 - to.left - to.width / 2, from.top + from.height / 2 - to.top - to.height / 2];
     await move(fly, [{ transform: `translate(${dx}px, ${dy}px) scale(1.5)` }, { transform: `translate(${dx * 0.7}px, ${dy - 40}px) scale(2.1) rotate(-14deg)`, offset: 0.3 }, { transform: `translate(${dx * 0.2}px, -46px) scale(1.5) rotate(330deg)`, offset: 0.76 }, { transform: 'scale(1) rotate(360deg)' }], { duration: 620, easing: 'ease-in-out' }).finished.catch(() => {});
     fly.remove();
-    fillShelf(this.node.shelf, this.run);
-    const [x, y] = [slot.left + slot.width / 2, slot.top + slot.height / 2];
+    node.style.visibility = '';
+    if (this.root.hidden) return;
+    const [x, y] = [to.left + to.width / 2, to.top + to.height / 2];
     this.fx.ring(x, y, 18, 74, { width: 11 });
     this.fx.stars(x, y, 14, { power: 1.4 });
-    move(this.node.shelf.children[this.run.tiles.length - 1], [{ transform: 'scale(1.3, .7)' }, { transform: 'scale(.9, 1.14)', offset: 0.4 }, { transform: 'none' }], { duration: 340 });
+    move(node, [{ transform: 'scale(1.3, .7)' }, { transform: 'scale(.9, 1.14)', offset: 0.4 }, { transform: 'none' }], { duration: 340 });
     sound.level();
     buzz.go(22);
   }
@@ -221,9 +227,9 @@ export class Shop {
   }
 
   sell() {
-    const uid = Number(this.picked?.split(':')[1]);
-    const node = $(`[data-tile="${uid}"]`, this.node.shelf);
-    const price = E.sellTile(this.run, uid);
+    const [kind, arg] = (this.picked || '').split(':');
+    const node = $(`[data-${kind === 'own' ? 'tile' : 'booster'}="${arg}"]`, this.node.shelf);
+    const price = kind === 'own' ? E.sellTile(this.run, Number(arg)) : E.sellBooster(this.run, Number(arg));
     if (!price) return;
     this.app.save();
     const [x, y] = middle(node);
@@ -240,7 +246,7 @@ export class Shop {
   openPack(i) {
     const node = $(`.item[data-arg="pack:${i}"]`, this.root);
     const result = E.openPack(this.run, i);
-    if (result !== 'ok') { this.refuse(result); return; }
+    if (result !== 'ok') { this.refuse(result, 'pockets'); return; }
     this.app.save();
     this.spend(node);
     this.picked = null;
@@ -249,7 +255,7 @@ export class Shop {
 
   /** The full-screen part. Buttons in it call this.act, which changes with every step. */
   stage(html) {
-    const kind = ['blocks', 'effects', 'patterns'].indexOf(this.run.pack.kind);
+    const kind = Object.keys(PACK_LOOK).indexOf(this.run.pack.kind);
     return openCover(`pack${kind}`, html, new Proxy({}, { get: (_, name) => (arg, b) => this.act[name]?.(Number(arg), b) }));
   }
 
@@ -349,12 +355,19 @@ export class Shop {
   face(kind, o) {
     if (kind === 'blocks') return [blockCanvas(o, 84, 3), SHAPES[o.shape].name, o.effect ? `${COLORS[o.color]} · ${EFFECT[o.effect].name}` : COLORS[o.color]];
     if (kind === 'effects') return [squareCanvas({ c: Object.keys(EFFECT).indexOf(o) % 5, g: o }, 66), EFFECT[o].name, 'Effect'];
+    if (kind === 'boosters') {
+      const art = document.createElement('span');
+      art.className = 'prize';
+      art.innerHTML = chip(o, 'round');
+      return [art, BOOSTER[o].name, 'One use'];
+    }
     return [patternCanvas(o, 76), PATTERN[o].name, `Level ${this.run.patterns[o]} to ${this.run.patterns[o] + 1}`];
   }
 
   tell(kind, o) {
     if (kind === 'blocks') return `Adds a ${COLORS[o.color].toLowerCase()} ${SHAPES[o.shape].name.toLowerCase()} to your bag. ${o.effect ? EFFECT[o.effect].text : ''}`;
     if (kind === 'effects') return EFFECT[o].text;
+    if (kind === 'boosters') return BOOSTER[o].text;
     const p = PATTERN[o];
     return `${p.name} (${p.hint}) gives [p:+${p.upPoints} Points] and [b:+${p.upBoost} Boost] more, every time.`;
   }
@@ -377,6 +390,7 @@ export class Shop {
       await wait(260);
       this.whoGets(wait);
     } else if (result.pattern) await this.levelUp(result.pattern, before, wait);
+    else if (result.booster) await this.intoSlot(card, wait);
     else await this.intoBag(card, wait);
   }
 
@@ -444,6 +458,20 @@ export class Shop {
     bump(p, 1.2); bump(b, 1.2);
     await wait(1000);
     this.close();
+  }
+
+  /** A new booster: it jumps off its card and into a slot. */
+  async intoSlot(card, wait) {
+    this.spark(card, 1.6);
+    sound.level();
+    $('#cover .headline').textContent = 'Got it!';
+    await wait(420);
+    const from = $('.tile', card).getBoundingClientRect();
+    this.close();
+    this.busy = true;
+    const { token } = this;
+    await this.land('[data-booster]', from);
+    if (token === this.token) this.busy = false;
   }
 
   /** A new block: its card dives into the bag. */
