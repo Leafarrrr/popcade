@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Overkiln art sheet</title>
+<link rel="stylesheet" href="../css/style.css">
+<style>
+  body { position: static; overflow: auto; padding: 16px; background: #1b2429; color: #f2efe6; height: auto; }
+  .grid { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 18px; }
+  canvas { background: #10171b; border-radius: 10px; display: block; margin: 8px 0 18px; }
+  figure { margin: 0; width: 64px; text-align: center; font: 10px system-ui; color: #9fb0b5; }
+</style>
+<div id="out"></div>
+<script type="module">
+  import { tileSprite, drawCat } from '../js/art.js';
+  import { TOOLS, SUPPLIES, PATRONS, PERKS, CRATES, EMPRESS } from '../js/content.js';
+  import { icon } from '../js/icons.js';
+  const out = document.getElementById('out');
+  const c = document.createElement('canvas');
+  c.width = 1120; c.height = 640; c.style.width = '560px';
+  const g = c.getContext('2d');
+  const s = 64;
+  for (let k = 0; k < 4; k++) for (let r = 0; r < 4; r++) for (let x = 0; x < 4; x++) g.drawImage(tileSprite({ c: k }, s), 10 + k * 280 + x * s, 10 + r * s);
+  ['stone', 'ember', 'gold', 'wax', 'pearl', 'crackle'].forEach((z, i) => { for (let k = 0; k < 2; k++) for (let m = 0; m < 2; m++) g.drawImage(tileSprite({ c: (i + k) % 4, g: z }, s), 10 + i * 160 + m * s, 290 + k * s); });
+  g.drawImage(tileSprite({ c: -1, k: 'weed' }, s), 10, 440);
+  g.drawImage(tileSprite({ c: -1, k: 'brick', hp: 2 }, s), 84, 440);
+  g.drawImage(tileSprite({ c: -1, k: 'brick', hp: 1 }, s), 158, 440);
+  g.drawImage(tileSprite({ c: 0 }, 160), 250, 440);
+  g.drawImage(tileSprite({ c: 2 }, 160), 420, 440);
+  g.drawImage(tileSprite({ c: 3 }, 160), 590, 440);
+  g.drawImage(tileSprite({ c: 1 }, 160), 760, 440);
+  drawCat(g, 940, 440, 150, 0);
+  out.append(c);
+  const row = (title, list, cls) => {
+    out.insertAdjacentHTML('beforeend', `<b>${title}</b><div class="grid">${list.map((t) => `<figure><span class="tile ${cls(t)}" style="--s:56px">${icon(t.id)}</span>${t.name}</figure>`).join('')}</div>`);
+  };
+  row('Tools', TOOLS, (t) => `t${t.tier}`);
+  row('Supplies', SUPPLIES, () => 'supply');
+  row('Patrons', [...PATRONS, EMPRESS], () => 'patron');
+  row('Crates', CRATES, () => 'supply');
+  row('Upgrades', PERKS, () => 'perk');
+</script>
+</html>

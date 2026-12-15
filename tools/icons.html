@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Overkiln icons</title>
+  <style>
+    body { margin: 0; padding: 20px; background: #6f7f86; color: #10171b; font: 15px/1.5 system-ui; }
+    .row { display: flex; flex-wrap: wrap; gap: 24px; align-items: end; margin-bottom: 20px; }
+    figure { margin: 0; }
+    .phone canvas { border-radius: 22.5%; }
+    .round canvas { border-radius: 50%; }
+  </style>
+</head>
+<body>
+  <p>Draws the app icons with the game's own tile painter. Run <code>tools/serve.mjs</code>, open this page, and press Save.</p>
+  <div class="row" id="sheet"></div>
+  <button id="save">Save</button> <span id="said"></span>
+
+  <script type="module">
+    import { tileSprite } from '../js/art.js';
+
+    // Three glazed tiles, and the fourth gap has fire in it.
+    function flame(g, x, y, s) {
+      const path = (k, dx = 0, dy = 0) => {
+        g.save();
+        g.translate(x + s / 2 + dx, y + s * 0.93 + dy);
+        g.scale((s * k) / 100, (s * k) / 100);
+        g.beginPath();
+        g.moveTo(0, 0);
+        g.bezierCurveTo(-34, 0, -46, -24, -38, -48);
+        g.bezierCurveTo(-34, -38, -28, -33, -22, -34);
+        g.bezierCurveTo(-30, -58, -12, -74, -4, -98);
+        g.bezierCurveTo(8, -84, 12, -70, 10, -56);
+        g.bezierCurveTo(17, -60, 20, -66, 20, -73);
+        g.bezierCurveTo(37, -56, 46, -36, 38, -19);
+        g.bezierCurveTo(32, -6, 18, 0, 0, 0);
+        g.closePath();
+        g.restore();
+      };
+      g.fillStyle = '#f5b22d';
+      path(0.93);
+      g.fill();
+      g.fillStyle = '#fff0bf';
+      path(0.5, 0, -s * 0.015);
+      g.fill();
+    }
+
+    function draw(size, share) {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = size;
+      const g = canvas.getContext('2d');
+      const back = g.createRadialGradient(size / 2, size * 1.06, size * 0.06, size / 2, size * 0.8, size * 0.98);
+      back.addColorStop(0, '#ff8a3a');
+      back.addColorStop(0.34, '#c43a1b');
+      back.addColorStop(0.7, '#541b17');
+      back.addColorStop(1, '#1f1517');
+      g.fillStyle = back;
+      g.fillRect(0, 0, size, size);
+
+      const gap = size * 0.018;
+      const cell = Math.floor((size * share - gap) / 2);
+      const left = Math.round((size - cell * 2 - gap) / 2);
+      const top = left;
+      const at = (r, c) => [left + c * (cell + gap), top + r * (cell + gap)];
+      const tile = (color, r, c) => g.drawImage(tileSprite({ c: color, g: null }, cell), ...at(r, c), cell, cell);
+      tile(0, 0, 0);
+      tile(2, 0, 1);
+      tile(3, 1, 1);
+      flame(g, ...at(1, 0), cell);
+      return canvas;
+    }
+
+    const icons = [
+      ['icon-512.png', 512, 0.84, ''],
+      ['icon-192.png', 192, 0.84, ''],
+      ['apple-touch-icon.png', 180, 0.82, 'phone'],
+      ['maskable-512.png', 512, 0.58, 'round'],   // Android may crop this one to a circle
+    ];
+    const made = icons.map(([name, size, share, cls]) => {
+      const canvas = draw(size, share);
+      const fig = document.createElement('figure');
+      fig.className = cls;
+      canvas.style.width = `${Math.min(size, 256)}px`;
+      fig.append(canvas, Object.assign(document.createElement('figcaption'), { textContent: `${name}, ${size}px` }));
+      document.querySelector('#sheet').append(fig);
+      return [name, canvas];
+    });
+    // How it looks at home screen size.
+    const small = draw(180, 0.82);
+    small.style.width = '60px';
+    const fig = document.createElement('figure');
+    fig.className = 'phone';
+    fig.append(small, Object.assign(document.createElement('figcaption'), { textContent: 'on a phone' }));
+    document.querySelector('#sheet').append(fig);
+
+    document.querySelector('#save').onclick = async () => {
+      for (const [name, canvas] of made) {
+        const blob = await new Promise((done) => canvas.toBlob(done, 'image/png'));
+        const reply = await fetch(`/save-icon?name=${name}`, { method: 'POST', body: blob });
+        if (!reply.ok) { document.querySelector('#said').textContent = `Could not save ${name}`; return; }
+      }
+      document.querySelector('#said').textContent = 'Saved';
+    };
+  </script>
+</body>
+</html>
