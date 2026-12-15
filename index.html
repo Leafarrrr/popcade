@@ -3,71 +3,86 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-  <title>Overkiln</title>
-  <meta name="description" content="A roguelite block puzzle. Fill lines, fire the kiln, and build a workshop that breaks the thermometer.">
-  <meta name="theme-color" content="#141d23">
+  <title>Popcade</title>
+  <meta name="description" content="A bright block puzzle where every run is different. Pop lines, chain combos, collect wild tiles and beat a boss in every stage.">
+  <meta name="theme-color" content="#3f94ff">
   <meta name="color-scheme" content="dark">
+  <meta property="og:title" content="Popcade">
+  <meta property="og:description" content="Pop lines, chain combos, collect wild tiles and beat a boss in every stage.">
+  <meta property="og:image" content="https://leafarrrr.github.io/popcade/icons/icon-512.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Overkiln">
+  <meta name="apple-mobile-web-app-title" content="Popcade">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="preload" href="fonts/overkiln.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="fonts/popcade.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="stylesheet" href="css/style.css">
 </head>
-<body>
-  <div id="kiln" aria-hidden="true"><i class="glow a"></i><i class="glow b"></i></div>
+<body data-sky="title">
+  <div id="sky" aria-hidden="true"></div>
 
-  <div id="app">
-    <main id="play" hidden>
-      <header class="bar">
-        <div class="when"><b id="day">Monday</b><span id="slot">Dawn</span></div>
-        <div class="coins" id="coins" aria-label="Coins"></div>
-        <button class="round" id="menu" aria-label="Menu"></button>
+  <main id="game">
+    <section id="title" class="screen" hidden>
+      <canvas id="pile" aria-hidden="true"></canvas>
+      <header class="tools">
+        <button class="candy blue knob" data-do="book" aria-label="Sticker book"></button>
+        <button class="candy blue knob" data-do="help" aria-label="How to play"></button>
+        <button class="candy blue knob" data-do="settings" aria-label="Settings"></button>
       </header>
+      <h1 id="logo" aria-label="Popcade"></h1>
+      <div class="start" id="start"></div>
+    </section>
 
-      <section class="gauge" aria-label="Kiln temperature">
-        <div class="read">
-          <output id="heat">0°</output>
-          <span class="goal">Target <b id="target">800°</b></span>
-        </div>
-        <div class="tube"><i id="fill"></i></div>
-        <p class="quirk" id="quirk" hidden></p>
-      </section>
-
-      <section class="sum" id="sum">
-        <div class="call" id="call"></div>
-        <div class="eq" id="eq" aria-label="Clay times fire">
-          <span class="clay"><b id="clay">0</b><small>Clay</small></span><i>×</i><span class="fire"><b id="fire">0</b><small>Fire</small></span>
-        </div>
-      </section>
-
-      <section class="shelf" id="shelf" aria-label="Tools and supplies"></section>
-
-      <div class="wrap" id="wrap"><canvas id="board" aria-label="Board"></canvas></div>
-
-      <div class="rack" id="rack">
-        <canvas id="tray" aria-label="Your tray"></canvas>
-        <div class="notice" id="notice" hidden></div>
+    <section id="play" class="screen" hidden>
+      <header class="top">
+        <button class="level" id="menu" data-do="menu" aria-label="Pause"><span class="pic"></span><span><small>Level</small><span id="level">1-1</span></span></button>
+        <div id="score" class="fat">0</div>
+        <div id="coins" class="coins" aria-label="Coins"></div>
+      </header>
+      <div id="goalbar" class="goal"><i id="fill"></i><span>Goal <b id="goal"></b></span></div>
+      <div id="bossbar" hidden></div>
+      <div id="sum" class="sum">
+        <div id="call"></div>
+        <div id="eq" class="eq" aria-label="Points times Boost"><b id="points"><span>0</span></b><i>×</i><b id="boost"><span>0</span></b></div>
       </div>
-
-      <footer class="foot">
-        <button class="plate" id="bin"><span class="pic"></span><span><b id="tosses">3</b><small>Tosses</small></span></button>
-        <div class="trays" id="trays"></div>
-        <button class="plate" id="bag"><span class="pic"></span><span><b id="left">25</b><small>In bag</small></span></button>
+      <div id="shelf" class="shelf" aria-label="Your tiles and boosters"></div>
+      <div id="wrap"><canvas id="board" aria-label="Board"></canvas></div>
+      <div id="rack">
+        <canvas id="tray" aria-label="Your tray"></canvas>
+        <div id="hint" hidden></div>
+        <div id="notice" hidden></div>
+        <div id="choice" hidden></div>
+      </div>
+      <footer class="low">
+        <button id="bin" class="chip" aria-label="Swaps left"><span class="pic"></span><span id="swaps">3</span><small>Swap</small></button>
+        <div id="trays"></div>
+        <button id="bag" class="chip" data-do="bag" aria-label="Your bag"><span class="pic"></span><span id="left">0</span></button>
       </footer>
-    </main>
+    </section>
 
-    <div id="screen" hidden></div>
-  </div>
+    <section id="shop" class="screen" hidden>
+      <header class="awning">
+        <button class="candy blue knob" data-do="menu" aria-label="Menu"></button>
+        <h1 class="fat">Shop</h1>
+        <div id="purse" class="coins" aria-label="Coins"></div>
+      </header>
+      <div id="owned" class="shelf" aria-label="Your tiles and boosters"></div>
+      <div id="offers" class="row"></div>
+      <div id="extras" class="row"></div>
+      <div id="deck" class="deck"></div>
+    </section>
 
+    <div id="cover" hidden></div>
+  </main>
+
+  <div id="sheet" hidden></div>
   <canvas id="fx" aria-hidden="true"></canvas>
-  <div id="overlay" hidden></div>
   <div id="toast" role="status" aria-live="polite"></div>
+  <div id="sideways"><i></i><b class="fat">Turn your phone upright!</b><span>Popcade needs a taller screen.</span></div>
 
-  <noscript><p class="nojs">Overkiln needs JavaScript to run.</p></noscript>
+  <noscript><p class="nojs">Popcade needs JavaScript to run.</p></noscript>
   <script type="module" src="js/main.js"></script>
 </body>
 </html>

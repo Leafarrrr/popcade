@@ -1,8 +1,8 @@
 {
-  "name": "overkiln",
-  "version": "1.0.0",
+  "name": "popcade",
+  "version": "2.0.0",
   "private": true,
-  "description": "A roguelite block puzzle about a tile kiln. Installable web app, no build step.",
+  "description": "A bright block puzzle for phones where every run is different. Installable web app, no build step.",
   "type": "module",
   "scripts": {
     "start": "node tools/serve.mjs",

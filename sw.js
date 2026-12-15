@@ -2,14 +2,14 @@
 //
 // When any file changes, change VERSION too. The new files are then downloaded in the
 // background, and the game offers a restart once all of them have arrived.
-const VERSION = '1.0.0';
-const CACHE = `overkiln-${VERSION}`;
+const VERSION = '2.0.0';
+const CACHE = `popcade-${VERSION}`;
 
 const FILES = [
   './',
   'manifest.webmanifest',
   'css/style.css',
-  'fonts/overkiln.ttf',
+  'fonts/popcade.ttf',
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/maskable-512.png',
@@ -24,8 +24,11 @@ const FILES = [
   'js/rng.js',
   'js/screens.js',
   'js/shapes.js',
+  'js/shop.js',
   'js/sound.js',
+  'js/stickers.js',
   'js/store.js',
+  'js/title.js',
   'js/ui.js',
 ];
 
@@ -37,7 +40,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const names = await caches.keys();
-    await Promise.all(names.filter((name) => name.startsWith('overkiln-') && name !== CACHE).map((name) => caches.delete(name)));
+    await Promise.all(names.filter((name) => name.startsWith('popcade-') && name !== CACHE).map((name) => caches.delete(name)));
     await self.clients.claim();
   })());
 });
