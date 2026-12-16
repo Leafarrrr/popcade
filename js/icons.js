@@ -1,5 +1,12 @@
 // Turns the art into things a page can show: stickers, buttons' icons and foil packs.
-import { B, Bd, G, Gd, Gl, K, P, Pd, Pl, R, Rd, Rl, STICKERS, Y, Yd, Yl, dot, line, mini, starPath, twinkle } from './stickers.js';
+import { BOOSTERS, BOSSES, FINAL_BOSS, POWERS, TILES } from './content.js';
+import { K, STICKERS, Y, Yd, Yl, dot, line, starPath } from './stickers.js';
+
+// The painted pictures, one file each. What has none keeps its drawing from stickers.js.
+const PICS = {};
+for (const [list, folder] of [[TILES, 'tiles'], [BOOSTERS, 'boosters'], [POWERS, 'powers'], [[...BOSSES, FINAL_BOSS], 'bosses']]) {
+  for (const { id } of list) PICS[id] = `img/${folder}/${id}.webp`;
+}
 
 const UI = {
   coin: `${dot(32, 35, 27, '#a85c00')}${dot(32, 31, 27, Y)}${dot(32, 31, 20.5, Yl)}<path d="${starPath(32, 32, 15.5, 0.52)}" fill="${Yd}" stroke="${Yd}" stroke-width="3" stroke-linejoin="round"/>`,
@@ -29,8 +36,9 @@ const UI = {
   lock: `<rect x="12" y="28" width="40" height="30" rx="8" fill="currentColor"/>${line('M21 28v-7a11 11 0 0 1 22 0v7', 'currentColor', 6.5)}`,
 };
 
-export const hasSticker = (id) => !!STICKERS[id];
+export const hasSticker = (id) => !!(PICS[id] || STICKERS[id]);
 export const sticker = (id) => {
+  if (PICS[id]) return `<img class="sticker pic" src="${PICS[id]}" alt="" draggable="false">`;
   const art = STICKERS[id] || '';
   return `<svg class="sticker" viewBox="-3 -3 70 70" aria-hidden="true"><g class="drop">${art}</g><g class="halo">${art}</g><g>${art}</g></svg>`;
 };
@@ -38,44 +46,30 @@ export const sticker = (id) => {
 const images = {};
 export function stickerImage(id) {
   if (!images[id]) {
-    const style = '.h *{fill:#fff;stroke:#fff;stroke-width:7;stroke-linejoin:round;stroke-linecap:round}.h [fill=none]{fill:none;stroke-width:10}';
     images[id] = new Image();
-    images[id].src = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="210" height="210" viewBox="-3 -3 70 70"><style>${style}</style><g class="h">${STICKERS[id]}</g>${STICKERS[id]}</svg>`)}`;
+    if (PICS[id]) images[id].src = PICS[id];
+    else {
+      const style = '.h *{fill:#fff;stroke:#fff;stroke-width:7;stroke-linejoin:round;stroke-linecap:round}.h [fill=none]{fill:none;stroke-width:10}';
+      images[id].src = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="210" height="210" viewBox="-3 -3 70 70"><style>${style}</style><g class="h">${STICKERS[id]}</g>${STICKERS[id]}</svg>`)}`;
+    }
   }
   return images[id];
 }
 
 // ---------------------------------------------------------------- foil packs
 
+// The colors behind a pack while it opens, the same as its foil.
 export const PACK_LOOK = {
-  blocks: { colors: ['#6fdcff', '#1670f5'], dark: '#0a3fb4', label: 'Blocks' },
-  effects: { colors: ['#ff9ae2', '#e02f9c'], dark: '#8f0f68', label: 'Effects' },
-  patterns: { colors: ['#ffd95c', '#ff8412'], dark: '#b04400', label: 'Patterns' },
-  boosters: { colors: ['#cf9dff', '#7426ea'], dark: '#3c0d9c', label: 'Boosters' },
+  blocks: { colors: ['#6fdcff', '#1670f5'], label: 'Blocks' },
+  effects: { colors: ['#d8a2ff', '#8a35ee'], label: 'Effects' },
+  patterns: { colors: ['#b4f57e', '#2fb53e'], label: 'Patterns' },
+  boosters: { colors: ['#ffc86e', '#f57a12'], label: 'Boosters' },
 };
-const SET = { r: [Rl, R, Rd], y: [Yl, Y, Yd], g: [Gl, G, Gd], b: ['#63d6ff', B, Bd], p: [Pl, P, Pd], n: ['#343f9c', '#27318a', '#1a2266'] };
-const EMBLEM = {
-  blocks: `${mini(26, 34, 17, SET.r)}${mini(43, 34, 17, SET.y)}${mini(26, 51, 17, SET.g)}${mini(43, 51, 17, SET.p)}`,
-  effects: `${mini(24.5, 32, 37, SET.p)}${twinkle(43, 49, 17)}${twinkle(60, 35, 7, Yl)}${twinkle(27, 66, 6, Yl)}`,
-  patterns: ['nbn', 'ryg', 'npn'].map((row, r) => [...row].map((ch, c) => mini(24 + c * 13, 32 + r * 13, 12.5, SET[ch])).join('')).join(''),
-  boosters: `<g transform="translate(17.5 25) scale(.6)">${STICKERS.hammer}</g><g transform="translate(37 40) scale(.5)">${STICKERS.doubleup}</g>`,
-};
-const zig = (y, dir) => Array.from({ length: 11 }, (_, i) => `L${(3 + (i + 0.5) * 7.27).toFixed(1)} ${y + dir * 4}L${(3 + (i + 1) * 7.27).toFixed(1)} ${y}`).join('');
-let packNo = 0;
 
-/** A foil pack. The top strip is its own group (.lid) so it can be torn off. */
+/** A foil pack: its picture twice. The top copy shows only the crimped strip (.lid), so it can be torn off. */
 export function packArt(kind) {
-  const { colors: [a, b], dark, label } = PACK_LOOK[kind];
-  const id = `pk${packNo++}`;
-  const crimp = (y) => Array.from({ length: 13 }, (_, i) => `<path d="M${7 + i * 6} ${y}v10" stroke="#fff" stroke-width="2.2" opacity=".45"/>`).join('');
-  const bag = `M3 19H83V112${zig(112, 1).split('L').reverse().filter(Boolean).map((p) => `L${p}`).join('')}L3 112z`;
-  const lid = `M3 9${zig(9, -1)}L83 22H3z`;
-  return `<svg viewBox="0 0 86 124" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2=".3" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs>
-    <g class="bag"><path d="${bag}" fill="${K}" stroke="${K}" stroke-width="6" stroke-linejoin="round" transform="translate(0 3)"/><path d="${bag}" fill="url(#${id})" stroke="${K}" stroke-width="5" stroke-linejoin="round" paint-order="stroke"/>
-      ${crimp(101)}<path d="M3 24L60 19H83L28 100H3z" fill="#fff" opacity=".2"/><path d="M66 19h9L22 100h-9z" fill="#fff" opacity=".28"/>
-      <circle cx="43" cy="51" r="29" fill="${dark}" opacity=".35"/><circle cx="43" cy="49" r="28" fill="#fff" opacity=".94"/>${EMBLEM[kind]}
-      <text x="43" y="93" text-anchor="middle" font-family="Popcade" font-size="${label.length > 7 ? 14.5 : 16.5}" fill="#fff" stroke="${K}" stroke-width="5" stroke-linejoin="round" paint-order="stroke">${label}</text></g>
-    <g class="lid" style="transform-box:fill-box;transform-origin:50% 100%"><path d="${lid}" fill="url(#${id})" stroke="${K}" stroke-width="5" stroke-linejoin="round" paint-order="stroke"/>${crimp(9)}</g></svg>`;
+  const pic = (cls) => `<img class="${cls}" src="img/packs/${kind}.webp" alt="" draggable="false">`;
+  return `<span class="foil" aria-hidden="true">${pic('bag')}${pic('lid')}</span>`;
 }
 
 // ---------------------------------------------------------------- tokens
@@ -100,7 +94,9 @@ export function tokenArt(n) {
 }
 
 export const ICONS = Object.keys(UI);
-export const icon = (id) => `<svg class="icon" viewBox="0 0 64 64" aria-hidden="true">${UI[id] || ''}</svg>`;
+export const icon = (id) => (id === 'coin'
+  ? '<img class="icon coin" src="img/icons/coin.webp" alt="" draggable="false">'
+  : `<svg class="icon" viewBox="0 0 64 64" aria-hidden="true">${UI[id] || ''}</svg>`);
 
 /** Each tile and booster sits on its own color, picked to make its sticker stand out. */
 const SUN = ['#ffe25a', '#ffb01c']; const SKY = ['#7be3ff', '#2a95f8']; const SEA = ['#5aa6ff', '#2a50e6']; const LEAF = ['#9af07a', '#2fbf4c'];
@@ -108,9 +104,9 @@ const ROSE = ['#ff9ad2', '#ee4a9a']; const CORAL = ['#ff8f78', '#f03a52']; const
 const NIGHT = ['#7b6bff', '#3a22c9']; const VIOLET = ['#b98bff', '#7a3ff0'];
 export const BACK = {
   bubblewrap: SUN, megaphone: SKY, cherrypop: SUN, lemonpop: NIGHT, limepop: ROSE, berrypop: ORANGE, grapepop: LEAF, straw: SKY, boomerang: LEAF, marbles: SUN,
-  yoyo: ROSE, sparkler: NIGHT, tipjar: ROSE, piggy: LEAF, detector: TEAL, train: LEAF, soda: TEAL, scoops: SKY, pinwheel: VIOLET, balloon: SUN,
+  yoyo: SKY, sparkler: NIGHT, tipjar: ROSE, piggy: LEAF, detector: TEAL, train: LEAF, soda: TEAL, scoops: SKY, pinwheel: VIOLET, balloon: SUN,
   cat: SKY, trampoline: LEAF, lunchbox: TEAL, disco: NIGHT, roller: SUN, record: SKY, backpack: ORANGE, beanstalk: SKY, jackbox: CORAL, alarm: SKY, glowstick: NIGHT,
-  claw: VIOLET, recycler: LEAF, trophy: CORAL, pinball: SEA, wagon: LEAF, parachute: SKY, camera: ORANGE, wrecker: ROSE, comic: CORAL, coaster: SKY,
-  spinner: VIOLET, robot: SUN, magnet: SKY, champ: CORAL, rocket: SEA, kaleido: TEAL, pinata: SKY, popcorn: SEA,
+  claw: VIOLET, recycler: SKY, trophy: CORAL, pinball: SEA, wagon: LEAF, parachute: SKY, camera: TEAL, wrecker: ROSE, comic: CORAL, coaster: SKY,
+  spinner: VIOLET, robot: SUN, magnet: SKY, champ: CORAL, rocket: SEA, kaleido: TEAL, pinata: SKY, popcorn: SUN,
   hammer: SKY, fresh: SUN, doubleup: VIOLET, patch: ROSE, spare: SEA, filler: SUN, paint: ORANGE, copycat: TEAL, wand: SEA,
 };

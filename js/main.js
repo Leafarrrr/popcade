@@ -1,6 +1,6 @@
 // Starts the app and moves between screens. The run's phase decides what is showing.
 import * as E from './engine.js';
-import { blockCanvas } from './art.js';
+import { blockCanvas, picsReady, setSymbols } from './art.js';
 import { FX, motion } from './fx.js';
 import { icon } from './icons.js';
 import { MAPS } from './maps.js';
@@ -56,7 +56,8 @@ const app = {
       if (run.daily) finishDaily(run);
       dropRun(this.slot);
     } else saveRun(this.slot, run);
-    if (opened.length) setTimeout(() => toast(`<b>New map!</b>${opened[0].name} is ready to play.`, 3400), 1500);
+    // At the end of a run its own banner says so.
+    if (opened.length && run.phase !== 'over') setTimeout(() => toast(`<b>New map!</b>${opened[0].name} is ready to play.`, 3400), 1500);
   },
 
   /** Back to the title. With `then`, something else opens over it right away. */
@@ -74,9 +75,10 @@ const app = {
     this.finish();
   },
 
-  finish() {
+  /** The run is over for good. `then` as in quit(). */
+  finish(then = null) {
     dropRun(this.slot);
-    this.quit();
+    this.quit(then);
   },
 
   // ---------------------------------------------------------------- what is on screen
@@ -188,11 +190,14 @@ const app = {
 
   applySettings() {
     const s = meta.settings;
-    if (sound.on !== s.sound) sound.setOn(s.sound);
+    sound.setVolume(s.volume / 100);
     buzz.on = s.buzz;
     motion.less = s.calm;
-    play.base = s.fast ? 2 : 1;
+    play.base = s.speed;
+    play.shake = s.shake / 100;
+    setSymbols(s.symbols);
     document.documentElement.classList.toggle('calm', s.calm);
+    play.wake();
   },
 };
 
@@ -364,6 +369,8 @@ async function boot() {
   wirePhone();
   // Text is drawn on canvas, so the font has to be ready first.
   try { await document.fonts.load('40px "Popcade"'); } catch { /* fall back to system fonts */ }
+  // The blocks are pictures too. On a slow first visit, start anyway: they swap in once they are here.
+  await Promise.race([picsReady, new Promise((ok) => { setTimeout(ok, 2500); })]);
   const reveal = await warmUp();
   app.show('title');
   title.enter();

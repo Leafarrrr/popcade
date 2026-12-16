@@ -53,7 +53,7 @@ export function newRun(opts = {}) {
     offer: null,
     payout: null,
     won: false,
-    stats: { score: 0, best: 0, bestPattern: null, lines: 0, mostLines: 0, placed: 0, superpops: 0, swapped: 0, plays: {}, levels: 0 },
+    stats: { score: 0, best: 0, bestPattern: null, lines: 0, mostLines: 0, placed: 0, superpops: 0, swapped: 0, sweeps: 0, plays: {}, levels: 0 },
   };
 
   const colors = map.colors || ALL_COLORS;
@@ -629,6 +629,7 @@ function score(run, ev, src, rows, cols) {
 
   if (remaining === 0) {
     boost *= 2;
+    run.stats.sweeps = (run.stats.sweeps || 0) + 1;
     ev.push({ t: 'bonus', name: 'All clear', text: '×2', points, boost });
   }
   if (f.doubled) {

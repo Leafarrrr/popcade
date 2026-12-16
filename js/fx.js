@@ -3,7 +3,7 @@
 // Each effect is a small object with a start time, a life in seconds and a draw function
 // that gets its age. Nothing is stepped frame by frame, so effects look the same on a fast
 // phone, a slow one, and in a tab that only draws now and then.
-import { FONT, INK, PAINT, burst, paintOf, sparkle, square, star } from './art.js';
+import { FONT, INK, PAINT, PIC, burst, paintOf, sparkle, square, star } from './art.js';
 
 const TAU = Math.PI * 2;
 export const rnd = (a, b) => a + Math.random() * (b - a);
@@ -72,7 +72,8 @@ const glow = (color) => kept(`g|${color}`, () => canvasOf(64, 64, (g) => {
   f.addColorStop(0, '#fff'); f.addColorStop(0.28, color); f.addColorStop(0.34, `${color}88`); f.addColorStop(1, `${color}00`);
   g.fillStyle = f; g.fillRect(0, 0, 64, 64);
 }));
-export const coinArt = () => kept('coin', () => canvasOf(64, 68, (g) => {
+export const coinArt = () => (PIC.coin ? kept('coin+', () => canvasOf(64, 68, (g) => g.drawImage(PIC.coin, 1.5, 1, 61, 64))) : drawnCoin());
+const drawnCoin = () => kept('coin', () => canvasOf(64, 68, (g) => {
   g.fillStyle = INK; g.beginPath(); g.arc(32, 35, 32, 0, TAU); g.fill();
   g.fillStyle = '#a85c00'; g.beginPath(); g.arc(32, 36, 27, 0, TAU); g.fill();
   g.fillStyle = '#ffc41c'; g.beginPath(); g.arc(32, 31.500, 27, 0, TAU); g.fill();

@@ -31,8 +31,10 @@ const FRESH = {
   won: {},                                     // map -> the hardest token it was won with, which opens the next
   daily: {},                                   // date -> result
   seen: {},                                    // hints already shown
-  settings: { sound: true, buzz: true, fast: false, calm: false },
+  // Volume and shake in percent, speed as how many times faster scoring plays.
+  settings: { volume: 80, shake: 100, speed: 1, calm: false, buzz: true, symbols: false },
 };
+export const SPEEDS = [1, 1.5, 2, 3];
 
 // Version 2.0 had difficulties instead of tokens. Version 2.1 kept one row of tokens for all the maps, with the
 // first three open from the start. Now every map has a row of its own. Tokens past those three that no map's
@@ -45,6 +47,15 @@ export const meta = {
   settings: { ...FRESH.settings, ...saved.settings },
 };
 if (token > 3 && Math.max(0, ...Object.values(meta.won)) < token - 1) meta.won.classic = token - 1;
+// Before 2.3 sound was on or off, and scoring normal or fast.
+{
+  const s = meta.settings;
+  if ('sound' in s) { if (s.sound === false) s.volume = 0; delete s.sound; }
+  if ('fast' in s) { if (s.fast) s.speed = 2; delete s.fast; }
+  s.volume = Math.max(0, Math.min(100, Math.round(Number(s.volume) / 10) * 10 || 0));
+  s.shake = Math.max(0, Math.min(100, Math.round(Number(s.shake) / 10) * 10 || 0));
+  if (!SPEEDS.includes(s.speed)) s.speed = 1;
+}
 export const saveMeta = () => write('meta', meta);
 
 /** The hardest token that can be played on this map. */
@@ -92,7 +103,10 @@ export function record(run) {
     if (topToken(map) > top) run.opened = topToken(map);
   }
   saveMeta();
-  return MAPS.filter((m) => isOpen(m) && !before.includes(m));
+  const opened = MAPS.filter((m) => isOpen(m) && !before.includes(m));
+  // The end of the run shows what it opened.
+  if (opened.length) run.unlocked = [...(run.unlocked || []), ...opened.map((m) => m.id)];
+  return opened;
 }
 
 // ---------------------------------------------------------------- the daily run
