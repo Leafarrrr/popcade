@@ -2,7 +2,7 @@
 //
 // When any file changes, change VERSION too. The new files are then downloaded in the
 // background, and the game offers a restart once all of them have arrived.
-const VERSION = '2.1.0';
+const VERSION = '2.2.0';
 const CACHE = `popcade-${VERSION}`;
 
 const FILES = [
