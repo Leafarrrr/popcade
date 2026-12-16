@@ -2,12 +2,12 @@
 //
 // When any file changes, change VERSION too. The new files are then downloaded in the
 // background, and the game offers a restart once all of them have arrived.
-const VERSION = '2.4.0';
+const VERSION = '2.4.1';
 const CACHE = `popcade-${VERSION}`;
 
-// The painted pictures, by folder in img/. A picture added there must be named here too.
+// The painted pictures the game shows, by folder in img/. A picture the game shows must be named
+// here too. The board and the blocks are drawn in code, so img/blocks is not shown and not listed.
 const PICTURES = {
-  blocks: 'cyan empty green purple rainbow red stone yellow',
   boosters: 'copycat doubleup empty filler fresh hammer paint patch spare wand',
   bosses: 'bigshot blockhead dizzy double frame giant judge king leaky peekaboo pooper slimeball snatcher speedy sticky thief',
   icons: 'bolt coin copy dice feather gear sound trophy vibrate',
