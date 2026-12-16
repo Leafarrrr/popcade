@@ -1,6 +1,6 @@
 // Starts the app and moves between screens. The run's phase decides what is showing.
 import * as E from './engine.js';
-import { blockCanvas, setSymbols } from './art.js';
+import { blockCanvas } from './art.js';
 import { FX, motion } from './fx.js';
 import { icon } from './icons.js';
 import { MAPS } from './maps.js';
@@ -56,8 +56,7 @@ const app = {
       if (run.daily) finishDaily(run);
       dropRun(this.slot);
     } else saveRun(this.slot, run);
-    // At the end of a run its own banner says so.
-    if (opened.length && run.phase !== 'over') setTimeout(() => toast(`<b>New map!</b>${opened[0].name} is ready to play.`, 3400), 1500);
+    if (opened.length) setTimeout(() => toast(`<b>New map!</b>${opened[0].name} is ready to play.`, 3400), 1500);
   },
 
   /** Back to the title. With `then`, something else opens over it right away. */
@@ -75,10 +74,9 @@ const app = {
     this.finish();
   },
 
-  /** The run is over for good. `then` as in quit(). */
-  finish(then = null) {
+  finish() {
     dropRun(this.slot);
-    this.quit(then);
+    this.quit();
   },
 
   // ---------------------------------------------------------------- what is on screen
@@ -190,14 +188,11 @@ const app = {
 
   applySettings() {
     const s = meta.settings;
-    sound.setVolume(s.volume / 100);
+    if (sound.on !== s.sound) sound.setOn(s.sound);
     buzz.on = s.buzz;
     motion.less = s.calm;
-    play.base = s.speed;
-    play.shake = s.shake / 100;
-    setSymbols(s.symbols);
+    play.base = s.fast ? 2 : 1;
     document.documentElement.classList.toggle('calm', s.calm);
-    play.wake();
   },
 };
 

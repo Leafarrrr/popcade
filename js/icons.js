@@ -47,46 +47,35 @@ export function stickerImage(id) {
 
 // ---------------------------------------------------------------- foil packs
 
-// band: the crimped strips at the top and bottom; lite: the row of stars.
 export const PACK_LOOK = {
-  blocks: { colors: ['#6fdcff', '#1670f5'], dark: '#0a3fb4', band: '#d2f3ff', lite: '#c4f1ff', label: 'Blocks' },
-  effects: { colors: ['#ff9ae2', '#e02f9c'], dark: '#8f0f68', band: '#ffdcf3', lite: '#ffd0f0', label: 'Effects' },
-  patterns: { colors: ['#ffd95c', '#ff8412'], dark: '#b04400', band: '#fff0bc', lite: '#ffe56b', label: 'Patterns' },
-  boosters: { colors: ['#cf9dff', '#7426ea'], dark: '#3c0d9c', band: '#eedcff', lite: '#e6cbff', label: 'Boosters' },
+  blocks: { colors: ['#6fdcff', '#1670f5'], dark: '#0a3fb4', label: 'Blocks' },
+  effects: { colors: ['#ff9ae2', '#e02f9c'], dark: '#8f0f68', label: 'Effects' },
+  patterns: { colors: ['#ffd95c', '#ff8412'], dark: '#b04400', label: 'Patterns' },
+  boosters: { colors: ['#cf9dff', '#7426ea'], dark: '#3c0d9c', label: 'Boosters' },
 };
 const SET = { r: [Rl, R, Rd], y: [Yl, Y, Yd], g: [Gl, G, Gd], b: ['#63d6ff', B, Bd], p: [Pl, P, Pd], n: ['#343f9c', '#27318a', '#1a2266'] };
 const EMBLEM = {
   blocks: `${mini(26, 34, 17, SET.r)}${mini(43, 34, 17, SET.y)}${mini(26, 51, 17, SET.g)}${mini(43, 51, 17, SET.p)}`,
   effects: `${mini(24.5, 32, 37, SET.p)}${twinkle(43, 49, 17)}${twinkle(60, 35, 7, Yl)}${twinkle(27, 66, 6, Yl)}`,
-  patterns: `<rect x="23.5" y="29.5" width="39" height="39" rx="8" fill="${K}"/>${['pbp', 'ryg', 'bpb'].map((row, r) => [...row].map((ch, c) => mini(25.25 + c * 12, 31.25 + r * 12, 11.5, SET[ch])).join('')).join('')}`,
+  patterns: ['nbn', 'ryg', 'npn'].map((row, r) => [...row].map((ch, c) => mini(24 + c * 13, 32 + r * 13, 12.5, SET[ch])).join('')).join(''),
   boosters: `<g transform="translate(17.5 25) scale(.6)">${STICKERS.hammer}</g><g transform="translate(37 40) scale(.5)">${STICKERS.doubleup}</g>`,
 };
 const zig = (y, dir) => Array.from({ length: 11 }, (_, i) => `L${(3 + (i + 0.5) * 7.27).toFixed(1)} ${y + dir * 4}L${(3 + (i + 1) * 7.27).toFixed(1)} ${y}`).join('');
-// Light rays from the middle of the emblem, turned slowly by the stylesheet.
-const RAYS = Array.from({ length: 12 }, (_, k) => {
-  const a = ((k * 30 - 90) * Math.PI) / 180;
-  const at = (t) => `${(43 + 95 * Math.cos(t)).toFixed(1)} ${(45 + 95 * Math.sin(t)).toFixed(1)}`;
-  return `M43 45L${at(a)}L${at(a + 0.25)}Z`;
-}).join('');
 let packNo = 0;
 
 /** A foil pack. The top strip is its own group (.lid) so it can be torn off. */
 export function packArt(kind) {
-  const { colors: [a, b], dark, band, lite, label } = PACK_LOOK[kind];
+  const { colors: [a, b], dark, label } = PACK_LOOK[kind];
   const id = `pk${packNo++}`;
-  const crimp = (y) => Array.from({ length: 13 }, (_, i) => `<path d="M${7 + i * 6} ${y}v9" stroke="${dark}" stroke-width="2" opacity=".3"/>`).join('');
-  const edge = zig(112, 1).split('L').reverse().filter(Boolean).map((p) => `L${p}`).join('');
-  const bag = `M3 19H83V112${edge}L3 112z`;
+  const crimp = (y) => Array.from({ length: 13 }, (_, i) => `<path d="M${7 + i * 6} ${y}v10" stroke="#fff" stroke-width="2.2" opacity=".45"/>`).join('');
+  const bag = `M3 19H83V112${zig(112, 1).split('L').reverse().filter(Boolean).map((p) => `L${p}`).join('')}L3 112z`;
   const lid = `M3 9${zig(9, -1)}L83 22H3z`;
-  const stars = [17.5, 29, 40.5, 52, 63.5].map((x) => `<path d="${starPath(x + 2.5, 93, 3.7, 0.5)}" fill="${lite}"/>`).join('');
-  return `<svg viewBox="0 0 86 124" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2=".3" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient><clipPath id="${id}c"><path d="${bag}"/></clipPath></defs>
+  return `<svg viewBox="0 0 86 124" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2=".3" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs>
     <g class="bag"><path d="${bag}" fill="${K}" stroke="${K}" stroke-width="6" stroke-linejoin="round" transform="translate(0 3)"/><path d="${bag}" fill="url(#${id})" stroke="${K}" stroke-width="5" stroke-linejoin="round" paint-order="stroke"/>
-      <g clip-path="url(#${id}c)"><path class="burst" d="${RAYS}" fill="#fff" opacity=".2"/><path d="M3 24L60 19H83L28 100H3z" fill="#fff" opacity=".12"/><path d="M66 19h9L22 100h-9z" fill="#fff" opacity=".2"/>
-        <path d="M3 101H83V124H3z" fill="${band}"/>${crimp(103)}<path d="M3 101H83" stroke="${dark}" stroke-width="2" opacity=".4"/></g>
-      <circle cx="43" cy="47" r="27" fill="${dark}" opacity=".35"/><circle cx="43" cy="45" r="26" fill="#fff7e8" stroke="${dark}" stroke-opacity=".3" stroke-width="2"/><g transform="translate(0 -4)">${EMBLEM[kind]}</g>
-      ${stars}<g class="glints">${twinkle(13, 31, 4.6, '#fff')}${twinkle(73, 66, 3.8, '#fff')}${twinkle(72, 27, 3, '#fff')}</g>
-      <text x="43" y="85.5" text-anchor="middle" font-family="Popcade" font-size="${label.length > 7 ? 14.5 : 16.5}" fill="#fff" stroke="${K}" stroke-width="5" stroke-linejoin="round" paint-order="stroke">${label}</text></g>
-    <g class="lid" style="transform-box:fill-box;transform-origin:50% 100%"><path d="${lid}" fill="${band}" stroke="${K}" stroke-width="5" stroke-linejoin="round" paint-order="stroke"/>${crimp(10)}</g></svg>`;
+      ${crimp(101)}<path d="M3 24L60 19H83L28 100H3z" fill="#fff" opacity=".2"/><path d="M66 19h9L22 100h-9z" fill="#fff" opacity=".28"/>
+      <circle cx="43" cy="51" r="29" fill="${dark}" opacity=".35"/><circle cx="43" cy="49" r="28" fill="#fff" opacity=".94"/>${EMBLEM[kind]}
+      <text x="43" y="93" text-anchor="middle" font-family="Popcade" font-size="${label.length > 7 ? 14.5 : 16.5}" fill="#fff" stroke="${K}" stroke-width="5" stroke-linejoin="round" paint-order="stroke">${label}</text></g>
+    <g class="lid" style="transform-box:fill-box;transform-origin:50% 100%"><path d="${lid}" fill="url(#${id})" stroke="${K}" stroke-width="5" stroke-linejoin="round" paint-order="stroke"/>${crimp(9)}</g></svg>`;
 }
 
 // ---------------------------------------------------------------- tokens
