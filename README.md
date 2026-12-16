@@ -34,7 +34,7 @@ Runs are saved on your phone. On an iPhone, the home screen app and Safari keep 
 Every run starts with two choices:
 
 - **A map.** Ten boards with their own shape and twist. The Tower is narrow and tall, lines on the Donut jump over a hole, and the Heart has short lines but room for only four tiles. Four are open from the start, and the rest open as you play.
-- **A token.** Eight levels of challenge that add up: fewer swaps, higher goals, higher prices, stones on the board, and in the end bosses with two tricks. Win with your hardest token to open the next one.
+- **A token.** Eight levels of challenge that add up: fewer swaps, higher goals, higher prices, stones on the board, and in the end bosses with two tricks. Every map starts with only the White Token. Win a run on a map with the hardest token you have there to open the next one, for that map.
 
 ### The shop
 

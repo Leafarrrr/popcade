@@ -60,9 +60,17 @@ export class Title {
     if (fresh) [...node.children].forEach((b, i) => move(b, [{ transform: 'scale(0)' }, { transform: 'none' }], { duration: 420, delay: 560 + i * 90, fill: 'backwards' }));
   }
 
+  /** Lays the title out again, but only if its size changed since the last time. */
+  refit() {
+    if (this.root.hidden) return;
+    const { width, height } = this.root.getBoundingClientRect();
+    if ([width, height, window.devicePixelRatio].join() !== this.fitted) this.layout();
+  }
+
   layout(fresh = false) {
     if (this.root.hidden) return;
     const { width, height } = this.root.getBoundingClientRect();
+    this.fitted = [width, height, window.devicePixelRatio].join();
     const dpr = Math.min(3, window.devicePixelRatio || 1);
     this.dpr = dpr;
     this.canvas.width = Math.round(width * dpr);

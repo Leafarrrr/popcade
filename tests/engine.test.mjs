@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import * as E from '../js/engine.js';
 import { SHAPES, SHAPE_IDS } from '../js/shapes.js';
 import {
-  BASE_SHELF, BASE_SWAPS, BASE_TRAYS, BOOSTERS, BOSSES, EFFECTS, FINAL_PAIRS, MIN_BAG, OPEN_TOKENS, PACKS, PATTERNS, POWERS, ROUND_PAY, TILE, TILES, TOKENS,
-  goalFor, tokenRules, tokenSum,
+  BASE_SHELF, BASE_SWAPS, BASE_TRAYS, BOOSTERS, BOSSES, EFFECTS, FINAL_PAIRS, MIN_BAG, PACKS, PATTERNS, POWERS, ROUND_PAY, TILE, TILES, TOKENS,
+  goalFor, openTo, tokenRules, tokenSum,
 } from '../js/content.js';
 import { MAP, MAPS } from '../js/maps.js';
 import { playRun } from './bot.mjs';
@@ -207,7 +207,8 @@ test('every token adds one rule to the ones before it', () => {
   assert.deepEqual(tokenRules(1), []);
   assert.equal(tokenRules(3).length, 2);
   assert.equal(tokenRules(8).length, 6, 'the Black Token takes the place of the Green one');
-  assert.ok(OPEN_TOKENS >= 1 && OPEN_TOKENS < TOKENS.length);
+  // A map starts with only the first token, and every win with its hardest one opens the next, up to the last.
+  assert.deepEqual([undefined, 0, 1, 2, 7, 8].map((won) => openTo(won)), [1, 1, 2, 3, 8, 8]);
   // The words say the same as the numbers.
   for (const t of TOKENS) {
     if (t.mods?.goal) assert.match(t.rule, new RegExp(`\\+${Math.round(tokenSum(t.n, 'goal') * 100)}%`));
