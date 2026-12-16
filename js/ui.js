@@ -230,7 +230,7 @@ export function toast(html, ms = 2400, action = null) {
   node.innerHTML = html + (action ? `<button class="candy go small"><span>${action.label}</span></button>` : '');
   node.classList.add('on');
   node.classList.toggle('asks', !!action);
-  node.classList.toggle('high', /win|sour|runover|settings/.test(cover.className)); // the buttons are further down there
+  node.classList.toggle('high', /win|sour/.test(cover.className)); // the buttons are further down there
   if (action) $('button', node).onclick = () => { node.classList.remove('on', 'asks'); action.run(); };
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => node.classList.remove('on', 'asks'), ms);

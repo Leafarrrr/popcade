@@ -68,8 +68,7 @@ Installed copies keep their own files, so **change `VERSION` in `sw.js` whenever
 | `js/play.js` | The board, dragging and scoring animation |
 | `js/shop.js` | The shop and opening packs |
 | `js/title.js`, `js/screens.js` | The title screen and every other screen |
-| `js/art.js`, `js/looks.js`, `js/stickers.js`, `js/icons.js`, `js/fx.js` | Blocks, the mascot, titles, stickers, icons and effects, all drawn in code |
-| `css/style.css`, `css/screens.css` | How everything looks and moves |
+| `js/art.js`, `js/stickers.js`, `js/icons.js`, `js/fx.js` | Blocks, stickers, icons and effects, all drawn in code |
 | `js/sound.js` | Sound, also made in code |
 | `tools/font.mjs` | Builds the display font |
 | `tools/icons.html` | Draws the app icons |

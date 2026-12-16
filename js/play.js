@@ -63,7 +63,6 @@ export class Play {
     this.plate = document.createElement('canvas');
     this.seq = new Sequence(() => this.settled());
     this.base = 1;            // how fast scoring plays; the settings can raise it
-    this.shake = 1;           // how hard big pops shake the board, from 0 to 1
     this.anims = new Map();
     this.waves = [];
     this.bulbs = [];
@@ -887,8 +886,8 @@ export class Play {
 
   /** A kick to the whole board. */
   punch(power) {
-    if (calm() || power <= 0 || this.shake <= 0) return;
-    const p = Math.min(power, 10) * this.shake;
+    if (calm() || power <= 0) return;
+    const p = Math.min(power, 10);
     const at = (x, y, s) => ({ transform: `translate(${x * p}px, ${y * p}px) scale(${1 + s * p * 0.006})` });
     move(this.node.wrap, [at(0, 0, 0), at(0.2, -0.5, 1), at(-0.9, 0.5, 0.8), at(0.8, -0.4, 0.5), at(-0.5, 0.3, 0.2), at(0, 0, 0)], { duration: 260 + p * 20, easing: 'ease-out' });
   }

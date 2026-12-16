@@ -2,14 +2,13 @@
 //
 // When any file changes, change VERSION too. The new files are then downloaded in the
 // background, and the game offers a restart once all of them have arrived.
-const VERSION = '2.3.0';
+const VERSION = '2.2.0';
 const CACHE = `popcade-${VERSION}`;
 
 const FILES = [
   './',
   'manifest.webmanifest',
   'css/style.css',
-  'css/screens.css',
   'fonts/popcade.ttf',
   'icons/icon-192.png',
   'icons/icon-512.png',
@@ -20,7 +19,6 @@ const FILES = [
   'js/engine.js',
   'js/fx.js',
   'js/icons.js',
-  'js/looks.js',
   'js/main.js',
   'js/maps.js',
   'js/play.js',
