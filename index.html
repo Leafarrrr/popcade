@@ -19,6 +19,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preload" href="fonts/popcade.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/screens.css">
 </head>
 <body data-sky="title">
   <div id="sky" aria-hidden="true"></div>
@@ -64,8 +65,9 @@
 
     <section id="shop" class="screen" hidden>
       <header class="awning">
+        <div class="cloth"></div>
+        <div class="hang"><i class="rope l"></i><i class="rope r"></i><h1 class="shopsign" aria-label="Shop"><span class="big3d" data-parts='[["Shop","white"]]'></span></h1></div>
         <button class="level" id="ahead" data-do="menu" aria-label="Pause"><span class="pic"></span><span><small>Next</small><span id="next">1-2</span></span></button>
-        <h1 class="fat">Shop</h1>
         <div id="purse" class="coins" aria-label="Coins"></div>
       </header>
       <div id="owned" class="shelf" aria-label="Your tiles and boosters"></div>
