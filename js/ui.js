@@ -74,7 +74,7 @@ export function fillShelf(node, run) {
   };
   const booster = (_, i) => {
     const id = run.boosters[i];
-    if (!id) return `<i class="slot">${icon('bolt')}</i>`;
+    if (!id) return '<i class="slot"><img src="img/boosters/empty.webp" alt="" draggable="false"></i>';
     return `<button data-booster="${i}" aria-label="Booster: ${BOOSTER[id].name}" class="tile round" style="${colorsOf(id)}">${sticker(id)}</button>`;
   };
   node.innerHTML = `<div class="tiles" style="--n:${left}">${Array.from({ length: tiles }, tile).join('')}</div><div class="pockets" style="--n:${right}">${Array.from({ length: boosters }, booster).join('')}</div>`;
@@ -230,7 +230,7 @@ export function toast(html, ms = 2400, action = null) {
   node.innerHTML = html + (action ? `<button class="candy go small"><span>${action.label}</span></button>` : '');
   node.classList.add('on');
   node.classList.toggle('asks', !!action);
-  node.classList.toggle('high', /win|sour/.test(cover.className)); // the buttons are further down there
+  node.classList.toggle('high', /win|sour|runover|settings/.test(cover.className)); // the buttons are further down there
   if (action) $('button', node).onclick = () => { node.classList.remove('on', 'asks'); action.run(); };
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => node.classList.remove('on', 'asks'), ms);

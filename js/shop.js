@@ -4,6 +4,7 @@ import { PAINT, blockCanvas, patternCanvas, squareCanvas } from './art.js';
 import { BOOSTER, COLORS, EFFECT, PACK, PATTERN, POWER, TIERS, TILE, levelName } from './content.js';
 import { calm, coinArt, rnd } from './fx.js';
 import { PACK_LOOK, icon, packArt, sticker } from './icons.js';
+import { art, paintTitles, sparkles } from './looks.js';
 import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
 import { $, $$, bump, chip, closeCover, colorsOf, fillShelf, fmt, middle, move, openCover, tag, toast, wire, wireShelf, words } from './ui.js';
@@ -15,6 +16,11 @@ export class Shop {
     this.root = $('#shop');
     this.node = { coins: $('#purse'), ahead: $('#ahead'), next: $('#next'), shelf: $('#owned'), tiles: $('#offers'), extras: $('#extras'), deck: $('#deck') };
     $('.pic', this.node.ahead).innerHTML = icon('pause');
+    // The sign hangs on two ropes, with a star either side of the word and a glint that runs across it.
+    this.sign = $('.shopsign', this.root);
+    this.sign.insertAdjacentHTML('afterbegin', `<span class="pip l">${art('pip')}</span>`);
+    this.sign.insertAdjacentHTML('beforeend', `<span class="pip r">${art('pip')}</span><i class="glint"><i></i></i><i class="spark"></i>`);
+    this.root.insertAdjacentHTML('afterbegin', sparkles(14, 21));
     this.token = 0;
     wire(this.root, {
       look: (what) => this.look(what),
@@ -38,6 +44,7 @@ export class Shop {
   enter(run) {
     this.run = run;
     this.picked = null;
+    paintTitles(this.sign);
     this.paint();
     // A pack that was open when the game was closed is still waiting to be picked from.
     if (run.pack) this.ceremony(); else this.arrive();
@@ -69,7 +76,7 @@ export class Shop {
     n.tiles.innerHTML = run.shop.offers.map((o, i) => {
       const def = TILE[o.id];
       return `<button class="item ${o.sold ? 'sold' : ''}" data-do="look" data-arg="tile:${i}" aria-label="${def.name}, ${TIERS[def.tier]} tile, ${o.price} coins"><span class="sway" style="--d:${-i * 0.8}s"><span class="card t${def.tier}" style="${colorsOf(o.id)}"><span class="face"><span class="art">${sticker(o.id)}</span><b>${def.name}</b></span></span></span>${tag(o.price, poor(o.price))}</button>`;
-    }).join('') + `<div class="reroll"><button class="candy ${poor(cost) ? 'off' : ''}" data-do="reroll" data-quiet aria-label="Swap both tiles for ${cost} coins">${icon('reroll')}</button>${tag(cost, poor(cost))}</div>`;
+    }).join('') + `<div class="reroll"><button class="candy ${poor(cost) ? 'off' : ''}" data-do="reroll" data-quiet aria-label="Swap both tiles for ${cost} coins">${art('sync')}<small>Reroll</small></button>${tag(cost, poor(cost))}</div>`;
 
     const offer = run.offer;
     const price = offer ? E.powerPrice(run) : 0;
@@ -84,7 +91,7 @@ export class Shop {
     for (const own of $$('.tile', this.node.shelf)) own.classList.toggle('on', picked === (own.dataset.tile ? `own:${own.dataset.tile}` : `booster:${own.dataset.booster}`));
     const it = picked && this.describe(picked);
     if (!it) {
-      deck.innerHTML = `<div class="idle"><p>${run.coins > 2 ? 'Tap anything to see what it does' : 'All spent! Ready for the next one?'}</p><div class="nav"><button class="candy blue knob" data-do="bag" aria-label="Your bag">${icon('bag')}</button><button class="candy go big" data-do="next"><span>Next level</span></button></div></div>`;
+      deck.innerHTML = `<div class="idle"><p>${run.coins > 2 ? 'Tap an item to see what it does' : 'All spent! Ready for the next one?'}</p><div class="nav"><button class="candy blue knob" data-do="bag" aria-label="Your bag">${art('bag')}</button><button class="candy go big" data-do="next"><span>Next level</span>${art('chevron')}</button></div></div>`;
       return;
     }
     const sell = /^(own|booster):/.test(picked);
@@ -225,7 +232,7 @@ export class Shop {
     this.spend(button);
     sound.swap();
     const { token } = this;
-    move($('.icon', button), [{ transform: 'rotate(0)' }, { transform: 'rotate(720deg)' }], { duration: 620, easing: 'ease-out' });
+    move($('.art', button), [{ transform: 'rotate(0)' }, { transform: 'rotate(720deg)' }], { duration: 620, easing: 'ease-out' });
     const old = $$('.item', this.node.tiles);
     await Promise.all(old.map((node, i) => move(node, [{ transform: 'none', opacity: 1 }, { transform: `translate(${-40 + i * 30}px, 260px) rotate(${-40 + i * 60}deg)`, opacity: 0 }], { duration: 260, delay: i * 50, easing: 'ease-in', fill: 'forwards' }).finished.catch(() => {})));
     if (token !== this.token) return;

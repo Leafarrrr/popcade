@@ -14,6 +14,22 @@ export const PAINT = [
 export const GREY = { name: 'grey', hi: '#eef1f8', lite: '#c9d0e0', base: '#a7b1c7', dark: '#7a86a1', deep: '#4b5570' };
 export const paintOf = (c) => PAINT[c] || GREY;
 
+/**
+ * The painted pictures that canvases draw: a block of each color, the special squares and the coin.
+ * They load at the start. Until one is here, the drawn look stands in for it.
+ */
+export const PIC = {};
+const PIC_FILES = {
+  red: 'blocks/red', yellow: 'blocks/yellow', green: 'blocks/green', blue: 'blocks/cyan', purple: 'blocks/purple',
+  rainbow: 'blocks/rainbow', stone: 'blocks/stone', empty: 'blocks/empty', slime: 'bosses/slimeball', coin: 'icons/coin',
+};
+export const picsReady = Promise.all(Object.entries(PIC_FILES).map(([name, file]) => new Promise((done) => {
+  const img = new Image();
+  img.onload = () => { PIC[name] = img; done(); };
+  img.onerror = () => done();
+  img.src = `img/${file}.webp`;
+}))).then(() => cache.clear());
+
 // iPhones that stopped at iOS 15 can't draw rounded boxes by themselves.
 CanvasRenderingContext2D.prototype.roundRect ??= function roundRect(x, y, w, h, radius) {
   const r = Math.min(radius, w / 2, h / 2);
@@ -73,8 +89,10 @@ const DOTS = [[0.24, 0.3, 0.09], [0.7, 0.22, 0.06], [0.78, 0.62, 0.1], [0.36, 0.
 const TWINKLES = [[0.3, 0.28, 0.2, '#fff'], [0.72, 0.36, 0.15, '#fff6b0'], [0.48, 0.62, 0.22, '#fff'], [0.22, 0.72, 0.12, '#ffd1f3'], [0.78, 0.74, 0.16, '#fff'], [0.54, 0.16, 0.1, '#d6fbff']];
 
 function paintSquare(g, s, { c, g: effect, k, hp }) {
-  if (k === 'slime') { paintSlime(g, s); return; }
-  if (k === 'stone') { paintStone(g, s, hp); return; }
+  if (k === 'slime') { if (PIC.slime) g.drawImage(PIC.slime, s * 0.03, s * 0.02, s * 0.94, s * 0.96); else paintSlime(g, s); return; }
+  if (k === 'stone') { if (PIC.stone) paintStonePic(g, s, hp); else paintStone(g, s, hp); return; }
+  const pic = effect === 'rainbow' ? PIC.rainbow : PIC[PAINT[c]?.name];
+  if (pic) { paintPicSquare(g, s, pic, c, effect); return; }
 
   const p = paintOf(c);
   const pad = s * 0.022;
@@ -122,12 +140,40 @@ function paintSquare(g, s, { c, g: effect, k, hp }) {
 
   if (effect === 'glitter') for (const [x, y, z, col] of TWINKLES) { g.fillStyle = col; sparkle(g, x0 + x * w, y0 + y * h, z * s); }
 
+  // A shape for each color, for players who tell colors apart less easily. Effects with a picture of
+  // their own get a small one in the corner.
+  if (symbols && PAINT[c] && effect !== 'rainbow') {
+    const big = !effect || effect === 'glitter' || effect === 'jelly';
+    symbol(g, c, big ? fx + fw / 2 : fx + fw * 0.8, big ? fy + fh / 2 : fy + fh * 0.8, (big ? 0.27 : 0.15) * s, p.deep);
+  }
+
   // Wet highlight in the corner
   g.globalAlpha = 0.95;
   g.strokeStyle = '#fff'; g.lineCap = 'round'; g.lineWidth = s * 0.055;
   g.beginPath(); g.moveTo(x0 + s * 0.085, y0 + s * 0.25); g.quadraticCurveTo(x0 + s * 0.085, y0 + s * 0.085, x0 + s * 0.25, y0 + s * 0.085); g.stroke();
   g.beginPath(); g.moveTo(x0 + s * 0.37, y0 + s * 0.082); g.lineTo(x0 + s * 0.39, y0 + s * 0.082); g.stroke();
   g.restore();
+}
+
+let symbols = false;
+/** Shapes on the blocks: a circle on red, a triangle on yellow, a square on green, a diamond on blue, a star on purple. */
+export function setSymbols(on) {
+  if (symbols === on) return;
+  symbols = on;
+  cache.clear();
+}
+
+function symbol(g, c, x, y, r, edge) {
+  g.beginPath();
+  if (c === 0) g.arc(x, y, r * 0.86, 0, Math.PI * 2);
+  else if (c === 1) poly(g, [[x, y - r], [x + r * 1.05, y + r * 0.78], [x - r * 1.05, y + r * 0.78]]);
+  else if (c === 2) g.rect(x - r * 0.78, y - r * 0.78, r * 1.56, r * 1.56);
+  else if (c === 3) poly(g, [[x, y - r * 1.05], [x + r * 0.9, y], [x, y + r * 1.05], [x - r * 0.9, y]]);
+  else star(g, x, y + r * 0.08, r * 1.12);
+  g.lineJoin = 'round';
+  g.strokeStyle = edge; g.lineWidth = r * 0.62; g.stroke();
+  g.fillStyle = 'rgba(255,255,255,.4)'; g.fill();
+  g.strokeStyle = '#fff'; g.lineWidth = r * 0.3; g.stroke();
 }
 
 function paintEffect(g, effect, p, x, y, w, h) {
@@ -167,6 +213,79 @@ function paintEffect(g, effect, p, x, y, w, h) {
   }
 }
 
+// Where the flat top of a block is in its picture, as parts of the square.
+const TOP = [0.15, 0.13, 0.7, 0.58];
+
+/** A block from its picture. An effect leaves the block its color and adds its mark on top. */
+function paintPicSquare(g, s, pic, c, effect) {
+  const m = s * 0.025;
+  g.drawImage(pic, m, m, s - m * 2, s - m * 2);
+  const p = paintOf(c);
+  const [fx, fy, fw, fh] = TOP.map((v) => v * s);
+  if (effect && effect !== 'rainbow') {
+    g.save();
+    box(g, fx, fy, fw, fh, s * 0.1); g.clip();
+    paintMark(g, effect, p, fx, fy, fw, fh);
+    g.restore();
+  }
+  if (effect === 'glitter') for (const [x, y, z, col] of TWINKLES) { g.fillStyle = col; sparkle(g, s * (0.08 + x * 0.84), s * (0.08 + y * 0.8), z * s * 0.9); }
+  if (symbols && PAINT[c] && effect !== 'rainbow') {
+    const big = !effect || effect === 'glitter' || effect === 'jelly';
+    symbol(g, c, big ? fx + fw / 2 : fx + fw * 0.82, big ? fy + fh * 0.55 : fy + fh * 0.84, (big ? 0.25 : 0.14) * s, p.deep);
+  }
+}
+
+/** The marks of the effects, drawn over a block's own color. */
+function paintMark(g, effect, p, x, y, w, h) {
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  if (effect === 'gem') {
+    const rim = [[x, y], [cx, y], [x + w, y], [x + w, cy], [x + w, y + h], [cx, y + h], [x, y + h], [x, cy]];
+    const shade = [0.5, 0.36, 0.12, 0, 0, 0.06, 0.22, 0.4];
+    rim.forEach((a, i) => {
+      poly(g, [a, rim[(i + 1) % 8], [cx, cy]]);
+      g.fillStyle = i === 3 || i === 4 ? 'rgba(20,24,74,.2)' : `rgba(255,255,255,${shade[i]})`; g.fill();
+    });
+    const d = Math.min(w, h) * 0.34;
+    poly(g, [[cx, cy - d], [cx + d, cy], [cx, cy + d], [cx - d, cy]]);
+    g.fillStyle = p.hi; g.fill(); g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = w * 0.04; g.stroke();
+    g.fillStyle = '#fff'; sparkle(g, x + w * 0.78, y + h * 0.24, w * 0.24);
+  } else if (effect === 'zap') {
+    const pts = [[0.6, 0.02], [0.2, 0.58], [0.46, 0.58], [0.38, 0.98], [0.82, 0.4], [0.55, 0.4], [0.72, 0.02]].map(([a, b]) => [x + (0.12 + a * 0.76) * w, y + b * h]);
+    g.lineJoin = 'round';
+    poly(g, pts); g.strokeStyle = INK; g.lineWidth = w * 0.13; g.stroke();
+    g.fillStyle = fade(g, y, y + h, '#fffbd0', '#ffd21a'); g.fill();
+  } else if (effect === 'lucky') {
+    const r = Math.min(w, h) * 0.44;
+    g.beginPath(); g.arc(cx, cy + r * 0.12, r * 1.06, 0, 7); g.fillStyle = INK; g.fill();
+    g.beginPath(); g.arc(cx, cy + r * 0.06, r, 0, 7); g.fillStyle = '#c57400'; g.fill();
+    g.beginPath(); g.arc(cx, cy - r * 0.04, r, 0, 7); g.fillStyle = fade(g, cy - r, cy + r, '#fff3a0', '#ffb800'); g.fill();
+    star(g, cx, cy, r * 0.62); g.lineJoin = 'round'; g.fillStyle = g.strokeStyle = '#e07b00'; g.lineWidth = r * 0.12; g.stroke(); g.fill();
+  } else if (effect === 'jelly') {
+    g.fillStyle = fade(g, y, y + h, 'rgba(255,255,255,.5)', 'rgba(255,255,255,.1)'); g.fillRect(x, y, w, h);
+    for (const [a, b, z] of DOTS) {
+      g.beginPath(); g.arc(x + a * w, y + b * h, z * w * 1.5, 0, 7);
+      g.fillStyle = 'rgba(255,255,255,.45)'; g.fill();
+      g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = w * 0.035; g.stroke();
+    }
+  }
+}
+
+/** A stone from its picture. Hit once, it shows deep cracks: one more clear breaks it. */
+function paintStonePic(g, s, hp) {
+  const m = s * 0.025;
+  g.drawImage(PIC.stone, m, m, s - m * 2, s - m * 2);
+  if (hp !== 1) return;
+  g.save();
+  box(g, s * 0.07, s * 0.07, s * 0.86, s * 0.86, s * 0.18); g.clip();
+  g.fillStyle = 'rgba(20,24,74,.18)'; g.fillRect(0, 0, s, s);
+  g.lineJoin = g.lineCap = 'round';
+  const crack = () => { g.beginPath(); g.moveTo(s * 0.12, s * 0.3); g.lineTo(s * 0.4, s * 0.42); g.lineTo(s * 0.33, s * 0.62); g.lineTo(s * 0.6, s * 0.74); g.lineTo(s * 0.56, s * 0.95); g.moveTo(s * 0.4, s * 0.42); g.lineTo(s * 0.7, s * 0.3); g.lineTo(s * 0.92, s * 0.4); };
+  crack(); g.strokeStyle = INK; g.lineWidth = s * 0.075; g.stroke();
+  crack(); g.strokeStyle = '#4b5570'; g.lineWidth = s * 0.03; g.stroke();
+  g.restore();
+}
+
 function eye(g, x, y, r) {
   g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
   g.fillStyle = INK; g.beginPath(); g.arc(x + r * 0.2, y + r * 0.22, r * 0.58, 0, 7); g.fill();
@@ -202,7 +321,7 @@ const cache = new Map();
 /** A ready-drawn square, `s` device pixels wide. */
 export function square(cell, s) {
   const size = Math.max(4, Math.round(s));
-  const key = `${cell.c}|${cell.g || ''}|${cell.k || ''}|${cell.hp || ''}|${size}`;
+  const key = `${cell.c}|${cell.g || ''}|${cell.k || ''}|${cell.hp || ''}|${size}|${symbols ? 1 : 0}`;
   let canvas = cache.get(key);
   if (!canvas) {
     canvas = document.createElement('canvas');
@@ -296,6 +415,7 @@ export function paintCabinet(g, map, cell, pad) {
     const [r, c] = [Math.floor(i / 8), i % 8];
     const [x, y] = [pad + c * cell + gap, pad + r * cell + gap];
     const bonus = map.stars.has(i);
+    if (!bonus && PIC.empty) { g.drawImage(PIC.empty, x, y, s, s); continue; }
     g.fillStyle = bonus ? '#5c2d06' : '#121850'; box(g, x, y, s, s, cell * 0.19); g.fill();
     g.fillStyle = bonus ? '#a85f10' : (c + r) % 2 ? '#232d7e' : '#202973'; box(g, x, y + s * 0.07, s, s * 0.93, cell * 0.19); g.fill();
     if (bonus) { star(g, x + s / 2, y + s * 0.55, s * 0.34); g.lineJoin = 'round'; g.fillStyle = g.strokeStyle = '#ffd23a'; g.lineWidth = s * 0.08; g.stroke(); g.fill(); }

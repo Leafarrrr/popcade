@@ -5,6 +5,7 @@ let ctx = null;
 let out = null;
 let noise = null;
 let enabled = true;
+let volume = 0.8;
 
 function start() {
   if (ctx || !enabled) return;
@@ -21,7 +22,7 @@ function start() {
   squash.attack.value = 0.003;
   squash.release.value = 0.14;
   out = ctx.createGain();
-  out.gain.value = 0.8;
+  out.gain.value = volume;
   out.connect(squash).connect(ctx.destination);
   noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
   const data = noise.getChannelData(0);
@@ -87,7 +88,12 @@ export const sound = {
     if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
   },
   get on() { return enabled; },
-  setOn(on) { enabled = on; if (on) this.unlock(); },
+  /** From 0 (silent) to 1 (loudest). Sound itself starts with the next touch. */
+  setVolume(v) {
+    volume = v;
+    enabled = v > 0;
+    if (out) out.gain.setTargetAtTime(v, ctx.currentTime, 0.015);
+  },
   sleep() { if (ctx) ctx.suspend().catch(() => {}); },
   wake() { if (ctx && enabled) ctx.resume().catch(() => {}); },
 
@@ -144,12 +150,37 @@ export const sound = {
   lose() { [5, 4, 2, 0].forEach((n, i) => { bell(note(n, 261.6), { wait: i * 0.17, v: 0.16, decay: 0.4 }); tone({ f: note(n, 130.8), wait: i * 0.17, decay: 0.18, v: 0.08, type: 'triangle' }); }); },
 };
 
+// iPhones have no vibrate(), but newer ones give a little tap when a switch control flips.
+// A hidden one is flipped for each buzz. Where that does nothing, nothing happens.
+const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let toggle = null;
+let tapped = 0;
+function tap() {
+  if (performance.now() - tapped < 60) return;
+  tapped = performance.now();
+  if (!toggle) {
+    toggle = document.createElement('label');
+    toggle.setAttribute('aria-hidden', 'true');
+    toggle.style.display = 'none';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.setAttribute('switch', '');
+    toggle.append(input);
+    document.head.append(toggle);
+  }
+  toggle.click();
+}
+
 /** Short vibration, where the phone supports it. */
 export const buzz = {
   on: true,
+  can: !!navigator.vibrate || apple,
   go(pattern) {
     // Browsers refuse, and complain, until the player has touched the page.
-    if (!this.on || !navigator.vibrate || navigator.userActivation?.hasBeenActive === false) return;
-    try { navigator.vibrate(pattern); } catch { /* ignore */ }
+    if (!this.on || navigator.userActivation?.hasBeenActive === false) return;
+    try {
+      if (navigator.vibrate) navigator.vibrate(pattern);
+      else if (apple) tap();
+    } catch { /* ignore */ }
   },
 };

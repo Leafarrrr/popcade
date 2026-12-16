@@ -1,15 +1,17 @@
 // Every sheet and full-color screen outside the board and the shop.
 import * as E from './engine.js';
-import { blockCanvas, mapCanvas, patternCanvas } from './art.js';
+import { PAINT, blockCanvas, mapCanvas, patternCanvas, square } from './art.js';
 import {
   BOOSTER, BOSSES, COLORS, EFFECT, FINAL_BOSS, LAST_STAGE, PATTERNS, POWER, POWERS, TIERS, TILE, TILES, TOKENS,
   levelName, tokenRules,
 } from './content.js';
+import { calm } from './fx.js';
 import { icon, sticker, tokenArt } from './icons.js';
-import { MAPS } from './maps.js';
+import { art, bigStar, boardPreview, cloud, hands, island, mapBadge, mascot, note, padlock, paintTitles, pointer, sparkles, title } from './looks.js';
+import { MAP, MAPS } from './maps.js';
 import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
-import { dailyText, eraseAll, isOpen, loadRun, meta, saveMeta, today, topToken } from './store.js';
+import { SPEEDS, dailyText, eraseAll, isOpen, loadRun, meta, saveMeta, today, topToken } from './store.js';
 import { $, $$, bump, chip, closeCover, closeSheet, coverOpen, fmt, fmtBoost, middle, move, openCover, openSheet, plural, toast, words } from './ui.js';
 
 const when = (run) => levelName(run.stage, run.round);
@@ -175,16 +177,37 @@ export function setup(app) {
 
 // ================================================================ before a level
 
+/** The start of a stage: where the run is, the three levels ahead and what the boss will do. */
 export function stageIntro(app) {
   const { run } = app;
-  const stop = (r) => `<div class="stop ${r === 0 ? 'now' : ''}" style="--i:${r}"><b class="fat">${levelName(run.stage, r)}</b><span class="pic">${r < 2 ? icon('star') : sticker(run.boss.id)}</span><small>Goal</small><strong>${fmt(E.goalOf(run, r))}</strong></div>`;
-  openCover('stage', `
-    <h2 class="fat headline">Stage ${run.stage}</h2>
-    <p class="say">${tokenArt(run.difficulty)} ${run.daily ? 'Daily run' : run.stage <= LAST_STAGE ? `${run.stage} of ${LAST_STAGE}` : 'Endless'} · ${E.mapOf(run).name}</p>
-    <div class="path">${stop(0)}${stop(1)}${stop(2)}</div>
-    <div class="told"><span>The boss is <b class="k-g">${E.bossName(run.boss)}</b>.<br>${E.bossLines(run).join(' ')}</span></div>
-    <button class="candy go big" data-do="go"><span>Let’s go!</span></button>`, { go: () => app.begin() });
-  for (let i = 0; i < 3; i++) setTimeout(() => { if (coverOpen()) sound.flip(i); }, 260 + i * 130);
+  const map = E.mapOf(run);
+  const endless = run.stage > LAST_STAGE;
+  const where = run.daily ? 'Daily run' : endless ? 'Endless' : `${run.stage} of ${LAST_STAGE}`;
+  const track = endless ? '' : `<div class="road" aria-label="Stage ${run.stage} of ${LAST_STAGE}">${Array.from({ length: LAST_STAGE }, (_, i) => {
+    const state = i + 1 < run.stage ? 'done' : i + 1 === run.stage ? 'now' : '';
+    return `${i ? `<i class="join ${i + 1 <= run.stage ? 'done' : ''}" style="--i:${i}"></i>` : ''}<b class="node ${state}" style="--i:${i}">${state === 'done' ? art('tick') : state === 'now' ? art('star') : ''}</b>`;
+  }).join('')}</div>`;
+  const card = (r) => `<div class="lvl ${r === 0 ? 'now' : ''} ${r === 2 ? 'foe' : ''}" style="--i:${r}"><b class="name">${levelName(run.stage, r)}</b><span class="pic">${r === 2 ? sticker(run.boss.id) : bigStar(r ? 'gold' : 'silver')}</span><small>Goal</small><strong>${fmt(E.goalOf(run, r))}</strong></div>`;
+  const cover = openCover('stage', `
+    <div class="deco sky">${cloud('c1')}${cloud('c2')}${cloud('c3')}</div>${sparkles(16, 3)}
+    <div class="deco ground">${cloud('g0', true)}${cloud('g1', true)}${cloud('g2', true)}${cloud('g3', true)}</div>
+    <div class="deco isles"><span class="isle i1">${island(1)}</span><span class="isle i2">${island(2)}</span><span class="isle i3">${island(3)}</span><span class="isle i4">${island('flag')}</span></div>
+    ${title([['Stage', 'white'], [String(run.stage), 'gold']])}
+    <p class="stagepill">${tokenArt(run.difficulty)}<span>${where} · ${map.name}</span></p>
+    ${track}
+    <div class="lvls">${pointer()}${card(0)}${card(1)}${card(2)}</div>
+    <div class="bosscard"><span class="mini"></span><div><p><em>Boss</em><b>${E.bossName(run.boss)}</b></p><span class="tell">${E.bossLines(run).join(' ')}</span></div></div>
+    <button class="candy go big" data-do="go"><span>Let’s go!</span>${art('chevron')}</button>`, { go: () => app.begin() }, 0.16);
+  paintTitles(cover);
+  const box = $('.mini', cover);
+  const mini = boardPreview(map, run.boss.quirks, `${run.seed}:${run.stage}`, Math.max(40, box.clientWidth - 4));
+  if (run.boss.quirks.includes('dizzy')) mini.classList.add('dizzy');
+  if (!run.boss.quirks.some((q) => q === 'blockhead' || q === 'frame')) box.insertAdjacentHTML('beforeend', `<span class="who">${sticker(run.boss.id)}</span>`);
+  box.prepend(mini);
+  const later = (ms, fn) => setTimeout(() => { if (cover.classList.contains('stage')) fn(); }, calm() ? 0 : ms);
+  for (let i = 1; i < Math.min(run.stage, LAST_STAGE + 1); i++) later(260 + i * 80, () => sound.count(i));
+  later(300 + Math.min(run.stage, LAST_STAGE) * 80, () => sound.level());
+  for (let i = 0; i < 3; i++) later(560 + i * 130, () => sound.flip(i));
 }
 
 export function bossIntro(app) {
@@ -233,44 +256,122 @@ export function cleared(app) {
 
 // ================================================================ the end of a run
 
-function results(run) {
-  const { stats: s, before = {} } = run;
-  const box = (value, label, record) => `<div class="${record ? 'record' : ''}"><b>${value}</b><small>${record ? 'New best!' : label}</small></div>`;
-  return `<div class="stats">
-      ${box(when(run), 'Level', run.stage > 1 && run.stage > (before.stage || 0))}
-      ${box(fmt(s.best), 'Best pop', s.best > 0 && before.clear > 0 && s.best > before.clear)}
-      ${box(fmt(s.lines), 'Lines')}
-      ${box(s.superpops, s.superpops === 1 ? 'Superpop' : 'Superpops')}
-    </div>
-    ${run.tiles.length ? `<div class="lineup">${run.tiles.map((t) => chip(t.id, `t${TILE[t.id].tier}`)).join('')}</div>` : ''}`;
+/** The banner at the bottom of the panel: a token or map this run opened, or else the next map to aim for. */
+function unlockBanner(run, won) {
+  const glint = '<span class="glint"><i class="shine"></i></span>';
+  if (won && run.opened) {
+    const map = E.mapOf(run);
+    return `<div class="unlock new token">${glint}<span class="thumb coin">${tokenArt(run.opened)}</span><span class="what"><small>New token unlocked</small><b>${tokenOf(run.opened).name}</b><em>on ${map.name}</em></span><span class="medal">${bigStar('gold')}</span></div>`;
+  }
+  const opened = run.unlocked?.length ? MAP[run.unlocked[run.unlocked.length - 1]] : null;
+  const map = opened || MAPS.find((m) => !isOpen(m));
+  if (!map) return '';
+  return `<div class="unlock ${opened ? 'new' : 'next'}" data-map="${map.id}">${glint}<span class="thumb" style="--a:${map.back[0]};--b:${map.back[1]}"><span class="face"></span>${padlock()}</span>
+    <span class="what"><small>${opened ? 'New map unlocked' : 'Next map'}</small><b>${map.name}</b><em>${opened ? `${map.w} × ${map.h} board` : map.unlock.text}</em></span>
+    <span class="medal">${bigStar(opened ? 'gold' : 'silver')}</span></div>`;
 }
+
+/** The panel of the last two screens: where the run got to, how it scored, and what it opened. */
+function summary(run, won) {
+  const { stats: s, before = {} } = run;
+  const map = E.mapOf(run);
+  const { score, goal } = run.level || { score: s.score, goal: s.score };
+  const record = s.best > 0 && before.clear > 0 && s.best > before.clear;
+  const seed = run.daily ? run.daily.slice(5).replace('-', '/') : run.seed;
+  const row = (i, pic, label, value, extra = '') => `<li style="--i:${i}">${art(pic)}<span>${label}</span>${value}${extra}</li>`;
+  return `<section class="slab tally">${hands()}
+    <p class="where">${mapBadge(map.id)}<span>${map.name}</span><i></i><span>${won ? `Stage ${run.stage}` : `Level ${when(run)}`}</span></p>
+    <h3 class="why">${won ? 'Block King beaten!' : 'Out of trays!'}</h3>
+    <div class="meter ${won ? 'full' : ''}" role="img" aria-label="${fmt(score)} of ${fmt(goal)}"><i style="--p:${Math.min(1, goal ? score / goal : 1).toFixed(3)}"></i><span><b data-count="${score}">0</b>&nbsp;/&nbsp;${fmt(goal)}</span></div>
+    <ul class="facts">
+      ${row(0, 'trophy', 'Best clear', `<b class="gold" data-count="${s.best}">0</b>`, record ? '<em class="best">New best!</em>' : '')}
+      ${row(1, 'lines', 'Lines cleared', `<b data-count="${s.lines}">0</b>`)}
+      ${row(2, 'sweeps', 'Clean sweeps', `<b data-count="${s.sweeps || 0}">0</b>`)}
+      ${row(3, 'dice', run.daily ? 'Daily' : 'Seed', `<b class="seed">${seed}</b>`, run.daily ? '' : `<button class="copy" data-do="copy" data-arg="${seed}" aria-label="Copy the seed">${art('copy')}</button>`)}
+    </ul>
+    ${unlockBanner(run, won)}</section>`;
+}
+
+/** Numbers count up from zero, and the meter fills. */
+function tallyUp(cover, delay) {
+  for (const node of $$('[data-count]', cover)) {
+    const to = Number(node.dataset.count);
+    if (calm()) { node.textContent = fmt(to); continue; }
+    const start = performance.now() + delay;
+    const step = (now) => {
+      if (!node.isConnected) return;
+      const p = Math.min(1, Math.max(0, (now - start) / 750));
+      node.textContent = fmt(Math.round(to * (1 - (1 - p) ** 3)));
+      if (p < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+  const face = $('.unlock .face', cover);
+  if (face) face.append(mapCanvas(MAP[$('.unlock', cover).dataset.map], face.clientWidth || 52, face.clientHeight || 64));
+  const banner = $('.unlock', cover);
+  if (banner?.classList.contains('new')) setTimeout(() => { if (banner.isConnected) { sound.level(2); buzz.go([10, 40, 20]); } }, calm() ? 0 : 1700);
+}
+
+async function copy(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(`Seed <b>${text}</b> copied!`);
+  } catch {
+    toast(`Your seed is <b>${text}</b>`);
+  }
+}
+
+/** A purple and a blue block float beside the mascot. */
+function toys(cover) {
+  const [l, r] = $$('.toy', cover);
+  l?.append(blockCanvas({ shape: 'c2', color: 4 }, 74, 2));
+  r?.append(blockCanvas({ shape: 'q2', color: 3 }, 74, 2));
+}
+const orbit = () => `<span class="orbit"><i class="ring"></i>${[0, 1, 2, 3].map((k) => `<span class="ox" style="--d:${(-k * 1.4).toFixed(2)}s"><span class="oy">${art('star')}</span></span>`).join('')}</span>`;
 
 export function over(app) {
   const { run } = app;
-  const { score, goal } = run.level;
-  openCover('sour', `
-    <h2 class="fat headline">Out of trays!</h2><p class="say">You scored ${fmt(score)} of ${fmt(goal)} at level ${when(run)}.</p>${results(run)}
-    <div class="acts"><button class="candy blue" data-do="title"><span>Title</span></button>${run.daily
-    ? `<button class="candy go" data-do="share">${icon('share')}<span>Share</span></button>`
-    : '<button class="candy go" data-do="again"><span>New run</span></button>'}</div>`, {
+  const cover = openCover('runover', `
+    ${sparkles(20, 11)}
+    ${title([['Run', 'white'], ['over', 'gold']])}
+    <div class="ro-hero"><span class="toy l"></span><span class="toy r"></span>${orbit()}${mascot('sad')}</div>
+    ${summary(run, false)}
+    <div class="ends">${run.daily
+    ? `<button class="candy go soft wide" data-do="share">${icon('share')}<span>Share</span></button>`
+    : `<button class="candy go soft wide" data-do="retry">${art('retry')}<span>Retry same seed</span></button>`}
+      <div class="duo"><button class="candy blue soft" data-do="title"><span>Main menu</span></button><button class="candy blue soft" data-do="again"><span>New run</span></button></div></div>`, {
     title: () => app.quit(),
     again: () => app.quit(() => setup(app)),
+    retry: () => app.start({ map: run.map, difficulty: run.difficulty, seed: run.seed }),
     share: () => share(dailyText(run.daily, meta.daily[run.daily])),
-  }, 0.14);
+    copy: (seed) => copy(seed),
+  }, 0.16);
+  paintTitles(cover);
+  toys(cover);
+  tallyUp(cover, 700);
+  sound.lose();
 }
 
 export function victory(app) {
   const { run } = app;
-  const next = run.opened ? `You can play ${E.mapOf(run).name} with the ${tokenOf(run.opened).name} now!` : '';
-  openCover('win super final', `
-    <h2 class="fat headline">You win!</h2><span class="boss beaten">${sticker('king')}</span>
-    <p class="say">The Block King is beaten. ${next}</p>${results(run)}
-    <div class="acts"><button class="candy blue" data-do="finish"><span>Finish</span></button><button class="candy go" data-do="more"><span>Keep going</span></button></div>
-    ${run.daily ? `<button class="link" data-do="share">Share your result</button>` : ''}`, {
+  const cover = openCover('runover victory', `
+    ${sparkles(24, 5)}
+    ${title([['You', 'white'], ['win!', 'gold']])}
+    <div class="ro-hero"><span class="toy l"></span><span class="toy r"></span>${mascot('win')}</div>
+    ${summary(run, true)}
+    <div class="ends"><button class="candy go soft wide" data-do="more">${icon('play')}<span>Keep going</span></button>
+      <div class="duo"><button class="candy blue soft" data-do="finish"><span>Main menu</span></button>${run.daily
+    ? `<button class="candy blue soft" data-do="share">${icon('share')}<span>Share</span></button>`
+    : '<button class="candy blue soft" data-do="again"><span>New run</span></button>'}</div></div>`, {
     finish: () => app.finish(),
+    again: () => app.finish(() => setup(app)),
     more: () => app.endless(),
     share: () => share(dailyText(run.daily, meta.daily[run.daily])),
+    copy: (seed) => copy(seed),
   }, 0.3);
+  paintTitles(cover);
+  toys(cover);
+  tallyUp(cover, 700);
   app.fx.confetti(160);
   sound.goal();
 }
@@ -364,7 +465,7 @@ export function tileSheet(app, uid, again = false) {
   const def = TILE[tile.id];
   const at = run.tiles.indexOf(tile);
   const shift = (dir) => { if (E.moveTile(run, uid, Number(dir))) { app.save(); app.play.paintShelf(); tileSheet(app, uid, true); } };
-  openSheet(def.name, `<div class="hero">${chip(tile.id, `t${def.tier}`)}<span class="kind t${def.tier}">${TIERS[def.tier]} tile</span></div><p class="big">${words(E.tileText(tile, run))}</p>
+  openSheet(def.name, `<div class="ro-hero">${chip(tile.id, `t${def.tier}`)}<span class="kind t${def.tier}">${TIERS[def.tier]} tile</span></div><p class="big">${words(E.tileText(tile, run))}</p>
     ${tile.lent ? '<p class="lead">Snatcher has it. You get it back after this level.</p>' : ''}
     ${run.tiles.length > 1 ? `<div class="shift"><button class="candy knob ${at ? '' : 'off'}" data-do="shift" data-arg="-1" aria-label="Move left">${icon('left')}</button><p>Tiles work from left to right. Drag them on the shelf to change the order.</p><button class="candy knob ${at < run.tiles.length - 1 ? '' : 'off'}" data-do="shift" data-arg="1" aria-label="Move right">${icon('right')}</button></div>` : ''}`, {
     onDismiss: () => app.refresh(), cls: again ? 'still' : '', actions: { shift },
@@ -376,7 +477,7 @@ export function boosterSheet(app, i) {
   const def = BOOSTER[run.boosters[i]];
   if (!def) return;
   const usable = E.canUse(run, i);
-  openSheet(def.name, `<div class="hero">${chip(def.id, 'round')}<span class="kind">Booster, one use</span></div><p class="big">${words(def.text)}</p>
+  openSheet(def.name, `<div class="ro-hero">${chip(def.id, 'round')}<span class="kind">Booster, one use</span></div><p class="big">${words(def.text)}</p>
     <button class="candy go ${usable ? '' : 'off'}" data-do="use" data-quiet><span>Use it</span></button>`, {
     onDismiss: () => app.refresh(),
     actions: { use: () => { if (!usable) { sound.deny(); toast('You can’t use this right now.'); return; } closeSheet(); app.play.useOrAim(i); } },
@@ -408,26 +509,137 @@ export function menu(app) {
   });
 }
 
+/** Settings fill the screen. `back` runs once it closes, for example to show the pause menu again. */
 export function settings(app, back = () => {}) {
-  const rows = [
-    ['sound', 'Sound'], ...(navigator.vibrate ? [['buzz', 'Vibration']] : []),
-    ['fast', 'Fast scoring'], ['calm', 'Less motion'],
-  ];
-  openSheet('Settings', `
-    <div class="opts">${rows.map(([key, name]) => `<button role="switch" aria-checked="${!!meta.settings[key]}" data-do="flip" data-arg="${key}"><span>${name}</span><i class="switch"></i></button>`).join('')}</div>
-    <div class="stats"><div><b>${fmt(meta.best.clear)}</b><small>Best pop</small></div><div><b>${meta.best.stage || 1}</b><small>Best stage</small></div><div><b>${fmt(meta.runs)}</b><small>Runs</small></div><div><b>${fmt(meta.wins)}</b><small>Wins</small></div></div>
-    <button class="link" data-do="erase">Erase everything</button>`, {
-    onDismiss: back,
+  const s = meta.settings;
+  const slider = (key, label, pic) => `<div class="slide" data-key="${key}"><p>${art(pic)}<span>${label}</span><b>${s[key]}%</b></p>
+    <div class="track ${key}" role="slider" tabindex="0" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${s[key]}" aria-valuetext="${s[key]}%"><span class="segs">${'<i></i>'.repeat(10)}</span><span class="grip"></span></div></div>`;
+  const toggle = (key, label, pic) => `<button class="toggle" role="switch" aria-checked="${!!s[key]}" data-do="flip" data-arg="${key}" data-quiet>${pic}<span>${label}</span><i class="sw"><em>${s[key] ? 'On' : 'Off'}</em></i></button>`;
+  closeSheet(); // the pause menu, when it was opened from there
+  const cover = openCover('settings', `
+    ${sparkles(18, 5)}<div class="deco puffs">${cloud('p1')}${cloud('p2')}${cloud('p3')}</div>
+    <header class="bar"><button class="candy blue knob back" data-do="back" aria-label="Back">${icon('left')}</button>${title([['Settings', 'white']])}</header>
+    <div class="peek">${note(false)}${note(true)}${mascot('music')}</div>
+    <section class="slab knobs">
+      ${slider('volume', 'Sound volume', 'speaker')}
+      ${slider('shake', 'Screen shake', 'shake')}
+      <hr>
+      <div class="speed"><p>${art('bolt')}<span>Game speed</span></p><div class="speeds" role="radiogroup" aria-label="Game speed">${SPEEDS.map((v) => `<button role="radio" aria-checked="${s.speed === v}" data-do="speed" data-arg="${v}" data-quiet>${v}<small>×</small></button>`).join('')}</div></div>
+      <hr>${toggle('calm', 'Reduce motion', art('feather'))}
+      ${buzz.can ? `<hr>${toggle('buzz', 'Vibration', art('buzz'))}` : ''}
+      <hr>${toggle('symbols', 'Symbols', '<span class="syms"></span>')}
+    </section>
+    <button class="rowbtn" data-do="data">${art('gear')}<span>Game data</span>${art('chevron')}</button>
+    <button class="candy go soft wide done" data-do="back">${art('tick')}<span>Done</span></button>`, {
+    back: () => { closeCover(); back(); },
+    data: () => gameData(),
+    speed: (v, node) => {
+      s.speed = Number(v);
+      saveMeta();
+      app.applySettings();
+      for (const b of $$('.speeds button', cover)) b.setAttribute('aria-checked', b === node);
+      bump(node, 1.15);
+      sound.flip(SPEEDS.indexOf(s.speed));
+      buzz.go(8);
+    },
+    flip: (key, node) => {
+      s[key] = !s[key];
+      saveMeta();
+      app.applySettings();
+      node.setAttribute('aria-checked', s[key]);
+      $('em', node).textContent = s[key] ? 'On' : 'Off';
+      sound[s[key] ? 'tease' : 'back'](2);
+      if (key === 'buzz' && s.buzz) buzz.go(25);
+      if (key === 'symbols') paintSymbols(cover, true);
+    },
+  }, 0.14);
+  paintTitles(cover);
+  paintSymbols(cover, false);
+  $$('.knobs > *', cover).forEach((node, i) => node.style.setProperty('--i', i));
+  for (const track of $$('.track', cover)) wireSlider(track, app, cover);
+  // The mascot nods along, a little faster when the game is.
+  cover.style.setProperty('--beat', `${(0.6 / Math.sqrt(s.speed)).toFixed(2)}s`);
+}
+
+/** The five colors as little blocks, showing their shapes when Symbols is on. */
+function paintSymbols(cover, pop) {
+  const box = $('.syms', cover);
+  if (!box) return;
+  const size = 26;
+  const dpr = Math.min(3, window.devicePixelRatio || 1);
+  box.replaceChildren(...PAINT.map((_, c) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = Math.round(size * dpr);
+    canvas.style.width = canvas.style.height = `${size}px`;
+    canvas.getContext('2d').drawImage(square({ c }, size * dpr), 0, 0);
+    if (pop) move(canvas, [{ transform: 'scale(.4) rotate(-20deg)' }, { transform: 'none' }], { duration: 360, delay: c * 45, fill: 'backwards' });
+    return canvas;
+  }));
+}
+
+/** A row of ten segments with a grip that follows the finger, in steps of 10%. */
+function wireSlider(track, app, cover) {
+  const key = track.classList.contains('volume') ? 'volume' : 'shake';
+  const label = $('b', track.closest('.slide'));
+  const paint = () => {
+    const v = meta.settings[key];
+    $$('.segs i', track).forEach((seg, i) => seg.classList.toggle('on', i < v / 10));
+    track.style.setProperty('--v', v / 100);
+    track.setAttribute('aria-valuenow', v);
+    track.setAttribute('aria-valuetext', `${v}%`);
+    label.textContent = `${v}%`;
+  };
+  const set = (raw) => {
+    const v = Math.max(0, Math.min(100, Math.round(raw / 10) * 10));
+    if (v === meta.settings[key]) return;
+    meta.settings[key] = v;
+    app.applySettings();
+    paint();
+    const seg = $$('.segs i', track)[Math.max(0, v / 10 - 1)];
+    if (v) bump(seg, 1.3, 180);
+    if (key === 'volume') sound.count(v / 10);
+    else if (!calm()) {
+      // A taste of the new shake on the panel itself.
+      const p = (v / 100) * 7;
+      move($('.knobs', cover), [0, 1, -0.9, 0.7, -0.4, 0].map((k, i) => ({ transform: `translate(${k * p}px, ${(i % 2 ? -0.5 : 0.4) * k * p}px)` })), { duration: 300, easing: 'ease-out' });
+    }
+    buzz.go(4);
+  };
+  const at = (e) => {
+    const b = track.getBoundingClientRect();
+    return ((e.clientX - b.left - 4) / (b.width - 8)) * 100 + 5;
+  };
+  track.addEventListener('pointerdown', (e) => {
+    track.setPointerCapture?.(e.pointerId);
+    track.classList.add('held');
+    sound.unlock();
+    set(at(e));
+  });
+  track.addEventListener('pointermove', (e) => { if (track.classList.contains('held')) set(at(e)); });
+  const up = () => { if (!track.classList.contains('held')) return; track.classList.remove('held'); saveMeta(); };
+  track.addEventListener('pointerup', up);
+  track.addEventListener('pointercancel', up);
+  track.addEventListener('lostpointercapture', up);
+  track.addEventListener('keydown', (e) => {
+    const step = { ArrowLeft: -10, ArrowDown: -10, ArrowRight: 10, ArrowUp: 10 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    set(meta.settings[key] + step);
+    saveMeta();
+  });
+  paint();
+}
+
+/** Records, and the way to start over. */
+function gameData() {
+  const open = MAPS.filter(isOpen).length;
+  openSheet('Game data', `
+    <div class="stats"><div><b>${fmt(meta.best.clear)}</b><small>Best clear</small></div><div><b>${meta.best.stage || 1}</b><small>Best stage</small></div><div><b>${fmt(meta.runs)}</b><small>Runs</small></div><div><b>${fmt(meta.wins)}</b><small>Wins</small></div></div>
+    <p class="lead">${open} of ${MAPS.length} maps open · ${meta.tiles.length} of ${TILES.length} tiles found · Most lines at once: ${meta.lines}</p>
+    <button class="link" data-do="erase">${icon('trash')}Erase everything</button>`, {
+    onDismiss: () => {},
     actions: {
-      flip: (key, node) => {
-        meta.settings[key] = !meta.settings[key];
-        node.setAttribute('aria-checked', meta.settings[key]);
-        saveMeta();
-        app.applySettings();
-        if (key === 'buzz') buzz.go(20);
-        if (key === 'sound') sound.level();
-      },
-      erase: () => confirm('Erase all?', 'This deletes your runs, records, maps, tokens and stickers from this phone. It can’t be undone.', 'Erase', () => { eraseAll(); location.reload(); }, () => settings(app, back)),
+      erase: () => confirm('Erase all?', 'This deletes your runs, records, maps, tokens and stickers from this phone. It can’t be undone.', 'Erase', () => { eraseAll(); location.reload(); }, gameData),
     },
   });
 }
