@@ -270,6 +270,31 @@ test('clearing the whole board doubles the boost', () => {
   assert.equal(s.boost, 4);
 });
 
+test('a clean sweep is counted for the end-of-run summary', () => {
+  const run = setup();
+  paint(run, ['0000000.', E8, E8, E8, E8, E8, E8, E8]);
+  const before = run.stats.sweeps;
+  E.place(run, 0, 0, 7);
+  assert.equal(before, 0);
+  assert.equal(run.stats.sweeps, 1);
+});
+
+test('settings saved before 2.3 turn into a volume, a shake and a speed', async () => {
+  const load = async (settings) => {
+    const kept = { 'popcade.meta': JSON.stringify({ settings }) };
+    globalThis.localStorage = { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = String(v); }, removeItem: (k) => { delete kept[k]; } };
+    const { meta } = await import(`../js/store.js?case=${Math.random()}`);
+    return meta.settings;
+  };
+  const fresh = { volume: 80, shake: 100, speed: 1, calm: false, buzz: true, symbols: false };
+  assert.deepEqual(await load({}), fresh);
+  assert.deepEqual(await load({ sound: false, fast: true }), { ...fresh, volume: 0, speed: 2 });
+  assert.deepEqual(await load({ sound: true, fast: false }), fresh);
+  assert.deepEqual(await load({ volume: 47, shake: 140, speed: 5 }), { ...fresh, volume: 50, shake: 100, speed: 1 });
+  assert.deepEqual(await load({ volume: 'loud', shake: -20, speed: 1.5, calm: true }), { ...fresh, volume: 0, shake: 0, speed: 1.5, calm: true });
+  delete globalThis.localStorage;
+});
+
 test('tiles score left to right, so order matters', () => {
   const play = (tiles) => {
     const run = setup({ tiles });
@@ -764,7 +789,7 @@ let failed = 0;
 for (const [name, fn] of tests) {
   try {
     const t0 = Date.now();
-    fn();
+    await fn();
     const ms = Date.now() - t0;
     console.log(`  ok    ${name}${ms > 200 ? `  (${ms} ms)` : ''}`);
   } catch (err) {
