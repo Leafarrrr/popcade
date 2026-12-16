@@ -2,13 +2,28 @@
 //
 // When any file changes, change VERSION too. The new files are then downloaded in the
 // background, and the game offers a restart once all of them have arrived.
-const VERSION = '2.2.0';
+const VERSION = '2.4.0';
 const CACHE = `popcade-${VERSION}`;
 
+// The painted pictures, by folder in img/. A picture added there must be named here too.
+const PICTURES = {
+  blocks: 'cyan empty green purple rainbow red stone yellow',
+  boosters: 'copycat doubleup empty filler fresh hammer paint patch spare wand',
+  bosses: 'bigshot blockhead dizzy double frame giant judge king leaky peekaboo pooper slimeball snatcher speedy sticky thief',
+  icons: 'bolt coin copy dice feather gear sound trophy vibrate',
+  mascot: 'over settings win',
+  packs: 'blocks boosters effects patterns',
+  powers: 'allup belt coupons extratray heavy keeper payday shelf swapper turbo window',
+  scenery: 'flag island1 island2 island3',
+  tiles: 'alarm backpack balloon beanstalk berrypop boomerang bubblewrap camera cat champ cherrypop claw coaster comic detector disco glowstick grapepop jackbox kaleido lemonpop limepop lunchbox magnet marbles megaphone parachute piggy pinata pinball pinwheel popcorn record recycler robot rocket roller scoops soda sparkler spinner straw tipjar train trampoline trophy wagon wrecker yoyo',
+};
+
 const FILES = [
+  ...Object.entries(PICTURES).flatMap(([folder, names]) => names.split(' ').map((name) => `img/${folder}/${name}.webp`)),
   './',
   'manifest.webmanifest',
   'css/style.css',
+  'css/screens.css',
   'fonts/popcade.ttf',
   'icons/icon-192.png',
   'icons/icon-512.png',
@@ -19,6 +34,7 @@ const FILES = [
   'js/engine.js',
   'js/fx.js',
   'js/icons.js',
+  'js/looks.js',
   'js/main.js',
   'js/maps.js',
   'js/play.js',
