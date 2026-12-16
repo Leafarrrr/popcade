@@ -94,6 +94,11 @@ export class FX {
     this.resize();
   }
 
+  /** Resizes only if the window changed since the last time. */
+  refit() {
+    if (window.innerWidth !== this.w || window.innerHeight !== this.h || Math.min(2, window.devicePixelRatio || 1) !== this.dpr) this.resize();
+  }
+
   resize() {
     this.dpr = Math.min(2, window.devicePixelRatio || 1);
     this.w = window.innerWidth;

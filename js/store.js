@@ -1,5 +1,5 @@
 // What is kept on the phone: the run in progress, records, unlocks and settings.
-import { LAST_STAGE, OPEN_TOKENS, TOKENS } from './content.js';
+import { LAST_STAGE, openTo } from './content.js';
 import { isValidSave } from './engine.js';
 import { MAPS } from './maps.js';
 
@@ -28,23 +28,27 @@ const FRESH = {
   runs: 0,
   wins: 0,
   lines: 0,                                    // most lines cleared at once
-  token: OPEN_TOKENS,                          // the number of the last token that is open
-  won: {},                                     // map -> the hardest token it was won with
+  won: {},                                     // map -> the hardest token it was won with, which opens the next
   daily: {},                                   // date -> result
   seen: {},                                    // hints already shown
   settings: { sound: true, buzz: true, fast: false, calm: false },
 };
 
-// Before there were tokens, difficulties opened one by one, starting with only the first.
-const { difficulty = 1, ...saved } = read('meta') || {};
+// Version 2.0 had difficulties instead of tokens. Version 2.1 kept one row of tokens for all the maps, with the
+// first three open from the start. Now every map has a row of its own. Tokens past those three that no map's
+// wins explain were opened in 2.0, which only had the classic board, so that is where they stay open.
+const { difficulty = 1, token = Math.max(3, difficulty + 1), ...saved } = read('meta') || {};
 export const meta = {
   ...JSON.parse(JSON.stringify(FRESH)),
-  token: Math.max(OPEN_TOKENS, difficulty + 1),
   ...saved,
   best: { ...FRESH.best, ...saved.best },
   settings: { ...FRESH.settings, ...saved.settings },
 };
+if (token > 3 && Math.max(0, ...Object.values(meta.won)) < token - 1) meta.won.classic = token - 1;
 export const saveMeta = () => write('meta', meta);
+
+/** The hardest token that can be played on this map. */
+export const topToken = (map) => openTo(meta.won[map]);
 
 // ---------------------------------------------------------------- runs. `slot` is 'run' or 'daily'.
 
@@ -83,8 +87,9 @@ export function record(run) {
     run.countedWin = true;
     meta.wins++;
     const map = run.map || 'classic';            // a run from before there were maps has none
+    const top = topToken(map);
     meta.won[map] = Math.max(meta.won[map] || 0, run.difficulty);
-    if (run.difficulty === meta.token && meta.token < TOKENS.length) run.opened = ++meta.token;
+    if (topToken(map) > top) run.opened = topToken(map);
   }
   saveMeta();
   return MAPS.filter((m) => isOpen(m) && !before.includes(m));

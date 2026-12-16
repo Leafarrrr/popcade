@@ -203,9 +203,7 @@ Object.assign(app, { title, play, shop });
 
 // ================================================================ buttons
 
-for (const [where, names] of [['#title', { book: 'star', help: 'help', settings: 'gear' }], ['#shop', { menu: 'pause' }]]) {
-  for (const [id, art] of Object.entries(names)) $(`${where} [data-do="${id}"]`).innerHTML = icon(art);
-}
+for (const [id, art] of Object.entries({ book: 'star', help: 'help', settings: 'gear' })) $(`#title [data-do="${id}"]`).innerHTML = icon(art);
 
 wire($('#title'), {
   play: () => S.setup(app),
@@ -267,11 +265,40 @@ function wirePhone() {
   // Stop the page itself from being dragged or bounced while playing.
   document.addEventListener('touchmove', (e) => { if (!e.target.closest?.('.scroll')) e.preventDefault(); }, { passive: false });
 
-  let resizing = 0;
-  window.addEventListener('resize', () => {
-    cancelAnimationFrame(resizing);
-    resizing = requestAnimationFrame(() => { app.fx.resize(); play.layout(); title.layout(); });
-  });
+  // Fit everything again whenever the room changes: after turning the phone, after coming back to the app,
+  // or when something else moves. Watching the boxes themselves also catches changes that come without a
+  // resize event, which iPhones sometimes leave out. Each part only redraws if its own size changed.
+  let fitting = 0;
+  const refit = () => {
+    cancelAnimationFrame(fitting);
+    fitting = requestAnimationFrame(() => { app.fx.refit(); play.refit(); title.refit(); });
+  };
+  window.addEventListener('resize', refit);
+  if (window.ResizeObserver) {
+    const watch = new ResizeObserver(refit);
+    for (const id of ['game', 'wrap', 'rack', 'fx']) watch.observe($(`#${id}`));
+  }
+
+  // A web app on an iPhone's home screen can come back from the background, or from being turned sideways,
+  // shorter than the screen, with an empty strip below it. Hiding the game for a moment makes the phone
+  // measure it again. If that does not help, the game still fits the room that is left, as above.
+  if (S.isApple() && S.isInstalled()) {
+    let checks = [];
+    const heal = () => {
+      const short = innerWidth === screen.width ? screen.height - innerHeight : 0;
+      if (short < 8 || short > 160 || play.drag) return;
+      const game = $('#game');
+      game.style.display = 'none';
+      void game.offsetHeight;
+      game.style.display = '';
+      app.healed = (app.healed || 0) + 1;
+      refit();
+    };
+    const check = () => { checks.forEach(clearTimeout); checks = [60, 350, 1000].map((ms) => setTimeout(heal, ms)); };
+    for (const type of ['resize', 'orientationchange', 'pageshow', 'focus']) window.addEventListener(type, check);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+    check();
+  }
 
   // Android's back button has to find something to go back to, so keep one spare history entry.
   // iPhones have no such button, and there the entry would only invite stray edge swipes.

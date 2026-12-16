@@ -9,14 +9,14 @@ import { icon, sticker, tokenArt } from './icons.js';
 import { MAPS } from './maps.js';
 import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
-import { dailyText, eraseAll, isOpen, loadRun, meta, saveMeta, today } from './store.js';
+import { dailyText, eraseAll, isOpen, loadRun, meta, saveMeta, today, topToken } from './store.js';
 import { $, $$, bump, chip, closeCover, closeSheet, coverOpen, fmt, fmtBoost, middle, move, openCover, openSheet, plural, toast, words } from './ui.js';
 
 const when = (run) => levelName(run.stage, run.round);
 
 // ================================================================ from the title
 
-const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+export const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 export const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 /** What the title screen should offer right now. */
@@ -72,32 +72,32 @@ const tokenOf = (n) => TOKENS[n - 1];
 /** The rules of token `n`, as a row of little labels. The newest one stands out. */
 const pills = (n) => tokenRules(n).map((rule) => `<i class="${rule === tokenOf(n).rule ? 'new' : ''}">${rule}</i>`).join('');
 
-/** Every run starts here: choose a map, then a token. */
+/** Every run starts here: choose a map, then a token. Each map opens its tokens one by one. */
 export function setup(app) {
   const old = loadRun('run');
   let k = Math.max(0, MAPS.findIndex((map) => map.id === meta.last?.map && isOpen(map)));
-  let token = Math.min(meta.last?.difficulty || 1, meta.token);
-  const locked = (n) => n > meta.token;
+  let want = meta.last?.difficulty || 1;   // the token chosen last: every map shows it, or the hardest one it has open
+  let token = 1;
+  const locked = (n) => n > topToken(MAPS[k].id);
   /** Why this can't be played yet, or nothing. */
-  const blocked = () => (!isOpen(MAPS[k]) ? `${MAPS[k].unlock.text} to open this map.` : locked(token) ? `Win with the ${tokenOf(token - 1).name} to open this one.` : '');
+  const blocked = () => (!isOpen(MAPS[k]) ? `${MAPS[k].unlock.text} to open this map.` : locked(token) ? `Win with the ${tokenOf(token - 1).name} on ${MAPS[k].name} to open this one.` : '');
 
   const cover = openCover('setup', `
     <header class="head"><button class="candy blue knob" data-do="back" aria-label="Back">${icon('back')}</button><h2 class="fat">New run</h2></header>
     <div class="carousel"><button class="candy knob" data-do="turn" data-arg="-1" aria-label="Previous map">${icon('left')}</button><div class="mapbox"></div><button class="candy knob" data-do="turn" data-arg="1" aria-label="Next map">${icon('right')}</button></div>
     <div class="dots">${MAPS.map((map) => `<i class="${isOpen(map) ? '' : 'shut'}"></i>`).join('')}</div>
-    <div class="tokens">${TOKENS.map(({ n, name }) => `<button data-do="token" data-arg="${n}" data-quiet aria-label="${name}${locked(n) ? ', locked' : ''}" class="${locked(n) ? 'locked' : ''}">${tokenArt(n)}${locked(n) ? icon('lock') : ''}</button>`).join('')}</div>
+    <div class="tokens">${TOKENS.map(({ n }) => `<button data-do="token" data-arg="${n}" data-quiet>${tokenArt(n)}${icon('lock')}</button>`).join('')}</div>
     <div class="rules"></div>
     <button class="candy go big" data-do="go" data-quiet><span>Start</span></button>
-    <p class="fine">${old ? `This replaces your run at level ${when(old)}.` : 'Each token is harder than the one before.'}</p>`, {
+    <p class="fine">${old ? `This replaces your run at level ${when(old)}.` : 'Win a run to open the next token on that map.'}</p>`, {
     back: () => { closeCover(); app.title.enter(false); },
     turn: (dir) => turn(Number(dir)),
     token: (n, node) => {
-      token = Number(n);
+      token = want = Number(n);
       sound.flip(token % 4);
       buzz.go(6);
       paintToken();
-      move($('.token', node), [{ transform: 'none' }, { transform: 'translateY(-12px) rotateY(180deg)', offset: 0.45 }, { transform: 'rotateY(360deg)' }], { duration: 420, easing: 'ease-out' });
-      $$('.rules i', cover).forEach((pill, i) => move(pill, [{ transform: 'scale(0)' }, { transform: 'none' }], { duration: 260, delay: i * 35, fill: 'backwards' }));
+      flip(node);
     },
     go: () => {
       const why = blocked();
@@ -131,12 +131,25 @@ export function setup(app) {
       move(was, [{ transform: was.style.transform || 'none', opacity: 1 }, { transform: `translateX(${-dir * 115}%) rotate(${-dir * 12}deg)`, opacity: 0 }], { duration: 240, easing: 'ease-in', fill: 'forwards' }).onfinish = () => was.remove();
     } else was?.remove();
     $$('.dots i', cover).forEach((dot, i) => dot.classList.toggle('on', i === k));
-    paintStart();
+    const before = token;
+    token = Math.min(want, topToken(MAPS[k].id));
+    paintToken();
+    if (dir && token !== before) flip($('.tokens .on', cover));
+  };
+  /** The chosen token spins, and its rules pop in. */
+  const flip = (node) => {
+    move($('.token', node), [{ transform: 'none' }, { transform: 'translateY(-12px) rotateY(180deg)', offset: 0.45 }, { transform: 'rotateY(360deg)' }], { duration: 420, easing: 'ease-out' });
+    $$('.rules i', cover).forEach((pill, i) => move(pill, [{ transform: 'scale(0)' }, { transform: 'none' }], { duration: 260, delay: i * 35, fill: 'backwards' }));
   };
   const paintToken = () => {
-    $$('.tokens button', cover).forEach((b) => b.classList.toggle('on', Number(b.dataset.arg) === token));
+    for (const b of $$('.tokens button', cover)) {
+      const n = Number(b.dataset.arg);
+      b.classList.toggle('on', n === token);
+      b.classList.toggle('locked', locked(n));
+      b.setAttribute('aria-label', `${tokenOf(n).name}${locked(n) ? ', locked' : ''}`);
+    }
     const { name, rule, text: normal } = tokenOf(token);
-    $('.rules', cover).innerHTML = `${tokenArt(token)}<div><h3>${name}</h3><p>${locked(token) ? `<i class="new">${rule}</i><span>Win with the ${tokenOf(token - 1).name} to open it.</span>` : pills(token) || normal}</p></div>`;
+    $('.rules', cover).innerHTML = `${tokenArt(token)}<div><h3>${name}</h3><p>${locked(token) ? `<i class="new">${rule}</i><span>Win with the ${tokenOf(token - 1).name} on ${MAPS[k].name} to open it.</span>` : pills(token) || normal}</p></div>`;
     paintStart();
   };
   const paintStart = () => $('[data-do="go"]', cover).classList.toggle('off', !!blocked());
@@ -158,7 +171,6 @@ export function setup(app) {
   box.addEventListener('pointerup', letGo);
   box.addEventListener('pointercancel', letGo);
   paint();
-  paintToken();
 }
 
 // ================================================================ before a level
@@ -249,7 +261,7 @@ export function over(app) {
 
 export function victory(app) {
   const { run } = app;
-  const next = run.opened ? `You can play with the ${tokenOf(run.opened).name} now!` : '';
+  const next = run.opened ? `You can play ${E.mapOf(run).name} with the ${tokenOf(run.opened).name} now!` : '';
   openCover('win super final', `
     <h2 class="fat headline">You win!</h2><span class="boss beaten">${sticker('king')}</span>
     <p class="say">The Block King is beaten. ${next}</p>${results(run)}
@@ -463,7 +475,7 @@ export function help(back = () => {}) {
     ['doubleup', 'Goals', 'Reach the goal before your trays run out. Then cash in, with 1 coin for every unused tray, or keep going: double the goal is a Superpop and wins a booster. Your run is safe either way.'],
     ['magnet', 'The shop', 'Tiles do something on every pop, from left to right. The Superpower lasts the whole run. Packs let you pick a new block, an effect, a pattern to level up or a booster.'],
     ['slimeball', 'Bosses', 'The third level of every stage is a boss with a trick up its sleeve. Beat the Block King in stage 7 to win the run.'],
-    ['token', 'Maps and tokens', 'Every run starts with a map and a token. Maps are boards with their own shape and rules, and more of them open as you get further. Each token makes the game harder. Win with the last one you have to open the next.'],
+    ['token', 'Maps and tokens', 'Every run starts with a map and a token. Maps are boards with their own shape and rules, and more of them open as you get further. Each token makes the game harder. Every map starts with only the White Token: win a run with the hardest token you have on a map to open the next one there.'],
   ];
   const paper = openSheet('How to play', `<div class="scroll">${parts.map(([art, name, text]) => `<section class="tip"><span class="pic" data-art="${art}"></span><span><h3>${name}</h3><p>${text}</p></span></section>`).join('')}</div><button class="candy go" data-do="ok"><span>Got it</span></button>`, { onDismiss: back, cls: 'tall', actions: { ok: () => { closeSheet(); back(); } } });
   const art = {

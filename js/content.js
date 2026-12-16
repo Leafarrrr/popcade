@@ -452,8 +452,11 @@ export const TOKENS = [
   { n: 7, name: 'Black Token', rule: 'Goals +30%', over: 3, text: 'Goals are 30% higher.', mods: { goal: 0.15 } },
   { n: 8, name: 'Gold Token', rule: 'Double bosses', text: 'Every boss has a second trick.', mods: { tricks: 1 } },
 ];
-/** The first few tokens can be used from the start. Winning with the last open one opens the next. */
-export const OPEN_TOKENS = 3;
+/**
+ * The hardest token open on a map whose hardest win was with token `won`. Every map starts with only the
+ * first token, and a win with the hardest one open there opens the next, on that map alone.
+ */
+export const openTo = (won = 0) => Math.min(TOKENS.length, won + 1);
 
 /** What token `n` and all those before it add to something, for example the trays of a level. */
 export const tokenSum = (n, key) => TOKENS.slice(0, n).reduce((sum, t) => sum + (t.mods?.[key] || 0), 0);

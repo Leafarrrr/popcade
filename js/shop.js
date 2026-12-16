@@ -1,7 +1,7 @@
 // The shop: two tiles, one superpower, two packs. Also the pack-opening show.
 import * as E from './engine.js';
 import { PAINT, blockCanvas, patternCanvas, squareCanvas } from './art.js';
-import { BOOSTER, COLORS, EFFECT, PACK, PATTERN, POWER, TIERS, TILE } from './content.js';
+import { BOOSTER, COLORS, EFFECT, PACK, PATTERN, POWER, TIERS, TILE, levelName } from './content.js';
 import { calm, coinArt, rnd } from './fx.js';
 import { PACK_LOOK, icon, packArt, sticker } from './icons.js';
 import { SHAPES } from './shapes.js';
@@ -13,7 +13,8 @@ export class Shop {
     this.app = app;
     this.fx = app.fx;
     this.root = $('#shop');
-    this.node = { coins: $('#purse'), shelf: $('#owned'), tiles: $('#offers'), extras: $('#extras'), deck: $('#deck') };
+    this.node = { coins: $('#purse'), ahead: $('#ahead'), next: $('#next'), shelf: $('#owned'), tiles: $('#offers'), extras: $('#extras'), deck: $('#deck') };
+    $('.pic', this.node.ahead).innerHTML = icon('pause');
     this.token = 0;
     wire(this.root, {
       look: (what) => this.look(what),
@@ -54,6 +55,13 @@ export class Shop {
     const { run, node: n } = this;
     const poor = (price) => run.coins < price;
     n.coins.innerHTML = `${icon('coin')}${run.coins}`;
+    // Where the run is: the level the Next level button leads to. The third of every stage is a boss.
+    const [stage, round] = run.round < 2 ? [run.stage, run.round + 1] : [run.stage + 1, 0];
+    const boss = round === 2;
+    n.next.textContent = levelName(stage, round);
+    $('small', n.ahead).textContent = boss ? 'Boss' : 'Next';
+    n.ahead.classList.toggle('tough', boss);
+    n.ahead.setAttribute('aria-label', `Pause. Next is ${boss ? 'the boss level' : 'level'} ${levelName(stage, round)}`);
     fillShelf(n.shelf, run);
 
     const cost = E.rerollPrice(run);

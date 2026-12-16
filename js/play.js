@@ -265,6 +265,17 @@ export class Play {
     if (tight(0.74)) classList.replace('short', 'tiny');
   }
 
+  /** The room the board and the tray have now. */
+  room() {
+    const { wrap, rack } = this.node;
+    return [wrap.clientWidth, wrap.clientHeight, rack.clientWidth, rack.clientHeight, window.devicePixelRatio].join();
+  }
+
+  /** Lays everything out again, but only if the room changed since the last time. */
+  refit() {
+    if (!this.root.hidden && this.run && this.room() !== this.fitted) this.layout();
+  }
+
   layout() {
     if (this.root.hidden || !this.run) return;
     this.makeRoom();
@@ -286,6 +297,8 @@ export class Play {
     this.plate.width = board.width;
     this.plate.height = board.height;
     paintCabinet(this.plate.getContext('2d'), map, this.cell, this.pad);
+    this.box = null;
+    this.fitted = this.room();
     this.wake();
   }
 
