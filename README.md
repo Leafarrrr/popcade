@@ -68,7 +68,9 @@ Installed copies keep their own files, so **change `VERSION` in `sw.js` whenever
 | `js/play.js` | The board, dragging and scoring animation |
 | `js/shop.js` | The shop and opening packs |
 | `js/title.js`, `js/screens.js` | The title screen and every other screen |
-| `js/art.js`, `js/looks.js`, `js/stickers.js`, `js/icons.js`, `js/fx.js` | Blocks, the mascot, titles, stickers, icons and effects, all drawn in code |
+| `js/art.js`, `js/fx.js` | The board, blocks, logo and effects, drawn in code |
+| `js/icons.js`, `js/looks.js`, `js/stickers.js` | Item pictures, the mascot, scenery and icons |
+| `img/` | The painted pictures. `img/blocks` is kept but not shown: the board and blocks are drawn |
 | `css/style.css`, `css/screens.css` | How everything looks and moves |
 | `js/sound.js` | Sound, also made in code |
 | `tools/font.mjs` | Builds the display font |
