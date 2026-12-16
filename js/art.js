@@ -122,12 +122,40 @@ function paintSquare(g, s, { c, g: effect, k, hp }) {
 
   if (effect === 'glitter') for (const [x, y, z, col] of TWINKLES) { g.fillStyle = col; sparkle(g, x0 + x * w, y0 + y * h, z * s); }
 
+  // A shape for each color, for players who tell colors apart less easily. Effects with a picture of
+  // their own get a small one in the corner.
+  if (symbols && PAINT[c] && effect !== 'rainbow') {
+    const big = !effect || effect === 'glitter' || effect === 'jelly';
+    symbol(g, c, big ? fx + fw / 2 : fx + fw * 0.8, big ? fy + fh / 2 : fy + fh * 0.8, (big ? 0.27 : 0.15) * s, p.deep);
+  }
+
   // Wet highlight in the corner
   g.globalAlpha = 0.95;
   g.strokeStyle = '#fff'; g.lineCap = 'round'; g.lineWidth = s * 0.055;
   g.beginPath(); g.moveTo(x0 + s * 0.085, y0 + s * 0.25); g.quadraticCurveTo(x0 + s * 0.085, y0 + s * 0.085, x0 + s * 0.25, y0 + s * 0.085); g.stroke();
   g.beginPath(); g.moveTo(x0 + s * 0.37, y0 + s * 0.082); g.lineTo(x0 + s * 0.39, y0 + s * 0.082); g.stroke();
   g.restore();
+}
+
+let symbols = false;
+/** Shapes on the blocks: a circle on red, a triangle on yellow, a square on green, a diamond on blue, a star on purple. */
+export function setSymbols(on) {
+  if (symbols === on) return;
+  symbols = on;
+  cache.clear();
+}
+
+function symbol(g, c, x, y, r, edge) {
+  g.beginPath();
+  if (c === 0) g.arc(x, y, r * 0.86, 0, Math.PI * 2);
+  else if (c === 1) poly(g, [[x, y - r], [x + r * 1.05, y + r * 0.78], [x - r * 1.05, y + r * 0.78]]);
+  else if (c === 2) g.rect(x - r * 0.78, y - r * 0.78, r * 1.56, r * 1.56);
+  else if (c === 3) poly(g, [[x, y - r * 1.05], [x + r * 0.9, y], [x, y + r * 1.05], [x - r * 0.9, y]]);
+  else star(g, x, y + r * 0.08, r * 1.12);
+  g.lineJoin = 'round';
+  g.strokeStyle = edge; g.lineWidth = r * 0.62; g.stroke();
+  g.fillStyle = 'rgba(255,255,255,.4)'; g.fill();
+  g.strokeStyle = '#fff'; g.lineWidth = r * 0.3; g.stroke();
 }
 
 function paintEffect(g, effect, p, x, y, w, h) {
@@ -202,7 +230,7 @@ const cache = new Map();
 /** A ready-drawn square, `s` device pixels wide. */
 export function square(cell, s) {
   const size = Math.max(4, Math.round(s));
-  const key = `${cell.c}|${cell.g || ''}|${cell.k || ''}|${cell.hp || ''}|${size}`;
+  const key = `${cell.c}|${cell.g || ''}|${cell.k || ''}|${cell.hp || ''}|${size}|${symbols ? 1 : 0}`;
   let canvas = cache.get(key);
   if (!canvas) {
     canvas = document.createElement('canvas');
