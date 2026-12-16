@@ -19,7 +19,7 @@
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
 body {
-  background: #2f7bff; color: #fff;
+  background: var(--s3); color: #fff;
   font: 700 15px/1.35 var(--text);
   touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-text-size-adjust: 100%;
 }
@@ -36,10 +36,11 @@ h1, h2, h3, p { margin: 0; }
 /* ---------------------------------------------------------------- the sky behind everything */
 
 #sky { position: fixed; inset: 0; overflow: hidden; background: linear-gradient(var(--s1), var(--s2) 52%, var(--s3)); }
-#sky, body { --s1: #6ccaff; --s2: #2f86ff; --s3: #2746e0; }
-[data-sky="play"] #sky { --s1: #58bcff; --s2: #2c74f6; --s3: #2740cf; }
-[data-sky="boss"] #sky { --s1: #ff9a5c; --s2: #f0344c; --s3: #94103f; }
-[data-sky="shop"] #sky { --s1: #7bec8c; --s2: #17b572; --s3: #04705f; }
+/* The page itself has the color of the bottom of the sky, so a strip the phone leaves under the game blends in. */
+body { --s1: #6ccaff; --s2: #2f86ff; --s3: #2746e0; }
+body[data-sky="play"] { --s1: #58bcff; --s2: #2c74f6; --s3: #2740cf; }
+body[data-sky="boss"] { --s1: #ff9a5c; --s2: #f0344c; --s3: #94103f; }
+body[data-sky="shop"] { --s1: #7bec8c; --s2: #17b572; --s3: #04705f; }
 #sky .spin { position: absolute; left: 50%; top: 38%; width: 190vmax; height: 190vmax; margin: -95vmax; animation: turn 90s linear infinite; }
 #sky .drift { position: absolute; opacity: .13; animation: drift var(--t, 16s) ease-in-out var(--d, 0s) infinite alternate; }
 [data-sky="play"] #sky .drift, [data-sky="boss"] #sky .drift { opacity: .05; }
@@ -274,7 +275,12 @@ h1, h2, h3, p { margin: 0; }
 .awning > * { position: absolute; }
 .awning h1 { left: 50%; top: calc(4px + var(--safe-top)); transform: translateX(-50%) rotate(-2deg); padding: 7px 20px 9px; border-radius: 15px; background: linear-gradient(#ffe765, #ffb81c); font-size: 32px; box-shadow: 0 0 0 3px var(--ink), 0 4px 0 3px var(--ink), inset 0 3px 0 rgba(255, 255, 255, .7); }
 .awning .coins { right: 9px; top: calc(11px + var(--safe-top)); box-shadow: 0 0 0 2px #fff; }
-.awning .knob { left: 11px; top: calc(7px + var(--safe-top)); width: 40px; height: 40px; font-size: 18px; }
+/* The level the shop leads to, which is also the pause button, as in a level */
+.awning .level { left: 9px; top: calc(7px + var(--safe-top)); height: 40px; gap: 7px; padding: 0 12px 1px 10px; font-size: 18px; box-shadow: 0 0 0 2px #fff; }
+.awning .level .pic { font-size: 14px; }
+.awning .level small { margin-bottom: 2px; }
+.awning .level.tough { background: #5c0a30; }
+.awning .level.tough small, .awning .level.tough .pic { color: #ffa3b9; }
 #shop .shelf { --shelf: rgba(2, 58, 56, .4); --tile: 50px; --beside: 20px; }
 #shop .shelf .slot { background-color: rgba(2, 44, 48, .4); }
 
@@ -428,8 +434,11 @@ h1, h2, h3, p { margin: 0; }
 .tokens button { position: relative; padding: 5px 3px; transition: transform .22s var(--bounce); perspective: 200px; }
 .tokens .on { transform: translateY(-3px) scale(1.2); z-index: 1; }
 .tokens .on .token { filter: drop-shadow(0 0 5px #fff) drop-shadow(0 0 2px #fff); }
+.tokens .token { transition: filter .25s; }
 .tokens .locked .token { filter: grayscale(.75) brightness(.62); }
-.tokens .locked .icon { position: absolute; left: 50%; top: 50%; font-size: 17px; transform: translate(-50%, -58%); filter: drop-shadow(0 2px 0 var(--ink)); }
+/* Every map has its own locks: they pop on and off as the maps go by. */
+.tokens .icon { position: absolute; left: 50%; top: 50%; font-size: 17px; transform: translate(-50%, -58%) scale(0); filter: drop-shadow(0 2px 0 var(--ink)); transition: transform .28s var(--bounce); pointer-events: none; }
+.tokens .locked .icon { transform: translate(-50%, -58%); }
 .rules { flex: none; display: grid; grid-template-columns: 54px 1fr; align-items: center; gap: 13px; width: min(366px, 100%); min-height: 96px; padding: 10px 14px 12px; border-radius: 20px; background: var(--panel); box-shadow: 0 0 0 3px var(--ink), 0 5px 0 3px var(--ink), inset 0 2px 0 rgba(255, 255, 255, .2); }
 .rules h3 { font-size: 20px; line-height: 1.05; }
 .rules p { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; font-size: 14px; line-height: 1.3; color: #e8edff; }
@@ -599,7 +608,7 @@ p.big { font-size: 17.5px; text-align: center; text-wrap: balance; }
   #shop { gap: 5px; --cw: 108px; --ch: 126px; --tw: 138px; --th: 108px; --pw: 77px; --ph: 110px; }
   .awning { height: calc(50px + var(--safe-top)); }
   .awning h1 { font-size: 27px; }
-  .awning .knob { width: 36px; height: 36px; top: calc(5px + var(--safe-top)); }
+  .awning .level { height: 36px; top: calc(5px + var(--safe-top)); font-size: 17px; }
   .awning .coins { top: calc(7px + var(--safe-top)); }
   #shop .shelf { --tile: 42px; }
   #shop .shelf > div { padding-block: 4px 7px; }
