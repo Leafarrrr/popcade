@@ -1,10 +1,10 @@
 // Turns the art into things a page can show: stickers, buttons' icons and foil packs.
-import { BOOSTERS, BOSSES, FINAL_BOSS, POWERS, TILES } from './content.js';
+import { BOOSTERS, BOSSES, CHAOS, FINAL_BOSS, POWERS, TILES } from './content.js';
 import { K, STICKERS, Y, Yd, Yl, dot, line, starPath } from './stickers.js';
 
 // The painted pictures, one file each. What has none keeps its drawing from stickers.js.
 const PICS = {};
-for (const [list, folder] of [[TILES, 'tiles'], [BOOSTERS, 'boosters'], [POWERS, 'powers'], [[...BOSSES, FINAL_BOSS], 'bosses']]) {
+for (const [list, folder] of [[TILES, 'tiles'], [BOOSTERS, 'boosters'], [CHAOS, 'boosters'], [POWERS, 'powers'], [[...BOSSES, FINAL_BOSS], 'bosses']]) {
   for (const { id } of list) PICS[id] = `img/${folder}/${id}.webp`;
 }
 
@@ -123,5 +123,5 @@ export const BACK = {
   claw: VIOLET, recycler: SKY, trophy: CORAL, pinball: SEA, wagon: LEAF, parachute: SKY, camera: TEAL, wrecker: ROSE, comic: CORAL, coaster: SKY,
   spinner: VIOLET, robot: SUN, magnet: SKY, champ: CORAL, rocket: SEA, kaleido: TEAL, pinata: SKY, popcorn: SUN,
   hammer: SKY, fresh: SUN, doubleup: VIOLET, patch: ROSE, spare: SEA, filler: SUN, paint: ORANGE, copycat: TEAL, wand: SEA,
-  coinflip: NIGHT, blackhole: SKY, gravity: ORANGE, jackpot: TEAL, devil: SUN, shrink: CORAL, sacrifice: ROSE, overtime: SEA, midas: VIOLET, dynamite: LEAF,
+  coinflip: SKY, blackhole: SKY, gravity: ORANGE, jackpot: VIOLET, devil: SUN, shrink: CORAL, sacrifice: TEAL, overtime: SUN, midas: VIOLET, dynamite: ROSE,
 };
