@@ -71,9 +71,9 @@ export const PACK_LOOK = {
   chaos: { colors: ['#ff8a9e', '#d61f45'], label: 'Chaos' },
 };
 
-// Where the crimped strip at the top ends, as a share of the picture's height. Bigger packs fill
-// more of their picture, so their strip is a smaller share of it.
-const RIP = { normal: 16.2, chunk: 12.5, cluster: 11.4 };
+// Where the crimped strip at the top ends (the middle of the seal under it), as a share of the
+// picture's height. Bigger packs fill more of their picture, so their strip starts higher.
+const RIP = { normal: 15.89, chunk: 11.02, cluster: 8.71 };
 
 /**
  * A foil pack: its picture twice. The top copy shows only the crimped strip (.lid), so it can be
