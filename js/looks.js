@@ -22,13 +22,23 @@ const MASCOT = { sad: 'over', music: 'settings', win: 'win' };
  */
 export const mascot = (mood) => `<img class="mascot ${mood}" src="img/mascot/${MASCOT[mood]}.webp" alt="" draggable="false">`;
 
-/** Two white mittens holding on to the edge of a panel. */
-export const hands = () => svg('0 0 300 48', [42, 258].map((x, i) => `<g class="hand h${i}">${shape(`M${x - 30} 44c-2-24 11-38 30-38s32 14 30 38z`, '#eef0ff', 5)}${stroke(`M${x - 9} 30v11M${x + 9} 30v11`, '#a9b1e4', 4)}${stroke(`M${x - 18} 20c4-6 10-8 15-8`, '#fff', 4)}</g>`).join(''), 'hands');
+/**
+ * Two white mittens holding on to the edge of a panel, as in the Run Over mockup: rounded pills a little
+ * tilted, white at the top shading to periwinkle, with two slanted lines between the fingers.
+ * Drawn in a 190 × 30 box whose units are the mockup's CSS pixels.
+ */
+export const hands = () => {
+  const g = key('h');
+  const shade = `<linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6f4f8"/><stop offset=".3" stop-color="#ececf8"/><stop offset=".55" stop-color="#e0e3fc"/><stop offset=".8" stop-color="#cfdbff"/><stop offset=".94" stop-color="#c2d5ff"/><stop offset="1" stop-color="#cddfff"/></linearGradient>`;
+  // [middle x, middle y, tilt in degrees, which way the finger lines lean]
+  const hand = ([x, y, tilt, lean], i) => `<g transform="translate(${x} ${y}) rotate(${tilt})"><g class="hand h${i}">`
+    + `<rect x="-16.5" y="-10.25" width="33" height="20.5" rx="10.25" fill="url(#${g})" stroke="${K}" stroke-width="5" paint-order="stroke"/>`
+    + `${stroke(`M${-5.6 * lean} 1.5L${-6.2 * lean} 10.4M${5.2 * lean} 1.8L${4.7 * lean} 10.6`, '#7686b3', 1.6)}</g></g>`;
+  return svg('0 0 190 30', `<defs>${shade}</defs>${[[24.75, 15.5, 6, 1], [165.25, 15.4, -7, -1]].map(hand).join('')}`, 'hands');
+};
 
-/** A music note for the headphones to float away. */
-export const note = (two) => svg('0 0 40 44', two
-  ? `${shape('M12 34V10l22-5v24', 'none', 9)}${stroke('M12 34V10l22-5v24', Y, 4.5)}<ellipse cx="8" cy="35" rx="7.5" ry="6" fill="${Y}" stroke="${K}" stroke-width="4"/><ellipse cx="30" cy="30" rx="7.5" ry="6" fill="${Y}" stroke="${K}" stroke-width="4"/>`
-  : `${stroke('M24 34V6c4 6 12 6 12 14', K, 9)}${stroke('M24 34V6c4 6 12 6 12 14', Y, 4.5)}<ellipse cx="18" cy="35" rx="8.5" ry="6.5" fill="${Y}" stroke="${K}" stroke-width="4"/>`, 'note');
+/** A music note for the headphones to float away: the big one, or the small one. */
+export const note = (small) => `<img class="note" src="img/scenery/${small ? 'note2' : 'note1'}.webp" alt="" draggable="false">`;
 
 // ---------------------------------------------------------------- big titles
 
@@ -38,21 +48,22 @@ const LETTERING = {
 };
 const probe = document.createElement('canvas').getContext('2d');
 
-function letter(ch, size, look) {
+/** One letter with an outline and depth. `font` is a CSS font list; `line` and `deep` are the outline and the depth, in letter sizes. */
+function letter(ch, size, look, { font = FONT, weight = '', line = 0.22, deep = 0.1 } = {}) {
   const dpr = Math.min(3, window.devicePixelRatio || 1);
   const s = size * dpr;
-  probe.font = `${s}px ${FONT}`;
+  probe.font = `${weight} ${s}px ${font}`;
   const wide = probe.measureText(ch).width;
   const pad = Math.ceil(s * 0.16);
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(wide + pad * 2);
   canvas.height = Math.ceil(s * 1.06 + pad * 2);
   const g = canvas.getContext('2d');
-  g.font = `${s}px ${FONT}`;
+  g.font = `${weight} ${s}px ${font}`;
   g.lineJoin = 'round';
-  const [x, y, depth] = [pad, pad + s * 0.78, s * 0.1];
+  const [x, y, depth] = [pad, pad + s * 0.78, s * deep];
   g.fillStyle = g.strokeStyle = INK;
-  g.lineWidth = s * 0.22;
+  g.lineWidth = s * line;
   g.strokeText(ch, x, y + depth);
   g.fillText(ch, x, y + depth);
   g.strokeText(ch, x, y);
@@ -74,7 +85,7 @@ export function title(parts) {
   return `<h2 class="big3d" aria-label="${text}" data-parts='${JSON.stringify(parts)}'></h2>`;
 }
 
-/** Titles with painted letters in img/titles, by their words. "Stage 4" is the word and a painted number. */
+/** Titles with painted letters in img/titles, by their words. "Stage 4" is the painted word and a drawn number. */
 const PAINTED_TITLES = { shop: 'shop', 'run over': 'runover', 'you win!': 'youwin', settings: 'settings' };
 /** A painted word from img/titles. */
 export const titlePic = (file, cls = '') => `<img class="tpic ${cls}" src="img/titles/${file}.webp" alt="" draggable="false">`;
@@ -92,9 +103,15 @@ export function paintTitles(root) {
     const stage = words.match(/^stage (\d+)$/);
     if (PAINTED_TITLES[words] || stage) {
       node.classList.add('painted');
-      node.innerHTML = stage
-        ? `<i style="--i:0">${titlePic('stage')}</i><b class="gap"></b>${[...stage[1]].map((d, k) => `<i style="--i:${k + 1}">${titlePic(d, 'digit')}</i>`).join('')}`
-        : `<i style="--i:0">${titlePic(PAINTED_TITLES[words])}</i>`;
+      node.innerHTML = stage ? `<i style="--i:0">${titlePic('stage')}</i><b class="gap"></b>` : `<i style="--i:0">${titlePic(PAINTED_TITLES[words])}</i>`;
+      // The stage number in gold, in the round heavy type of the buttons with a thinner outline, like the 4 of the mockup
+      const ui = getComputedStyle(node).getPropertyValue('--ui').trim() || 'system-ui, sans-serif';
+      [...(stage?.[1] || '')].forEach((d, k) => {
+        const box = Object.assign(document.createElement('i'), { className: 'digit' });
+        box.style.setProperty('--i', k + 1);
+        box.append(letter(d, size, LETTERING.gold, { font: ui, weight: 900, line: 0.165, deep: 0.098 }));
+        node.append(box);
+      });
       return;
     }
     let i = 0;
@@ -111,8 +128,11 @@ export function paintTitles(root) {
     });
   });
   draw();
-  // Canvas text has no fallback: if the font was still on its way, draw again once it is here.
-  if (document.fonts && !document.fonts.check(`20px ${FONT}`)) document.fonts.load(`20px ${FONT}`).then(draw, () => {});
+  // Canvas text has no fallback: if a font was still on its way, draw again once it is here.
+  if (!document.fonts || !nodes.length) return;
+  const ui = getComputedStyle(nodes[0]).getPropertyValue('--ui').trim();
+  const late = [`20px ${FONT}`, ...(ui ? [`900 20px ${ui}`] : [])].filter((f) => !document.fonts.check(f));
+  if (late.length) Promise.all(late.map((f) => document.fonts.load(f))).then(draw, () => {});
 }
 
 // ---------------------------------------------------------------- sparkles
@@ -138,8 +158,11 @@ const ICONS = {
   feather: `${shape('M52 6C30 8 16 22 14 44l6 2C30 40 44 28 52 6z', '#2ed3c6', 4)}${stroke('M48 12C36 24 24 36 10 56', K, 4.5)}${stroke('M44 16C36 24 28 32 18 46', '#a8fff4', 3)}`,
   buzz: `${shape('M24 8h16a6 6 0 0 1 6 6v36a6 6 0 0 1-6 6H24a6 6 0 0 1-6-6V14a6 6 0 0 1 6-6z', '#3fb4ff', 4)}<rect x="22" y="14" width="20" height="30" rx="3" fill="#bdeaff"/>${dot(32, 50, 2.6, K)}${stroke('M10 22l-4 5 4 5-4 5M54 22l4 5-4 5 4 5', '#5ee8ff', 3.5)}`,
   gear: `<path d="M27 4h10l1.6 7.2 5.2 2.2 6.3-4 7 7-4 6.3 2.2 5.2L62 29.5v8l-6.7 1.6-2.2 5.2 4 6.3-7 7-6.3-4-5.2 2.2L37 62H27l-1.6-6.2-5.2-2.2-6.3 4-7-7 4-6.3-2.2-5.2L2 37.5v-8l6.7-1.6 2.2-5.2-4-6.3 7-7 6.3 4 5.2-2.2zM32 22.5a11 11 0 1 0 0 22 11 11 0 0 0 0-22z" fill="#dce9ff" stroke="${K}" stroke-width="3" fill-rule="evenodd"/>${dot(32, 33.5, 7, '#3f7cf0')}`,
-  retry: `${stroke('M50 25A20 20 0 0 0 14 22M14 39a20 20 0 0 0 36 3', K, 13)}${stroke('M50 25A20 20 0 0 0 14 22M14 39a20 20 0 0 0 36 3', '#fff', 6.5)}${shape('M7 12l16 3-10 12z', '#fff', 3.5)}${shape('M57 52l-16-3 10-12z', '#fff', 3.5)}`,
+  // Two thick white arrows going round, each with a square-cornered head, as on the Retry button of the mockup
+  retry: `${stroke('M14.1 30.4A18 18 0 0 1 41 16.4M49.9 33.6A18 18 0 0 1 23 47.6', '#fff', 7.5)}<path d="M50.8 4.7V23.5H33.7zM13.2 59.3V40.5H30.3z" fill="#fff" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>`,
   chevron: `${stroke('M22 12l20 20-20 20', K, 14)}${stroke('M22 12l20 20-20 20', '#fff', 7)}`,
+  // A short, thick arrow pointing left, for Back
+  arrowback: `${stroke('M39 19L25 32l14 13', K, 19)}${stroke('M39 19L25 32l14 13', '#fff', 10)}`,
   // Two arrows chasing each other round, for Reroll
   sync: `${stroke('M15.9 36.5A17 17 0 0 1 45 21', K, 7)}<path d="M51.5 27.6L49.8 13.4 37.6 23.9z" fill="${K}" stroke="${K}" stroke-width="2.5" stroke-linejoin="round"/>${stroke('M48.1 23.5A17 17 0 0 1 19 39', K, 7)}<path d="M12.5 32.4L14.2 46.6 26.4 36.1z" fill="${K}" stroke="${K}" stroke-width="2.5" stroke-linejoin="round"/>`,
   // The little stars either side of the shop sign
@@ -150,7 +173,7 @@ const ICONS = {
 };
 /** A small picture with an outline, for rows and buttons. */
 // The icons that have a painted picture in img/icons
-const ART_PICS = { trophy: 'trophy', dice: 'dice', copy: 'copy', speaker: 'sound', bolt: 'bolt', feather: 'feather', buzz: 'vibrate', gear: 'gear', bag: 'backpack', sweeps: 'broom', checked: 'checked', finish: 'finish' };
+const ART_PICS = { trophy: 'trophy', lines: 'lines', sweeps: 'sparkles', dice: 'dice', copy: 'copy', speaker: 'sound', shake: 'shake', bolt: 'bolt', feather: 'feather', buzz: 'vibrate', gear: 'cog', bag: 'backpack' };
 /** A painted icon from img/icons, the size of the text around it. */
 export const iconPic = (file, cls = '') => `<img class="icon pic ${cls}" src="img/icons/${file}.webp" alt="" draggable="false">`;
 export const art = (id) => {
@@ -161,20 +184,8 @@ export const art = (id) => {
 /** A padlock whose shackle can spring open. */
 export const padlock = () => { const g = key('l'); return svg('0 0 44 52', `<defs>${gold(g)}</defs><g class="shackle">${stroke('M12 25v-9a10 10 0 0 1 20 0v9', K, 10)}${stroke('M12 25v-9a10 10 0 0 1 20 0v9', '#dfe6f4', 4.5)}</g><g class="lockbody">${shape('M8 22h28a5 5 0 0 1 5 5v17a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5V27a5 5 0 0 1 5-5z', `url(#${g})`, 4.5)}<circle cx="22" cy="33" r="4" fill="${K}"/><path d="M20.5 35h3l1 7h-5z" fill="${K}"/></g>`, 'padlock'); };
 
-/** A faceted star, lit from the top left. `kind`: silver or gold. */
-export function bigStar(kind) {
-  const [hi, lo, edge] = kind === 'gold' ? ['#fff3a6', '#f29600', '#a85c00'] : ['#ffffff', '#c3d1e6', '#8fa1c4'];
-  const mix = (t) => { const a = parseInt(hi.slice(1), 16); const b = parseInt(lo.slice(1), 16); return `#${[16, 8, 0].map((s) => Math.round(((a >> s) & 255) * (1 - t) + ((b >> s) & 255) * t).toString(16).padStart(2, '0')).join('')}`; };
-  const pts = Array.from({ length: 10 }, (_, i) => { const a = -Math.PI / 2 + (i * Math.PI) / 5; const d = i % 2 ? 13 : 29; return [32 + Math.cos(a) * d, 35 + Math.sin(a) * d]; });
-  const facets = pts.map((p, i) => {
-    const q = pts[(i + 1) % 10];
-    const mid = Math.atan2((p[1] + q[1]) / 2 - 35, (p[0] + q[0]) / 2 - 32);
-    const t = (1 - Math.cos(mid - (-2.3))) / 2; // light from the upper left
-    return `<path d="M32 35L${p[0].toFixed(1)} ${p[1].toFixed(1)}L${q[0].toFixed(1)} ${q[1].toFixed(1)}z" fill="${mix(0.08 + t * 0.85)}"/>`;
-  }).join('');
-  const outline = `M${pts.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L')}z`;
-  return svg('0 0 64 68', `<ellipse cx="32" cy="64" rx="20" ry="3.5" fill="${K}" opacity=".18"/><path d="${outline}" fill="${edge}" stroke="${edge}" stroke-width="7" stroke-linejoin="round" transform="translate(0 2)"/>${facets}<path d="${outline}" fill="none" stroke="${edge}" stroke-width="3.5" stroke-linejoin="round"/>${twinkle(46, 16, 6, '#fff')}`, `bigstar ${kind}`);
-}
+/** A faceted star with its shadow, painted. `kind`: silver or gold. */
+export const bigStar = (kind) => `<img class="bigstar ${kind}" src="img/icons/star${kind}.webp" alt="" draggable="false">`;
 
 // ---------------------------------------------------------------- maps
 

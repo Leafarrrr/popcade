@@ -2,7 +2,7 @@
 //
 // When any file changes, change VERSION too. The new files are then downloaded in the
 // background, and the game offers a restart once all of them have arrived.
-const VERSION = '2.5.1';
+const VERSION = '2.5.2';
 const CACHE = `popcade-${VERSION}`;
 
 // The painted pictures the game shows, by folder in img/. A picture the game shows must be named
@@ -10,11 +10,11 @@ const CACHE = `popcade-${VERSION}`;
 const PICTURES = {
   boosters: 'copycat doubleup empty filler fresh hammer paint patch spare wand blackhole coinflip devil dynamite gravity jackpot midas overtime sacrifice shrink',
   bosses: 'bigshot blockhead dizzy double frame giant judge king leaky peekaboo pooper slimeball snatcher speedy sticky thief',
-  icons: 'backpack bolt book broom checked checklist coin copy daily dice feather finish gear levelup mystery sound trayplus trophy vibrate x2',
+  icons: 'backpack bolt book checklist coin cog copy daily dice feather gear levelup lines mystery shake sound sparkles stargold starsilver trayplus trophy vibrate x2',
   mascot: 'over settings win',
   packs: ['blocks', 'boosters', 'chaos', 'effects', 'patterns', 'tiles'].flatMap((kind) => [kind, `${kind}-chunk`, `${kind}-cluster`]).join(' '),
   powers: 'allup belt coupons extratray heavy keeper payday shelf swapper turbo window',
-  scenery: 'flag island1 island2 island3',
+  scenery: 'flag island1 island2 island3 note1 note2',
   titles: '0 1 2 3 4 5 6 7 8 9 bossbattle combo complete logo perfect record runover settings shop stage sweep youwin',
   tiles: 'alarm backpack balloon beanstalk berrypop boomerang bubblewrap camera cat champ cherrypop claw coaster comic detector disco glowstick grapepop jackbox kaleido lemonpop limepop lunchbox magnet marbles megaphone parachute piggy pinata pinball pinwheel popcorn record recycler robot rocket roller scoops soda sparkler spinner straw tipjar train trampoline trophy wagon wrecker yoyo',
 };
@@ -26,6 +26,7 @@ const FILES = [
   'css/style.css',
   'css/screens.css',
   'fonts/popcade.ttf',
+  'fonts/LilitaOne-Regular.ttf',
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/maskable-512.png',

@@ -75,3 +75,7 @@ Installed copies keep their own files, so **change `VERSION` in `sw.js` whenever
 | `js/sound.js` | Sound, also made in code |
 | `tools/font.mjs` | Builds the display font |
 | `tools/icons.html` | Draws the app icons |
+
+## Credits
+
+The words on the Run over, Settings and stage screens are set in **Lilita One** (`fonts/LilitaOne-Regular.ttf`), Copyright (c) 2011 Juan Montoreano, with Reserved Font Name "Lilita One". It is licensed under the [SIL Open Font License, Version 1.1](https://openfontlicense.org), which travels inside the font file too.
