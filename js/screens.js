@@ -15,6 +15,8 @@ import { SPEEDS, dailyText, eraseAll, isOpen, loadRun, meta, saveMeta, today, to
 import { $, $$, bump, chip, closeCover, closeSheet, coverOpen, fmt, fmtBoost, middle, move, openCover, openSheet, plural, toast, words } from './ui.js';
 
 const when = (run) => levelName(run.stage, run.round);
+// The mockups set level names with an en dash ("5–2"). Only where the round type is used: the title letters have no en dash.
+const dashed = (name) => name.replace('-', '–');
 
 // ================================================================ from the title
 
@@ -185,16 +187,16 @@ export function stageIntro(app) {
   const where = run.daily ? 'Daily run' : endless ? 'Endless' : `${run.stage} of ${LAST_STAGE}`;
   const track = endless ? '' : `<div class="road" aria-label="Stage ${run.stage} of ${LAST_STAGE}">${Array.from({ length: LAST_STAGE }, (_, i) => {
     const state = i + 1 < run.stage ? 'done' : i + 1 === run.stage ? 'now' : '';
-    const mark = state === 'done' ? art('checked') : state === 'now' ? art('star') : i === LAST_STAGE - 1 ? art('finish') : '';
+    const mark = state === 'done' ? art('tick') : state === 'now' ? art('pip') : '';
     return `${i ? `<i class="join ${i + 1 <= run.stage ? 'done' : ''}" style="--i:${i}"></i>` : ''}<b class="node ${state}" style="--i:${i}">${mark}</b>`;
   }).join('')}</div>`;
-  const card = (r) => `<div class="lvl ${r === 0 ? 'now' : ''} ${r === 2 ? 'foe' : ''}" style="--i:${r}"><b class="name">${levelName(run.stage, r)}</b><span class="pic">${r === 2 ? sticker(run.boss.id) : bigStar(r ? 'gold' : 'silver')}</span><small>Goal</small><strong>${fmt(E.goalOf(run, r))}</strong></div>`;
+  const card = (r) => `<div class="lvl ${r === 0 ? 'now' : ''} ${r === 2 ? 'foe' : ''}" style="--i:${r}"><b class="name">${dashed(levelName(run.stage, r))}</b><span class="pic">${r === 2 ? sticker(run.boss.id) : bigStar(r ? 'gold' : 'silver')}</span><small>Goal</small><strong>${fmt(E.goalOf(run, r))}</strong></div>`;
   const cover = openCover('stage', `
     <div class="deco sky">${cloud('c1')}${cloud('c2')}${cloud('c3')}</div>${sparkles(16, 3)}
     <div class="deco ground">${cloud('g0', true)}${cloud('g1', true)}${cloud('g2', true)}${cloud('g3', true)}</div>
     <div class="deco isles"><span class="isle i1">${island(1)}</span><span class="isle i2">${island(2)}</span><span class="isle i3">${island(3)}</span><span class="isle i4">${island('flag')}</span></div>
     ${title([['Stage', 'white'], [String(run.stage), 'gold']])}
-    <p class="stagepill">${tokenArt(run.difficulty)}<span>${where} · ${map.name}</span></p>
+    <p class="stagepill">${tokenArt(run.difficulty)}<span>${where} <i class="dot" aria-hidden="true"></i> ${map.name}</span></p>
     ${track}
     <div class="lvls">${pointer()}${card(0)}${card(1)}${card(2)}</div>
     <div class="bosscard"><span class="mini"></span><div><p><em>Boss</em><b>${E.bossName(run.boss)}</b></p><span class="tell">${E.bossLines(run).join(' ')}</span></div></div>
@@ -205,6 +207,9 @@ export function stageIntro(app) {
   if (run.boss.quirks.includes('dizzy')) mini.classList.add('dizzy');
   if (!run.boss.quirks.some((q) => q === 'blockhead' || q === 'frame')) box.insertAdjacentHTML('beforeend', `<span class="who">${sticker(run.boss.id)}</span>`);
   box.prepend(mini);
+  // More than three lines of the boss's words: the card keeps its full padding under them
+  const tell = $('.bosscard .tell', cover);
+  if (tell.offsetHeight > parseFloat(getComputedStyle(tell).lineHeight) * 3.5) tell.closest('.bosscard').classList.add('long');
   const later = (ms, fn) => setTimeout(() => { if (cover.classList.contains('stage')) fn(); }, calm() ? 0 : ms);
   for (let i = 1; i < Math.min(run.stage, LAST_STAGE + 1); i++) later(260 + i * 80, () => sound.count(i));
   later(300 + Math.min(run.stage, LAST_STAGE) * 80, () => sound.level());
@@ -281,7 +286,7 @@ function summary(run, won) {
   const seed = run.daily ? run.daily.slice(5).replace('-', '/') : run.seed;
   const row = (i, pic, label, value, extra = '') => `<li style="--i:${i}">${art(pic)}<span>${label}</span>${value}${extra}</li>`;
   return `<section class="slab tally">${hands()}
-    <p class="where">${mapBadge(map.id)}<span>${map.name}</span><i></i><span>${won ? `Stage ${run.stage}` : `Level ${when(run)}`}</span></p>
+    <p class="where">${mapBadge(map.id)}<span>${map.name}</span><i></i><span>${won ? `Stage ${run.stage}` : `Level ${dashed(when(run))}`}</span></p>
     <h3 class="why">${won ? 'Block King beaten!' : 'Out of trays!'}</h3>
     <div class="meter ${won ? 'full' : ''}" role="img" aria-label="${fmt(score)} of ${fmt(goal)}"><i style="--p:${Math.min(1, goal ? score / goal : 1).toFixed(3)}"></i><span><b data-count="${score}">0</b>&nbsp;/&nbsp;${fmt(goal)}</span></div>
     <ul class="facts">
@@ -519,7 +524,7 @@ export function settings(app, back = () => {}) {
   closeSheet(); // the pause menu, when it was opened from there
   const cover = openCover('settings', `
     ${sparkles(18, 5)}<div class="deco puffs">${cloud('p1')}${cloud('p2')}${cloud('p3')}</div>
-    <header class="bar"><button class="candy blue knob back" data-do="back" aria-label="Back">${icon('left')}</button>${title([['Settings', 'white']])}</header>
+    <header class="bar"><button class="candy blue knob back" data-do="back" aria-label="Back">${art('arrowback')}</button>${title([['Settings', 'white']])}</header>
     <div class="peek">${note(false)}${note(true)}${mascot('music')}</div>
     <section class="slab knobs">
       ${slider('volume', 'Sound volume', 'speaker')}

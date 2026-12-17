@@ -459,7 +459,7 @@ export const BOSSES = [
   { id: 'slimeball', name: 'Slimeball', from: 1, text: 'Two slime squares appear after every tray. Slime scores nothing.' },
   { id: 'speedy', name: 'Speedy', from: 1, text: '2 fewer trays.' },
   { id: 'thief', name: 'Color Thief', from: 1, text: '{color} squares score nothing.', book: 'Squares of one color score nothing.' },
-  { id: 'blockhead', name: 'Blockhead', from: 1, text: 'Starts with {stones} stones on the board. A stone takes two clears to break.', book: 'Starts with stones on the board. A stone takes two clears to break.' },
+  { id: 'blockhead', name: 'Blockhead', from: 1, text: 'Starts with {stones} stones. Clear each stone twice to break it.', book: 'Starts with stones on the board. Clear each stone twice to break it.' },
   { id: 'peekaboo', name: 'Peekaboo', from: 1, text: 'You see only one block at a time.' },
   { id: 'dizzy', name: 'Dizzy', from: 1, text: 'The board {turn} after every tray.', book: 'The board turns after every tray.' },
   { id: 'bigshot', name: 'Big Shot', from: 2, text: 'Single lines give only half their score.' },

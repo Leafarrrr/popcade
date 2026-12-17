@@ -368,7 +368,7 @@ async function boot() {
   app.applySettings();
   wirePhone();
   // Text is drawn on canvas, so the font has to be ready first.
-  try { await document.fonts.load('40px "Popcade"'); } catch { /* fall back to system fonts */ }
+  try { await Promise.all([document.fonts.load('40px "Popcade"'), document.fonts.load('40px "Lilita One"')]); } catch { /* fall back to system fonts */ }
   // The blocks are pictures too. On a slow first visit, start anyway: they swap in once they are here.
   await Promise.race([picsReady, new Promise((ok) => { setTimeout(ok, 2500); })]);
   const reveal = await warmUp();
