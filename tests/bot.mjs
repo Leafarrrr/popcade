@@ -221,10 +221,37 @@ function tryRescue(run) {
     const size = (s) => SHAPES[E.pieceOf(run, f.tray[s]).shape].size;
     return !!E.swap(run, slots.reduce((a, b) => (size(b) > size(a) ? b : a)));
   }
-  const i = run.boosters.findIndex((id) => id === 'fresh' || id === 'hammer');
+  const i = run.boosters.findIndex((id) => ['fresh', 'hammer', 'shrink', 'blackhole'].includes(id) && E.canUse(run, run.boosters.indexOf(id)));
   const { cells } = E.mapOf(run);
-  if (i >= 0) return !!E.useBooster(run, i, run.boosters[i] === 'hammer' ? cells[Math.floor(cells.length * 0.43)] : undefined);
+  const middle = cells[Math.floor(cells.length * 0.43)];
+  if (i >= 0) return !!E.useBooster(run, i, BOOSTER[run.boosters[i]].target === 'cell' ? middle : undefined);
   return false;
+}
+
+/** When the bot plays a chaos booster. Rough, but it gets every one of them used in some run. */
+function chaosNow(run, id) {
+  const f = run.level;
+  const left = f.trayMax - f.trayNo;
+  switch (id) {
+    case 'jackpot': return left >= 3;
+    case 'overtime': return !f.hit && left <= 2 && f.score < f.goal * 0.8;
+    case 'coinflip': return !f.hit && f.score > f.goal * 0.6;
+    case 'midas': return f.board.filter((cell) => cell && cell.c >= 0 && !cell.g && !cell.k).length >= 12;
+    case 'gravity': case 'devil': case 'sacrifice': return true;
+    default: return false;
+  }
+}
+
+/** Dynamite goes where its row and column have the most squares. */
+function dynamiteSpot(run, i) {
+  const { cells } = E.mapOf(run);
+  let best = -1;
+  let most = 7;
+  for (const k of cells) {
+    const n = E.reachOf(run, i, k).filter((x) => run.level.board[x]).length;
+    if (n > most) { most = n; best = k; }
+  }
+  return best;
 }
 
 function useGoodBooster(run) {
@@ -233,6 +260,13 @@ function useGoodBooster(run) {
     const def = BOOSTER[run.boosters[i]];
     if (def.id === 'doubleup' || (def.id === 'spare' && run.level.trayNo === run.level.trayMax)) {
       if (E.useBooster(run, i)) return;
+    }
+    if (def.target === 'none' && chaosNow(run, def.id) && E.canUse(run, i)) {
+      if (E.useBooster(run, i)) return;
+    }
+    if (def.id === 'dynamite') {
+      const spot = dynamiteSpot(run, i);
+      if (spot >= 0 && E.useBooster(run, i, spot)) return;
     }
     if (def.target === 'shape' && E.canUse(run, i)) {
       const slot = run.level.tray.findIndex((id, s) => E.canPlay(run, s));
@@ -253,15 +287,22 @@ function useGoodBooster(run) {
 export function shop(run, check = () => {}) {
   for (let round = 0; round < 6; round++) {
     let bought = false;
-    // Tiles first: the best one we can afford, making room by selling a weaker one.
-    const offers = run.shop.offers.map((o, i) => ({ ...o, i })).filter((o) => !o.sold && o.price <= run.coins).sort((a, b) => LIKES[b.id] - LIKES[a.id]);
+    // Cards first: the best tile we can afford, making room by selling a weaker one. A pattern
+    // card is always worth it, an effect goes on the first block offered, a booster if it fits.
+    const like = (o) => (E.cardKind(o) === 'tile' ? LIKES[o.id] : { pattern: 7, effect: 5, booster: 3 }[E.cardKind(o)]);
+    const offers = run.shop.offers.map((o, i) => ({ ...o, i })).filter((o) => !o.sold && o.price <= run.coins).sort((a, b) => like(b) - like(a));
     for (const o of offers) {
-      if (run.tiles.length >= E.shelfSize(run)) {
+      if (E.cardKind(o) === 'tile' && run.tiles.length >= E.shelfSize(run)) {
         const worst = run.tiles.reduce((a, b) => (LIKES[b.id] < LIKES[a.id] ? b : a));
         if (LIKES[worst.id] + 1 >= LIKES[o.id]) continue;
         E.sellTile(run, worst.uid);
       }
-      if (E.buyTile(run, o.i) === 'ok') { bought = true; check(run); }
+      if (E.buyCard(run, o.i) === 'ok') {
+        check(run);
+        if (run.pack) E.pickPack(run, 0);
+        bought = true;
+        check(run);
+      }
     }
     // A superpower costs as much as two tiles, so first get a few of those.
     if (run.offer && !run.offer.sold && run.tiles.length >= 3 && POWER_LIKES[run.offer.id] >= 5 && E.buyPower(run) === 'ok') { bought = true; check(run); }
@@ -284,14 +325,19 @@ export function shop(run, check = () => {}) {
   check(run);
 }
 
+/** Takes the best of what is in the pack, as many times as the pack allows. */
 function takePack(run) {
-  const { kind, options } = run.pack;
   const rank = {
+    ...LIKES,
     double: 5, cross: 5, triple: 6, single: 4, quad: 3, megapop: 2, glitter: 6, zap: 5, gem: 4, lucky: 3, rainbow: 2, jelly: 1,
     doubleup: 7, spare: 6, filler: 5, patch: 5, wand: 4, hammer: 3, fresh: 3, copycat: 2, paint: 0,
+    gravity: 7, devil: 6, jackpot: 6, dynamite: 6, overtime: 5, midas: 5, sacrifice: 4, coinflip: 4, shrink: 3, blackhole: 3,
   };
-  const best = kind === 'blocks' ? 0 : options.reduce((b, x, k) => (rank[x] > rank[options[b]] ? k : b), 0);
-  if (E.pickPack(run, best).step === 2) E.pickPack(run, 0);
+  for (let guard = 0; run.pack && guard < 6; guard++) {
+    const { kind, options } = run.pack;
+    const best = kind === 'blocks' || run.pack.effect ? 0 : options.reduce((b, x, k) => ((rank[x] ?? 0) > (rank[options[b]] ?? 0) ? k : b), 0);
+    if (!E.pickPack(run, best)) E.skipPack(run);
+  }
 }
 
 /** Plays one run to the last boss, or until it is lost. */
