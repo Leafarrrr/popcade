@@ -330,7 +330,7 @@ export const STICKERS = {
     <path d="${starPath(23, 22, 21, 0.54)}" fill="${Yd}" stroke="${Yd}" stroke-width="4" stroke-linejoin="round" transform="translate(0 1.8)"/><path d="${starPath(23, 22, 21, 0.54)}" fill="${Y}" stroke="${Y}" stroke-width="4" stroke-linejoin="round"/>
     ${dot(18.5, 21, 2.3, K)}${dot(28, 21, 2.3, K)}${line('M20 26c2 2 4.5 2 6.5 0', K, 2.2)}${twinkle(54, 13, 9, Yl)}${twinkle(10, 54, 7, PKl)}${twinkle(57, 34, 5)}`,
 
-  // ---------------------------------------------------------- chaos boosters (stand-ins until they are painted)
+  // ---------------------------------------------------------- chaos boosters (the game shows their painted badges)
   coinflip: `${line('M5 26C7 13 15 5 26 3', W, 3.6)}<path d="M24-1.5l8 4.5-7.5 5z" fill="${W}"/>${line('M59 38c-2 13-10 21-21 23', W, 3.6)}<path d="M40 65.5l-8-4.5 7.5-5z" fill="${W}"/>
     ${spin(-16, `${oval(35.5, 32, 17, 24, Yd)}${rect(30, 8, 5.5, 48, 0, Yd)}${oval(30, 32, 17, 24, Y)}${oval(30, 32, 12, 18.5, Yl)}
     <text x="30" y="43" text-anchor="middle" font-family="Popcade, sans-serif" font-size="30" fill="${Yd}">?</text>`)}${shine('M19 25c1-5 3-9 6-11', 3)}`,

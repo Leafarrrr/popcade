@@ -1,10 +1,15 @@
-// The title screen: a logo that drops in letter by letter, and a pile of blocks you can pop.
+// The title screen: the painted logo drops in, over a pile of blocks you can pop.
 import { PAINT, balloon, square } from './art.js';
 import { calm, clamp, rnd } from './fx.js';
 import { icon } from './icons.js';
 import { titleState } from './screens.js';
 import { buzz, sound } from './sound.js';
 import { $, move } from './ui.js';
+
+// The painted logo starts loading with the game. If it never comes, the logo is drawn in balloon letters.
+const LOGO = new Image();
+const logoReady = new Promise((ok) => { LOGO.onload = () => ok(true); LOGO.onerror = () => ok(false); });
+LOGO.src = 'img/titles/logo.webp';
 
 const PILE = [
   'p.......g',
@@ -88,9 +93,31 @@ export class Title {
   }
 
   letters(fresh) {
-    const { clientWidth: w, clientHeight: h } = this.logo;
+    const drawn = (this.drawn = {});
+    logoReady.then((ok) => {
+      if (this.drawn !== drawn) return; // laid out again while the picture loaded
+      const { clientWidth: w, clientHeight: h } = this.logo;
+      this.logo.innerHTML = '';
+      if (ok) this.painted(fresh, w, h);
+      else this.balloons(fresh, w, h);
+    });
+  }
+
+  /** The painted logo, as wide as the screen allows, with a shine that sweeps across it now and then. */
+  painted(fresh, w, h) {
+    const ratio = LOGO.naturalWidth / LOGO.naturalHeight;
+    const width = Math.min(w * 0.94, h * 0.86 * ratio);
+    const pic = document.createElement('div');
+    pic.className = 'pic';
+    pic.style.cssText = `width:${width}px;top:${(h - width / ratio) / 2}px`; // in the middle of the logo's space
+    pic.innerHTML = `<img src="${LOGO.src}" alt="" draggable="false"><i></i>`;
+    this.logo.append(pic);
+    if (fresh) move(pic, [{ transform: `translateY(${-h - 160}px) rotate(-0.25rad)` }, { transform: 'translateY(0) scale(1.1, .8)', offset: 0.62 }, { transform: 'translateY(-14px) scale(.96, 1.06)', offset: 0.8 }, { transform: 'none' }], { duration: 680, delay: 60, fill: 'backwards', easing: 'cubic-bezier(.4, 0, .6, 1)' });
+  }
+
+  /** The logo drawn in code, letter by letter. */
+  balloons(fresh, w, h) {
     const big = Math.min(w * 0.37, h * 0.56);
-    this.logo.innerHTML = '';
     let n = 0;
     const line = (text, colors, size, top, tilt) => {
       const art = [...text].map((ch, i) => balloon(ch, colors[i], size, this.dpr));
