@@ -95,6 +95,10 @@ img.art { display: block; object-fit: contain; -webkit-user-select: none; user-s
 .candy.off { color: rgba(255, 255, 255, .7); background: rgba(255, 255, 255, .2); box-shadow: inset 0 0 0 3px rgba(255, 255, 255, .34); }
 .candy.off > span { -webkit-text-stroke: 0; text-shadow: none; }
 .candy.knob.off { opacity: .45; }
+/* Painted icons: a little bigger than the drawn ones, which have no padding of their own */
+.candy.knob > img.icon.pic { width: 1.45em; height: 1.45em; filter: drop-shadow(0 2px 0 rgba(20, 24, 74, .4)); }
+/* A painted badge on the corner of a button */
+.candy > .corner { position: absolute; left: -13px; top: -15px; width: 38px; height: auto; rotate: -14deg; pointer-events: none; filter: drop-shadow(0 2px 0 rgba(20, 24, 74, .4)); animation: pip 2.6s ease-in-out infinite; }
 .duo { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .duo .candy { padding-inline: .5em; }
 .link { display: inline-flex; align-items: center; justify-content: center; align-self: center; gap: 7px; min-height: 40px; padding: 4px 14px; font: 800 14.5px/1.2 var(--text); color: #fff; text-decoration: underline; text-decoration-color: rgba(255, 255, 255, .5); text-underline-offset: 4px; }
@@ -119,6 +123,8 @@ img.art { display: block; object-fit: contain; -webkit-user-select: none; user-s
 /* A booster's picture is a round badge already */
 .tile.round { background: none; box-shadow: none; }
 .tile.round img.sticker { inset: 0; width: 100%; height: 100%; filter: drop-shadow(0 3px 0 var(--ink)); }
+/* A drawn booster (the chaos ones, until they are painted) sits on a disc of its colors */
+.tile.round.drawn { background: radial-gradient(circle at 50% 28%, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0) 56%), linear-gradient(var(--a, #7bd0ff), var(--b, #1b82f2)); box-shadow: inset 0 0 0 2.5px rgba(255, 255, 255, .92), inset 0 7px 9px rgba(255, 255, 255, .35), 0 4px 0 var(--ink), 0 0 0 2px var(--ink), 0 4px 0 2px var(--ink); }
 .tile.lent { filter: grayscale(1) brightness(.6); }
 .tile.lifted { z-index: 5; animation: none; }
 .badge { position: absolute; right: -5px; bottom: -5px; min-width: 24px; padding: 3px 6px 4px; border-radius: 9px; background: var(--ink); color: #fff; font: 400 12px/1 var(--display); text-align: center; box-shadow: 0 0 0 2px #fff; }
@@ -209,6 +215,7 @@ img.art { display: block; object-fit: contain; -webkit-user-select: none; user-s
 .chip { display: inline-flex; align-items: center; gap: 7px; height: 100%; padding: 0 13px; border-radius: 15px; background: rgba(15, 20, 84, .55); font: 400 20px/1 var(--display); box-shadow: inset 0 2px 0 rgba(255, 255, 255, .14); transition: transform .2s var(--bounce), background .2s; }
 .chip small { font: 800 12px/1 var(--text); color: #d6e2ff; }
 #bag:active { transform: scale(.93); }
+#bag .pic img.icon { width: 1.4em; height: 1.4em; margin: -6px -2px -4px; filter: drop-shadow(0 2px 0 rgba(20, 24, 74, .4)); }
 #bin { min-height: 0; height: calc(var(--foot, 44px) - 7px); margin: 0 3px 6px; gap: 6px; padding: 0 8px 1px 10px; font-size: 17px; border-radius: 14px; }
 #bin::after { content: ""; position: absolute; inset: -4px -11px -16px -14px; } /* easier to press */
 #bin .pic { font-size: 18px; filter: drop-shadow(0 2px 0 rgba(20, 24, 74, .55)); }
@@ -358,6 +365,14 @@ img.art { display: block; object-fit: contain; -webkit-user-select: none; user-s
 .card.t0 { background: linear-gradient(#fffdf6, #ffeed6); }
 .card.t1 { background: linear-gradient(135deg, #b8ffe8, #2fdcae 45%, #c9fff0 60%, #1fc79b); }
 .card.t2 { background: linear-gradient(135deg, #fff6b0, #ffc41c 42%, #fffbd6 56%, #ff9c08); }
+/* Now and then a card is not a tile: an effect, a pattern or a booster, each in its pack's colors */
+.card.c-effect { background: linear-gradient(135deg, #ffd6ee, #ff5fb4 44%, #ffe6f4 58%, #e8318c); }
+.card.c-pattern { background: linear-gradient(135deg, #ffefb8, #ff9f1c 44%, #fff3d0 58%, #f57a12); }
+.card.c-booster { background: linear-gradient(135deg, #eed6ff, #a24cf7 44%, #f4e6ff 58%, #7a2ee0); }
+.card .what { position: absolute; top: 5px; left: 50%; z-index: 2; transform: translateX(-50%); padding: 3px 7px 4px; border-radius: 7px; background: var(--ink); color: #fff; font: 400 10px/1 var(--display); letter-spacing: .04em; white-space: nowrap; box-shadow: 0 0 0 2px rgba(255, 255, 255, .85); }
+.card .art.fit { display: grid; place-items: center; padding-top: 17px; }
+.card .art.fit canvas { max-width: 100%; max-height: 100%; object-fit: contain; filter: drop-shadow(0 3px 0 rgba(20, 24, 74, .35)); }
+.card .art.booster .sticker { width: 86%; height: 86%; }
 /* A Window Shopper puts a third or fourth tile on the same shelf. */
 .row:is([data-n="3"], [data-n="4"]) { gap: 10px; }
 .row:is([data-n="3"], [data-n="4"]) .card { width: min(var(--cw), 22.4vw, 102px); }
@@ -389,10 +404,11 @@ img.art { display: block; object-fit: contain; -webkit-user-select: none; user-s
 
 .pack { display: flex; align-items: center; justify-content: center; width: var(--pw); height: var(--ph); }
 /* Two copies of the picture: the bag, and the crimped strip on top that tears off */
-.foil { position: relative; display: block; flex: none; width: 100%; aspect-ratio: 360 / 480; filter: drop-shadow(0 4px 0 rgba(20, 24, 74, .5)); }
+.foil { position: relative; display: block; flex: none; width: 100%; aspect-ratio: 242 / 334; filter: drop-shadow(0 4px 0 rgba(20, 24, 74, .5)); }
 .foil img { position: absolute; inset: 0; width: 100%; height: 100%; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-.foil .bag { clip-path: inset(15.5% 0 0 0); }
-.foil .lid { clip-path: inset(0 0 84.5% 0); transform-origin: 50% 15.5%; }
+/* --rip: how far down the tear line is. Chunk and Cluster packs fill more of the picture, so theirs is higher. */
+.foil .bag { clip-path: inset(var(--rip, 16.2%) 0 0 0); }
+.foil .lid { clip-path: inset(0 0 calc(100% - var(--rip, 16.2%)) 0); transform-origin: 50% var(--rip, 16.2%); }
 @keyframes pack-rays { to { transform: rotate(360deg); } }
 
 .deck { flex: none; height: 118px; position: relative; z-index: 5; }
@@ -413,6 +429,12 @@ img.art { display: block; object-fit: contain; -webkit-user-select: none; user-s
 .kind.t1 { background: #1fc79b; color: #04342b; }
 .kind.t2 { background: #ffc41c; color: #4a2600; }
 .kind.power { background: #ff8d1a; color: #401500; }
+.kind.fx, .kind.pk-effects { background: #ff5fb4; color: #4a0628; }
+.kind.pat, .kind.pk-patterns { background: #ffa21c; color: #4a2000; }
+.kind.boo, .kind.pk-boosters { background: #b46cff; color: #26074e; }
+.kind.pk-blocks { background: #3aa8ff; color: #04264e; }
+.kind.pk-tiles { background: #26cdb8; color: #03332e; }
+.kind.pk-chaos { background: #f0335e; color: #fff; }
 .info p { font-size: 14px; line-height: 1.32; color: #e8edff; }
 .info .candy { font-size: 20px; padding-inline: .8em; }
 @keyframes rise { from { transform: translateY(16px) scale(.94); opacity: 0; } }
@@ -428,10 +450,13 @@ img.art { display: block; object-fit: contain; -webkit-user-select: none; user-s
 #cover.win.super { background: radial-gradient(circle at 50% 42%, #ffb0ea, #f04cb4 46%, #8f1ca8); }
 #cover.setup { background: radial-gradient(circle at 50% 38%, #7be3ff, #2c9cff 48%, #1d55e0); }
 #cover.stage { background: radial-gradient(circle at 50% 40%, #7df5e2, #16bccb 48%, #0a6a9e); }
+/* One color for each kind of pack, in the order of PACK_LOOK: blocks, effects, patterns, boosters, tiles, chaos */
 #cover.pack0 { background: radial-gradient(circle at 50% 42%, #7fdcff, #2c9cff 46%, #1a52da); }
-#cover.pack1 { background: radial-gradient(circle at 50% 42%, #dcb0ff, #a24cf7 46%, #5a1cc0); }
-#cover.pack2 { background: radial-gradient(circle at 50% 42%, #c4f79a, #4cc944 46%, #168a3a); }
-#cover.pack3 { background: radial-gradient(circle at 50% 42%, #ffd890, #ff9a2a 46%, #e0560c); }
+#cover.pack1 { background: radial-gradient(circle at 50% 42%, #ffb0dc, #ff4fae 46%, #b80f74); }
+#cover.pack2 { background: radial-gradient(circle at 50% 42%, #ffe08a, #ffa21c 46%, #e2620a); }
+#cover.pack3 { background: radial-gradient(circle at 50% 42%, #dcb0ff, #a24cf7 46%, #5a1cc0); }
+#cover.pack4 { background: radial-gradient(circle at 50% 42%, #9cf7e6, #26cdb8 46%, #0b8086); }
+#cover.pack5 { background: radial-gradient(circle at 50% 42%, #ff9aa8, #f0335e 46%, #85093a); }
 #cover.sour { background: radial-gradient(circle at 50% 42%, #ff8a66, #e62a4e 50%, #7d0c3e); }
 @keyframes dim { from { opacity: 0; } }
 #cover .rays { position: absolute; --r: max(900px, 130vmax); left: 50%; top: 44%; width: var(--r); height: var(--r); margin: calc(var(--r) / -2); opacity: .9; animation: turn 26s linear infinite; pointer-events: none; }
@@ -447,6 +472,7 @@ img.art { display: block; object-fit: contain; -webkit-user-select: none; user-s
 .acts { display: flex; gap: 16px; margin-top: 8px; }
 .sack { font-size: 64px; line-height: 1; }
 .sack .icon { stroke: var(--ink); stroke-width: 5; stroke-linejoin: round; paint-order: stroke; }
+.sack .art { width: 1.2em; height: 1.2em; filter: drop-shadow(0 3px 0 rgba(20, 24, 74, .4)); }
 
 .pays { width: min(318px, 100%); margin-bottom: 10px; display: grid; gap: 7px; padding: 15px 17px; border-radius: 22px; background: var(--panel); box-shadow: 0 0 0 3px var(--ink), 0 6px 0 3px var(--ink), inset 0 2px 0 rgba(255, 255, 255, .2); }
 .pays div { display: flex; justify-content: space-between; align-items: center; min-height: 27px; font-size: 16px; animation: line .3s var(--bounce) both; animation-delay: var(--d); }
@@ -536,15 +562,24 @@ img.art { display: block; object-fit: contain; -webkit-user-select: none; user-s
 
 /* ---------------------------------------------------------------- opening a pack */
 
-.pack.huge { width: 172px; height: 248px; }
-.torn { position: absolute; z-index: 1; width: 172px; height: 248px; pointer-events: none; }
+.pack.huge { width: 172px; height: 238px; }
+.torn { position: absolute; z-index: 1; width: 172px; height: 238px; pointer-events: none; }
 .fan { display: flex; justify-content: center; gap: 9px; perspective: 900px; }
+/* Chunk and Cluster packs: five cards in two rows (three and two), and four as two and two */
+.fan.many { flex-wrap: wrap; row-gap: 12px; width: min(350px, 100%); }
+.fan.many[data-n="4"] { width: min(236px, 100%); }
+.fan.many .pick { width: min(104px, 28.5vw); height: 142px; }
+.fan.many .flip .front { padding: 7px 4px 9px; }
+.fan.many .flip .front b { margin-top: 5px; font-size: 14px; }
+.fan.many .flip .front small { font-size: 10.5px; }
+.fan.many .flip .front .prize { width: 52px; }
 .pick { position: relative; width: min(116px, 30vw); height: 168px; transition: transform .22s var(--bounce), opacity .25s, filter .2s; }
 .pick.on { transform: translateY(-13px) scale(1.06); }
 .fan.chosen .pick:not(.on) { opacity: .6; transform: scale(.95); }
 .flip { display: block; position: absolute; inset: 0; transform-style: preserve-3d; -webkit-transform-style: preserve-3d; }
 .flip > * { position: absolute; inset: 0; border-radius: 19px; backface-visibility: hidden; -webkit-backface-visibility: hidden; box-shadow: 0 0 0 3px var(--ink), 0 6px 0 3px var(--ink); }
 .flip .rear { transform: rotateY(180deg); background: radial-gradient(circle, rgba(255, 255, 255, .3) 24%, transparent 26%) 0 0 / 14px 14px, linear-gradient(var(--a), var(--b)); border: 6px solid #fff; display: grid; place-items: center; font: 400 54px/1 var(--display); }
+.flip .rear .mark { width: 74%; height: auto; filter: drop-shadow(0 3px 0 rgba(20, 24, 74, .45)); }
 .flip .front { display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 2px; padding: 9px 5px 11px; background: #fff; color: var(--ink); }
 .flip .front .art { flex: 1; display: grid; place-items: center; width: 100%; border-radius: 13px; background: radial-gradient(circle, rgba(255, 255, 255, .16) 24%, transparent 26%) 0 0 / 11px 11px, linear-gradient(var(--a), var(--b)); }
 .flip .front .prize { width: 64px; }
@@ -558,6 +593,8 @@ img.art { display: block; object-fit: contain; -webkit-user-select: none; user-s
 .upgrade { display: grid; justify-items: center; gap: 12px; }
 .upgrade .lv { font-size: 46px; }
 .upgrade .lv.up { color: #ffe14a; }
+.lvrow { position: relative; }
+.lvpop { position: absolute; left: 100%; top: 50%; width: 64px; height: auto; margin: -40px 0 0 6px; opacity: 0; pointer-events: none; }
 .upgrade .eq { height: 62px; }
 .upgrade .eq b { min-width: 108px; font-size: 33px; }
 
@@ -641,6 +678,7 @@ p.big { font-size: 17.5px; text-align: center; text-wrap: balance; }
 .tip .pic { display: grid; place-items: center; width: 58px; }
 .tip .pic > .sticker { height: 58px; }
 .tip .pic > .icon { width: 46px; height: 46px; color: #ffe14a; }
+.tip .pic > .pack { width: 46px; height: auto; }
 .tip .eq { flex-direction: column; gap: 7px; height: auto; }
 .tip .eq b { min-width: 54px; height: 30px; font-size: 18px; border-radius: 10px; box-shadow: 0 0 0 2.5px var(--ink), inset 0 2px 0 rgba(255, 255, 255, .35); }
 .tip .lamps { gap: 5px; }
@@ -687,6 +725,8 @@ p.big { font-size: 17.5px; text-align: center; text-wrap: balance; }
   .map h3 { font-size: 24px; }
   .rules { min-height: 90px; padding-block: 8px 10px; }
   .fan .pick { height: 156px; }
+  .fan.many .pick { height: 128px; }
+  .fan.many { row-gap: 10px; }
 }
 
 @media (max-height: 600px) {
@@ -726,6 +766,10 @@ p.big { font-size: 17.5px; text-align: center; text-wrap: balance; }
   .stats div { padding-block: 7px 8px; }
   .stop .pic { width: 50px; height: 50px; font-size: 36px; }
   .six button { height: 88px; }
+  .fan.many .pick { height: 112px; }
+  .fan.many { row-gap: 8px; }
+  .fan.many .flip .front small { display: none; }
+  .pack.huge, .torn { width: 150px; height: 207px; }
 }
 
 @media (max-width: 379px) {
