@@ -4,7 +4,7 @@
 // what is on screen (`view`) and walks it through those events, so the rules never wait
 // for an animation and an animation can always be skipped.
 import * as E from './engine.js';
-import { FONT, INK, PAINT, bulbSpots, paintCabinet, paintEyes, paintOf, square, star } from './art.js';
+import { FONT, INK, PAINT, PIC, bulbSpots, paintCabinet, paintEyes, paintOf, square, star } from './art.js';
 import { BOOSTER, EFFECT, PATTERN, TILE, levelName } from './content.js';
 import { calm, clamp, coinArt, out, rnd, spring } from './fx.js';
 import { icon, sticker, stickerImage } from './icons.js';
@@ -73,7 +73,7 @@ export class Play {
     this.view = { board: [], cat: -1, tray: [], born: [], score: 0, coins: 0, combo: 0, grace: 3, no: 0, max: 8, swaps: 0, left: 0 };
 
     $('.pic', this.node.bin).innerHTML = icon('swap');
-    $('.pic', $('#bag')).innerHTML = icon('bag');
+    $('.pic', $('#bag')).innerHTML = '<img class="icon pic" src="img/icons/backpack.webp" alt="" draggable="false">';
     $('.pic', $('#menu')).innerHTML = icon('pause');
 
     this.node.tray.addEventListener('pointerdown', (e) => this.grab(e));
@@ -428,6 +428,12 @@ export class Play {
         const p = (now - a.t0) / a.dur;
         if (p < 0) {
           if (a.kind === 'grow') continue;
+          if (a.kind === 'slide') dy -= a.rise;
+        } else if (a.kind === 'slide') {
+          // Gravity: it falls from `rise` squares higher, faster and faster, and lands with a squash.
+          const q = clamp(p / 0.7, 0, 1);
+          dy -= a.rise * (1 - q * q);
+          if (p > 0.7) { const k = Math.sin(Math.PI * (p - 0.7) / 0.3) * 0.24; sy *= 1 - k; sx *= 1 + k * 0.7; dy += (k * 0.5); }
         } else if (a.kind === 'drop') {
           const k = Math.exp(-5 * p) * Math.cos(13 * p);
           sy *= 1 - 0.32 * k; sx *= 1 + 0.2 * k;
@@ -981,10 +987,22 @@ export class Play {
       const side = !e.rows.length && e.cols.length === 1 ? (e.cols[0] < map.w / 2 ? 0.9 : -0.9) : 0;
       const [x, y] = [left + FRAME + (map.w / 2 + side) * css, top + FRAME + row * css];
       const [color, pale] = SHOUT[e.pattern];
-      const sub = e.combo > 1 ? `Combo ${e.combo}!` : '';
+      const combo = e.combo > 1;
+      const painted = combo && PIC.combo; // the painted COMBO! goes on the board's edge instead of under the word
+      const sub = combo && !painted ? `Combo ${e.combo}!` : '';
       const life = 0.75 + Math.min(0.5, n * 0.1) + (clear.ms * clear.last.size) / 1000;
-      if (n === 1 && !sub) fx.label(x, y, 'Single!', { size: 34, colors: ['#fff', pale], life, rise: 10, tilt: -0.05, wait: 70 });
+      if (n === 1 && !combo) fx.label(x, y, 'Single!', { size: 34, colors: ['#fff', pale], life, rise: 10, tilt: -0.05, wait: 70 });
       else fx.boom(x, y, `${PATTERN[e.pattern].name}!`, { sub, color, lite: pale, size: Math.min(34 + n * 5, 58, innerWidth / (PATTERN[e.pattern].name.length * 0.92)), life, wait: 70 });
+      if (painted) {
+        // On the edge of the board away from the popping rows. The word never reaches the edges, and the score
+        // stays in sight as it counts.
+        const h = clamp(innerWidth * 0.1, 34, 46);
+        const w = h * (PIC.combo.width / PIC.combo.height);
+        const px = left + FRAME + (map.w / 2) * css - 22;
+        const py = mid < half ? this.box.bottom - 4 : top + 4;
+        fx.pic(px, py, PIC.combo, { height: h, life: life + 0.2, tilt: -0.06, wait: 120, rise: 6 });
+        fx.label(px + w / 2 + 24, py + h * 0.05, `×${e.combo}`, { size: Math.round(h * 0.72), colors: ['#fff6b0', '#ffc41c'], life: life + 0.1, rise: 6, tilt: 0.08, wait: 240 });
+      }
       this.punch(1.5 + n * 1.7);
       if (n >= 3) fx.flash(0.16 + n * 0.03);
       sound.lines(n);
@@ -1052,7 +1070,13 @@ export class Play {
       this.setCall(e.name, `${e.text} Boost`);
       this.setEq(e.points, e.boost, undefined, 0.4);
       if (fast) return;
-      this.fx.boom(...this.center(), `${e.name}!`, { sub: `${e.text} Boost`, color: '#ff4fa3', lite: '#ffc2e2', size: Math.min(50, innerWidth / 8.4), life: 1.25 });
+      const [x, y] = this.center();
+      if (all && PIC.sweep) {
+        // The painted CLEAN SWEEP! sign, with the boost under it.
+        const h = Math.min(124, innerWidth * 0.3);
+        this.fx.pic(x, y - 12, PIC.sweep, { height: h, life: 1.5, tilt: -0.05 });
+        this.fx.label(x, y + h * 0.58, `${e.text} Boost`, { size: 26, colors: ['#ffe96a', '#ffb81c'], life: 1.35, rise: 6, wait: 200 });
+      } else this.fx.boom(x, y, `${e.name}!`, { sub: `${e.text} Boost`, color: '#ff4fa3', lite: '#ffc2e2', size: Math.min(50, innerWidth / 8.4), life: 1.25 });
       if (!all) { sound.tile('times', 8); return; }
       this.party = performance.now() + 1300;
       this.fx.confetti(54);
@@ -1219,22 +1243,35 @@ export class Play {
     });
   }
 
+  /** A Hammer's 3×3, or a Black Hole's 5×5 that pulls everything in. */
   on_smash(e) {
-    this.step(420, (fast) => {
+    const hole = (e.area || 3) > 3;
+    this.step(hole ? 640 : 420, (fast) => {
       const { view: v, fx, css } = this;
       this.box = null;
+      const half = Math.floor((e.area || 3) / 2);
+      const [r, c] = [clamp(E.rowOf(e.at), half, this.map.h - 1 - half), clamp(E.colOf(e.at), half, this.map.w - 1 - half)]; // the middle of the area
+      const [x, y] = this.spot(E.at(r, c));
       for (const i of e.cells) {
         const cell = v.board[i];
         v.board[i] = null;
         if (!cell || fast) continue;
-        this.start('pop', i, 220, { cell });
-        fx.cubes(...this.spot(i), css, cell.c, 5, 1.4);
+        this.start('pop', i, hole ? 320 : 220, { cell });
+        if (hole) fx.orb(...this.spot(i), x, y, { color: paintOf(cell.c).lite, size: 20, life: 0.42, bend: rnd(-40, 40) });
+        else fx.cubes(...this.spot(i), css, cell.c, 5, 1.4);
       }
       if (fast) return;
-      const [r, c] = [clamp(E.rowOf(e.at), 1, this.map.h - 2), clamp(E.colOf(e.at), 1, this.map.w - 2)]; // the middle of the 3×3 area
-      const [x, y] = this.spot(E.at(r, c));
+      if (hole) {
+        // Rings close in on the middle, then one bursts out.
+        for (let k = 0; k < 3; k++) fx.ring(x, y, css * 3.2, css * 0.2, { width: 16, color: k % 2 ? '#cf95ff' : '#7020cc', life: 0.4, wait: k * 110 });
+        fx.ring(x, y, css * 0.4, css * 4, { width: 22, color: '#fff', life: 0.45, wait: 380 });
+        fx.boom(x, y, e.word || 'Black Hole!', { color: '#7020cc', lite: '#cf95ff', size: Math.min(42, innerWidth / 8.6), life: 1, wait: 300 });
+        sound.fly();
+        setTimeout(() => { if (!this.root.hidden) { this.punch(9); sound.slam(1); buzz.go([40, 20, 60]); } }, 380);
+        return;
+      }
       this.waves.push({ x: c + 0.5, y: r + 0.5, t0: performance.now(), power: 0.5 });
-      fx.boom(x, y, 'Smash!', { color: '#fb3b50', lite: '#ffb3a6', size: Math.min(44, innerWidth / 8), life: 0.8 });
+      fx.boom(x, y, e.word || 'Smash!', { color: '#fb3b50', lite: '#ffb3a6', size: Math.min(44, innerWidth / 8), life: 0.8 });
       fx.ring(x, y, css, css * 3.4, { width: 18 });
       this.punch(9);
       sound.slam(0.9);
@@ -1243,16 +1280,203 @@ export class Play {
     });
   }
 
+  /** More trays, or (a Jackpot's price) fewer. */
   on_trays(e) {
     this.step(420, (fast) => {
       this.view.max = e.max;
       this.paintHud();
       if (fast) return;
+      const n = e.n ?? 1;
       const [x, y] = middle(this.node.trays);
-      this.fx.label(x, y - 26, '+1 tray', { size: 28, colors: ['#fff', '#a8ecff'], life: 1 });
-      this.fx.stars(x, y, 10, { power: 1.2 });
-      bump(this.node.trays, 1.25, 360);
-      sound.deal();
+      this.fx.label(x, y - 26, `${n > 0 ? '+' : '−'}${Math.abs(n)} ${Math.abs(n) === 1 ? 'tray' : 'trays'}`, { size: 28, colors: n > 0 ? ['#fff', '#a8ecff'] : ['#ffe3e7', '#ff8a9e'], life: 1.1 });
+      if (n > 0) {
+        if (PIC.trayplus) this.fx.pic(x, y - 64, PIC.trayplus, { height: 46, life: 1 });
+        this.fx.stars(x, y, 10, { power: 1.2 });
+        sound.deal();
+      } else {
+        this.fx.cubes(x, y, 30, 0, 6, 0.8);
+        sound.back();
+      }
+      bump(this.node.trays, n > 0 ? 1.25 : 0.8, 360);
+    });
+  }
+
+  // ---- chaos boosters
+
+  /** A coin spins up and lands: heads doubles the score, tails halves it. */
+  on_flip(e) {
+    this.step(860, (fast) => {
+      if (fast) return;
+      this.fx.toss(...this.center(), 0.84);
+      sound.flip(0);
+      setTimeout(() => sound.flip(3), 420);
+    });
+    this.step(760, (fast) => {
+      this.setScore(e.score, !fast);
+      if (fast) return;
+      const [x, y] = this.center();
+      const up = e.heads;
+      this.fx.boom(x, y, up ? 'Heads!' : 'Tails!', { sub: up ? 'Score ×2' : 'Score ÷2', color: up ? '#ffc41c' : '#6f7fd8', lite: up ? '#fff08a' : '#cdd6ff', size: Math.min(54, innerWidth / 7), life: 1.25 });
+      const [sx, sy] = middle(this.node.score);
+      this.fx.ring(sx, sy, 16, 100, { color: up ? '#ffe14a' : '#9fb0ea', width: 12 });
+      bump(this.node.score, up ? 1.3 : 0.75, 420);
+      if (up) {
+        this.fx.confetti(40);
+        this.fx.stars(sx, sy, 14, { power: 1.6, five: true });
+        sound.allClear();
+        buzz.go([20, 30, 50]);
+      } else {
+        sound.splat();
+        sound.back();
+        buzz.go([40, 60, 40]);
+      }
+      this.punch(up ? 6 : 3);
+    });
+  }
+
+  /** Every square drops to the bottom of its column. Lines it fills pop after. */
+  on_gravity(e) {
+    this.step(620, (fast) => {
+      const { view: v } = this;
+      const was = v.board.slice();
+      for (const [from] of e.moves) v.board[from] = null;
+      for (const [from, to] of e.moves) {
+        v.board[to] = was[from];
+        if (!fast) this.start('slide', to, 540, { rise: E.rowOf(to) - E.rowOf(from), wait: rnd(0, 70) });
+      }
+      this.from = { c: this.map.w / 2, r: this.map.h - 1, color: 4 };
+      if (fast) return;
+      this.box = null;
+      const [x, y] = this.center();
+      this.fx.boom(x, y - this.css * 2.2, 'Gravity!', { color: '#a34ffc', lite: '#e2bdff', size: Math.min(46, innerWidth / 8), life: 1 });
+      sound.fly();
+      setTimeout(() => { if (!this.root.hidden) { this.punch(7); sound.land(); buzz.go([20, 20, 40]); } }, 420);
+    });
+  }
+
+  on_jackpot(e) {
+    this.step(640, (fast) => {
+      if (fast) { this.setCoins(e.coins); return; }
+      const [x, y] = this.center();
+      this.fx.boom(x, y, 'Jackpot!', { sub: `+${e.gain} coins`, color: '#ffc41c', lite: '#fff08a', size: Math.min(52, innerWidth / 7.4), life: 1.2 });
+      this.payCoin(x, y, e.gain, e.coins);
+      this.fx.confetti(30);
+      sound.allClear();
+      buzz.go([20, 30, 20]);
+    });
+  }
+
+  on_devil(e) {
+    this.step(1000, (fast) => {
+      this.view.swaps = e.swaps;
+      this.paintHud();
+      if (fast) return;
+      const [x, y] = this.center();
+      this.fx.flash(0.32, '#ff3b50');
+      this.fx.boom(x, y, 'Deal!', { sub: 'Every pattern +1 level', color: '#d61f45', lite: '#ff8a9e', size: Math.min(54, innerWidth / 7), life: 1.4 });
+      const [bx, by] = middle(this.node.bin);
+      this.fx.label(bx, by - 34, '−1 swap, every level', { size: 20, colors: ['#ffe3e7', '#ff8a9e'], life: 1.6, wait: 450 });
+      move(this.node.bin, [0, -7, 7, -5, 4, 0].map((k) => ({ transform: `translateX(${k}px)` })), { duration: 360, delay: 450, easing: 'linear' });
+      sound.boss();
+      setTimeout(() => sound.level(3), 500);
+      buzz.go([60, 40, 60]);
+    });
+  }
+
+  /** The blocks in the tray turn into single squares, for this tray only. */
+  on_shrunk(e) {
+    this.step(480, (fast) => {
+      const { view: v } = this;
+      v.tray = [...e.tray];
+      if (fast) return;
+      const now = performance.now();
+      for (const s of e.slots) {
+        v.born[s] = now;
+        const [x, y] = this.slotCenter(s);
+        this.fx.ring(x, y, 56, 6, { width: 10, color: '#ffe14a', life: 0.34 });
+        this.fx.stars(x, y, 7, { power: 0.9 });
+      }
+      const [x, y] = this.slotCenter(1);
+      this.fx.label(x, y - 54, 'Shrink!', { size: 34, colors: ['#fff6b0', '#ffc41c'], life: 1.1 });
+      sound.back();
+      sound.grow();
+      buzz.go(20);
+    });
+  }
+
+  on_sacrifice(e) {
+    this.step(1000, (fast) => {
+      this.paintShelf();
+      if (fast) return;
+      const node = this.tileNode(e.fresh);
+      if (node) {
+        const [x, y] = middle(node);
+        this.fx.cubes(x, y, 44, 0, 12, 1.2);
+        this.fx.ring(x, y, 10, 96, { width: 14, color: '#ffe14a' });
+        this.fx.stars(x, y, 18, { power: 1.6, five: true, colors: ['#fff6b0', '#ffc41c', '#ff9ad2'] });
+        move(node, [{ transform: 'scale(0) rotate(-40deg)' }, { transform: 'scale(1.4) rotate(10deg)', offset: 0.6 }, { transform: 'none' }], { duration: 560 });
+      }
+      sound.splat();
+      setTimeout(() => sound.level(2), 280);
+      toast(`Your ${TILE[e.gone].name} became a ${TILE[e.id].name}!`, 3000);
+      buzz.go([30, 20, 40]);
+    });
+  }
+
+  on_overtime(e) {
+    this.step(560, (fast) => {
+      this.setScore(this.view.score);
+      this.paintHud();
+      if (fast) return;
+      const [x, y] = this.center();
+      this.fx.boom(x, y, 'Overtime!', { sub: `Goal now ${fmt(e.goal)}`, color: '#1eb2ff', lite: '#a8ecff', size: Math.min(48, innerWidth / 8), life: 1.25 });
+      bump(this.node.goalbar, 1.08, 380);
+      sound.level(1);
+    });
+  }
+
+  /** Plain squares turn to Gem, one after another. */
+  on_midas(e) {
+    this.step(Math.min(900, 300 + e.cells.length * 18), (fast) => {
+      const { view: v } = this;
+      for (const i of e.cells) if (v.board[i]) v.board[i].g = 'gem';
+      v.swaps = e.swaps;
+      this.paintHud();
+      if (fast) return;
+      this.box = null;
+      e.cells.forEach((i, n) => {
+        this.start('hop', i, 420, { wait: n * 16 });
+        if (n % 2 === 0) this.fx.stars(...this.spot(i), 2, { power: 0.8, size: 13, colors: ['#fff6b0', '#ffc41c'], spread: 4 });
+      });
+      const [x, y] = this.center();
+      this.fx.flash(0.22, '#ffe14a');
+      this.fx.boom(x, y, 'Midas Touch!', { sub: 'No more swaps', color: '#ffb31a', lite: '#fff6a8', size: Math.min(42, innerWidth / 8.8), life: 1.2 });
+      sound.allClear();
+      buzz.go([20, 20, 20, 40]);
+    });
+  }
+
+  /** The fuse burns, then a row and a column go up. Its Cross scores after this. */
+  on_blast(e) {
+    this.step(520, (fast) => {
+      this.from = { c: E.colOf(e.at) + 0.5, r: E.rowOf(e.at) + 0.5, color: 0 };
+      if (fast) return;
+      this.box = null;
+      const [x, y] = this.spot(e.at);
+      this.fx.ring(x, y, 6, this.css * 1.4, { width: 8, color: '#ffe14a', life: 0.3 });
+      this.fx.stars(x, y, 10, { power: 0.9, colors: ['#ffe14a', '#ff8d1a', '#fff'] });
+      sound.rattle(4);
+      setTimeout(() => {
+        if (this.root.hidden) return;
+        this.fx.flash(0.4, '#fff1c4');
+        this.fx.ring(x, y, this.css * 0.5, this.css * 6, { width: 26, color: '#ff8d1a', life: 0.5 });
+        this.fx.cubes(x, y, this.css, 0, 14, 1.8);
+        this.waves.push({ x: E.colOf(e.at) + 0.5, y: E.rowOf(e.at) + 0.5, t0: performance.now(), power: 0.9 });
+        this.punch(10);
+        sound.slam(1.2);
+        sound.splat();
+        buzz.go([60, 30, 80]);
+      }, 340);
     });
   }
 

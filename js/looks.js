@@ -74,6 +74,13 @@ export function title(parts) {
   return `<h2 class="big3d" aria-label="${text}" data-parts='${JSON.stringify(parts)}'></h2>`;
 }
 
+/** Titles with painted letters in img/titles, by their words. "Stage 4" is the word and a painted number. */
+const PAINTED_TITLES = { shop: 'shop', 'run over': 'runover', 'you win!': 'youwin', settings: 'settings' };
+/** A painted word from img/titles. */
+export const titlePic = (file, cls = '') => `<img class="tpic ${cls}" src="img/titles/${file}.webp" alt="" draggable="false">`;
+/** A headline in painted letters, read out as `words`. */
+export const paintedHead = (file, words, cls = '') => `<h2 class="headline pichead ${cls}" aria-label="${words}">${titlePic(file)}</h2>`;
+
 /** Draws the titles placed with title(). Call once the node is on the page. */
 export function paintTitles(root) {
   const nodes = [...root.querySelectorAll('.big3d[data-parts]')];
@@ -81,6 +88,15 @@ export function paintTitles(root) {
     if (!node.isConnected) return;
     const size = parseFloat(getComputedStyle(node).fontSize) || 48;
     const parts = JSON.parse(node.dataset.parts);
+    const words = parts.map(([w]) => w).join(' ').toLowerCase();
+    const stage = words.match(/^stage (\d+)$/);
+    if (PAINTED_TITLES[words] || stage) {
+      node.classList.add('painted');
+      node.innerHTML = stage
+        ? `<i style="--i:0">${titlePic('stage')}</i><b class="gap"></b>${[...stage[1]].map((d, k) => `<i style="--i:${k + 1}">${titlePic(d, 'digit')}</i>`).join('')}`
+        : `<i style="--i:0">${titlePic(PAINTED_TITLES[words])}</i>`;
+      return;
+    }
     let i = 0;
     node.replaceChildren();
     parts.forEach(([words, look], k) => {
@@ -134,7 +150,9 @@ const ICONS = {
 };
 /** A small picture with an outline, for rows and buttons. */
 // The icons that have a painted picture in img/icons
-const ART_PICS = { trophy: 'trophy', dice: 'dice', copy: 'copy', speaker: 'sound', bolt: 'bolt', feather: 'feather', buzz: 'vibrate', gear: 'gear' };
+const ART_PICS = { trophy: 'trophy', dice: 'dice', copy: 'copy', speaker: 'sound', bolt: 'bolt', feather: 'feather', buzz: 'vibrate', gear: 'gear', bag: 'backpack', sweeps: 'broom', checked: 'checked', finish: 'finish' };
+/** A painted icon from img/icons, the size of the text around it. */
+export const iconPic = (file, cls = '') => `<img class="icon pic ${cls}" src="img/icons/${file}.webp" alt="" draggable="false">`;
 export const art = (id) => {
   if (ART_PICS[id]) return `<img class="art ${id}" src="img/icons/${ART_PICS[id]}.webp" alt="" draggable="false">`;
   const g = key('i'); return svg('0 0 64 64', `<defs>${gold(g)}</defs>${ICONS[id].replaceAll('url(#GOLD)', `url(#${g})`)}`, `art ${id}`);

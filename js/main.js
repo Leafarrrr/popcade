@@ -2,7 +2,7 @@
 import * as E from './engine.js';
 import { blockCanvas, picsReady, setSymbols } from './art.js';
 import { FX, motion } from './fx.js';
-import { icon } from './icons.js';
+import { iconPic } from './looks.js';
 import { MAPS } from './maps.js';
 import { Play } from './play.js';
 import { hash } from './rng.js';
@@ -208,7 +208,7 @@ Object.assign(app, { title, play, shop });
 
 // ================================================================ buttons
 
-for (const [id, art] of Object.entries({ book: 'star', help: 'help', settings: 'gear' })) $(`#title [data-do="${id}"]`).innerHTML = icon(art);
+for (const [id, file] of Object.entries({ book: 'book', help: 'checklist', settings: 'gear' })) $(`#title [data-do="${id}"]`).innerHTML = iconPic(file);
 
 wire($('#title'), {
   play: () => S.setup(app),

@@ -70,13 +70,14 @@ export function patternFor(rows, cols) {
 
 // ---------------------------------------------------------------- effects a block can have
 
+// `cost`: the price of the effect as a card in the shop.
 export const EFFECTS = [
-  { id: 'gem', name: 'Gem', w: 26, text: 'Each square gives [p:+15 Points].' },
-  { id: 'zap', name: 'Zap', w: 24, text: 'Each square gives [b:+2 Boost].' },
-  { id: 'lucky', name: 'Lucky', w: 18, text: 'Each square has a 1 in 3 chance to pay [g:1 coin].' },
-  { id: 'jelly', name: 'Jelly', w: 14, text: 'Squares bounce back the first time they pop, and still score.' },
-  { id: 'rainbow', name: 'Rainbow', w: 10, text: 'Squares count as [k:every color] and give [p:+5 Points].' },
-  { id: 'glitter', name: 'Glitter', w: 8, text: 'Each square gives [x:\u00d71.2 Boost].' },
+  { id: 'gem', name: 'Gem', w: 26, cost: 3, text: 'Each square gives [p:+15 Points].' },
+  { id: 'zap', name: 'Zap', w: 24, cost: 3, text: 'Each square gives [b:+2 Boost].' },
+  { id: 'lucky', name: 'Lucky', w: 18, cost: 3, text: 'Each square has a 1 in 3 chance to pay [g:1 coin].' },
+  { id: 'jelly', name: 'Jelly', w: 14, cost: 4, text: 'Squares bounce back the first time they pop, and still score.' },
+  { id: 'rainbow', name: 'Rainbow', w: 10, cost: 4, text: 'Squares count as [k:every color] and give [p:+5 Points].' },
+  { id: 'glitter', name: 'Glitter', w: 8, cost: 5, text: 'Each square gives [x:\u00d71.2 Boost].' },
 ];
 export const EFFECT = byId(EFFECTS);
 
@@ -376,17 +377,62 @@ export const BOOSTERS = [
   { id: 'copycat', name: 'Copycat', cost: 3, w: 8, target: 'shape', ask: 'Tap a block in your tray to copy.', text: 'Copy a block from your tray into your bag, [k:for good].' },
   { id: 'wand', name: 'Magic Wand', cost: 4, w: 8, target: 'shape', ask: 'Tap a block in your tray.', text: 'Give a block in your tray a random effect, [k:for good].' },
 ];
-export const BOOSTER = byId(BOOSTERS);
+
+// Chaos boosters: only from Chaos Packs. Wilder than the others, and some bite back.
+// `area`: the size of the square a 'cell' booster reaches (3 when left out).
+export const CHAOS = [
+  { id: 'coinflip', name: 'Coin Flip', cost: 4, w: 12, target: 'none', text: 'Flip a coin. Heads: your score this level [x:\u00d72]. Tails: it is [k:cut in half].' },
+  { id: 'blackhole', name: 'Black Hole', cost: 4, w: 10, target: 'cell', area: 5, ask: 'Tap where the black hole opens.', text: 'Swallow every square in a [k:5\u00d75] area. No score, and a [k:stone] is left where you tapped.' },
+  { id: 'gravity', name: 'Gravity', cost: 4, w: 9, target: 'none', text: 'Every square on the board [k:falls] to the bottom. Full lines pop and score.' },
+  { id: 'jackpot', name: 'Jackpot', cost: 4, w: 12, target: 'none', text: 'Win [g:12 coins] right now, but [k:lose 1 tray] this level.' },
+  { id: 'devil', name: 'Devil\u2019s Deal', cost: 4, w: 6, target: 'none', text: '[k:Every pattern] goes up a level, but you get [k:1 fewer swap] every level for the rest of the run.' },
+  { id: 'shrink', name: 'Shrink Ray', cost: 4, w: 10, target: 'none', text: 'Every block in your tray shrinks to [k:one square], just for this tray.' },
+  { id: 'sacrifice', name: 'Sacrifice', cost: 4, w: 6, target: 'none', text: 'Destroy a [k:random tile] on your shelf, and get a random [k:Rare] tile in its place.' },
+  { id: 'overtime', name: 'Overtime', cost: 4, w: 10, target: 'none', text: '[k:+3 trays] this level, but the goal goes [k:up by a quarter].' },
+  { id: 'midas', name: 'Midas Touch', cost: 4, w: 8, target: 'none', text: 'Every plain square on the board turns to [k:Gem] ([p:+15 Points] each), but you lose [k:all your swaps] this level.' },
+  { id: 'dynamite', name: 'Dynamite', cost: 4, w: 10, target: 'cell', ask: 'Tap where the dynamite goes.', text: 'Blow up a whole [k:row and column], scored as a Cross. Your [k:combo resets] first.' },
+];
+export const CHAOS_IDS = new Set(CHAOS.map((c) => c.id));
+/** Every single-use thing that sits in a booster slot, chaos ones included. */
+export const BOOSTER = byId([...BOOSTERS, ...CHAOS]);
 
 // ---------------------------------------------------------------- packs
 
+// In the text, {take} and {show} become the numbers of the pack's size, and {one|two} picks the
+// words for taking one thing or two.
 export const PACKS = [
-  { id: 'blocks', name: 'Block Pack', cost: 3, w: 30, text: 'Pick 1 of 3 new blocks for your bag.' },
-  { id: 'effects', name: 'Effect Pack', cost: 4, w: 28, text: 'Pick 1 of 3 special effects, then the block that gets it.' },
-  { id: 'patterns', name: 'Pattern Pack', cost: 4, w: 32, text: 'Pick 1 of 3 patterns to level up.' },
-  { id: 'boosters', name: 'Booster Pack', cost: 3, w: 28, text: 'Pick 1 of 3 boosters. It waits in a slot beside your tiles until you use it.' },
+  { id: 'blocks', name: 'Block Pack', cost: 3, w: 24, text: 'Pick {take} of {show} new blocks for your bag.' },
+  { id: 'effects', name: 'Effect Pack', cost: 4, w: 22, text: 'Pick {take} of {show} special effects, then the block that gets {it|each one}.' },
+  { id: 'patterns', name: 'Pattern Pack', cost: 4, w: 24, text: 'Pick {take} of {show} patterns to level up.' },
+  { id: 'boosters', name: 'Booster Pack', cost: 3, w: 22, text: 'Pick {take} of {show} boosters. {It waits in a slot|They wait in the slots} beside your tiles until you use {it|them}.' },
+  { id: 'tiles', name: 'Tile Pack', cost: 6, w: 18, text: 'Pick {take} of {show} tiles for your shelf.' },
+  { id: 'chaos', name: 'Chaos Pack', cost: 4, w: 14, text: 'Pick {take} of {show} chaos boosters: wild powers, and some of them bite back.' },
 ];
 export const PACK = byId(PACKS);
+
+// Every kind of pack comes in three sizes. `extra` is added to the price.
+export const PACK_SIZES = [
+  { id: 'normal', name: '', show: 3, take: 1, extra: 0, w: 62 },
+  { id: 'chunk', name: 'Chunk', show: 5, take: 1, extra: 2, w: 26 },
+  { id: 'cluster', name: 'Cluster', show: 5, take: 2, extra: 4, w: 12 },
+];
+export const PACK_SIZE = byId(PACK_SIZES);
+export const packName = (kind, size = 'normal') => `${PACK_SIZE[size].name} ${PACK[kind].name}`.trim();
+export const packText = (kind, size = 'normal') => {
+  const { take, show } = PACK_SIZE[size];
+  return PACK[kind].text.replace('{take}', take).replace('{show}', show).replace(/\{([^|}]*)\|([^}]*)\}/g, (_, one, two) => (take > 1 ? two : one));
+};
+
+// ---------------------------------------------------------------- the cards on the shop's top shelf
+
+// Each card is a tile most of the time. Patterns and boosters are rare.
+export const SHOP_CARDS = [
+  { id: 'tile', w: 64 },
+  { id: 'effect', w: 20 },
+  { id: 'pattern', w: 8 },
+  { id: 'booster', w: 8 },
+];
+export const PATTERN_PRICE = 4;
 
 // ---------------------------------------------------------------- superpowers (last the whole run)
 
@@ -400,7 +446,7 @@ export const POWERS = [
   { id: 'keeper', name: 'Combo Keeper', max: 2, w: 8, text: 'Your combo survives [k:1 more miss].' },
   { id: 'allup', name: 'Level Up', max: 9, w: 10, text: 'Every pattern goes up [k:1 level].' },
   { id: 'payday', name: 'Payday', max: 3, w: 10, text: 'Earn [g:2 extra coins] after every level.' },
-  { id: 'window', name: 'Window Shopper', max: 2, w: 7, text: 'The shop shows [k:1 more tile].' },
+  { id: 'window', name: 'Window Shopper', max: 2, w: 7, text: 'The shop shows [k:1 more card].' },
   { id: 'coupons', name: 'Coupon Book', max: 2, w: 8, text: 'Everything in the shop costs [g:1 coin less].' },
 ];
 export const POWER = byId(POWERS);
