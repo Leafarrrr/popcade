@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import * as E from '../js/engine.js';
 import { SHAPES, SHAPE_IDS } from '../js/shapes.js';
 import {
-  BASE_SHELF, BASE_SWAPS, BASE_TRAYS, BOOSTERS, BOSSES, EFFECTS, FINAL_PAIRS, MIN_BAG, PACKS, PATTERNS, POWERS, ROUND_PAY, TILE, TILES, TOKENS,
-  goalFor, openTo, tokenRules, tokenSum,
+  BASE_SHELF, BASE_SWAPS, BASE_TRAYS, BOOSTER, BOOSTERS, BOSSES, CHAOS, EFFECTS, FINAL_PAIRS, MIN_BAG, PACK, PACKS, PACK_SIZE, PACK_SIZES,
+  PATTERNS, POWERS, ROUND_PAY, TILE, TILES, TOKENS, goalFor, openTo, packName, packText, tokenRules, tokenSum,
 } from '../js/content.js';
 import { MAP, MAPS } from '../js/maps.js';
 import { playRun } from './bot.mjs';
@@ -38,11 +38,12 @@ function setTray(run, tray, colors = [0, 0, 0], effect = null) {
   run.level.need = tray.length;
 }
 
-/** A run standing in the shop with this many coins. */
-function inShop({ coins = 50, ...opts } = {}) {
+/** A run standing in the shop with this many coins. `later`: the second shop, not the first. */
+function inShop({ coins = 50, later = false, ...opts } = {}) {
   const run = E.newRun({ seed: 'SHOP', ...opts });
   run.boosters = [];
   passLevel(run);
+  if (later) { E.leaveShop(run); passLevel(run); }
   run.coins = coins;
   return run;
 }
@@ -534,35 +535,221 @@ test('a Patch Kit fills a row and scores it', () => {
   assert.equal(scoreOf(E.useBooster(run, 0, 2)).pattern, 'single');
 });
 
+// ---------------------------------------------------------------- chaos boosters
+
+/** A run in a level with a busy board and one chaos booster in a slot. */
+function chaos(id, opts = {}) {
+  const run = setup({ tray: ['dot', 'h2', 'q2'], tiles: ['yoyo', 'bubblewrap'], ...opts });
+  paint(run, ['000000..', '11111...', E8, '22......', E8, E8, '3.......', E8]);
+  run.level.score = 1000;
+  run.boosters = [id];
+  return run;
+}
+
+test('every chaos booster works on a busy board, and only comes from Chaos Packs', () => {
+  for (const def of CHAOS) {
+    const run = chaos(def.id);
+    assert.equal(BOOSTER[def.id], def);
+    assert.ok(E.canUse(run, 0), `${def.id} cannot be used`);
+    assert.ok(E.useBooster(run, 0, def.target === 'none' ? undefined : 9), `${def.id} did nothing`);
+    assert.equal(run.boosters.length, 0);
+    assert.ok(!BOOSTERS.includes(def), 'not in Booster Packs, Superpops or the Booster Belt');
+  }
+});
+
+test('a Coin Flip doubles the score or halves it', () => {
+  const seen = new Set();
+  for (let i = 0; i < 30; i++) {
+    const run = chaos('coinflip', { goal: 1e9 });
+    run.rng.luck = i * 7919 + 1;
+    const flip = E.useBooster(run, 0).find((e) => e.t === 'flip');
+    assert.equal(run.level.score, flip.heads ? 2000 : 500);
+    seen.add(flip.heads);
+  }
+  assert.equal(seen.size, 2, 'both sides come up');
+  const run = chaos('coinflip');
+  run.level.score = 0;
+  assert.equal(E.canUse(run, 0), false, 'nothing to flip yet');
+});
+
+test('a Black Hole swallows a 5x5 area and leaves a stone', () => {
+  const run = chaos('blackhole');
+  assert.equal(E.reachOf(run, 0, E.at(3, 3)).length, 25);
+  assert.equal(E.reachOf(run, 0, 0).length, 25, 'it stays on the board');
+  assert.deepEqual(E.reachOf(run, 0, 0).slice(0, 5), [0, 1, 2, 3, 4]);
+  const ev = E.useBooster(run, 0, E.at(1, 1));
+  assert.equal(ev.find((e) => e.t === 'smash').cells.length, 5 + 5 + 2);
+  assert.deepEqual(run.level.board[E.at(1, 1)], { c: -1, g: null, k: 'stone', hp: 2, t: 1 });
+  assert.ok(run.level.board.every((cell, i) => !cell || i === E.at(1, 1) || E.rowOf(i) > 4 || E.colOf(i) > 4));
+});
+
+test('Gravity pulls every square down, and full lines pop', () => {
+  const run = chaos('gravity');
+  paint(run, ['0000....', E8, '....1111', E8, E8, E8, E8, '2.......']);
+  const ev = E.useBooster(run, 0);
+  assert.equal(scoreOf(ev).pattern, 'single', 'the bottom row filled up and popped');
+  assert.equal(run.level.board.filter(Boolean).length, 1, 'only the square that landed on top of the row is left');
+  assert.ok(run.level.board[E.at(6, 0)]);
+  const still = chaos('gravity');
+  paint(still, [E8, E8, E8, E8, E8, E8, E8, '1111....']);
+  assert.equal(E.canUse(still, 0), false, 'nothing can fall');
+});
+
+test('a Jackpot pays 12 coins and takes a tray', () => {
+  const run = chaos('jackpot');
+  const [coins, max] = [run.coins, run.level.trayMax];
+  E.useBooster(run, 0);
+  assert.equal(run.coins, coins + 12);
+  assert.equal(run.level.trayMax, max - 1);
+  const last = chaos('jackpot');
+  last.level.trayNo = last.level.trayMax;
+  assert.equal(E.canUse(last, 0), false, 'not on the last tray');
+});
+
+test('a Devil’s Deal levels every pattern up and costs a swap every level after', () => {
+  const run = chaos('devil');
+  const swaps = run.level.swaps;
+  E.useBooster(run, 0);
+  assert.ok(PATTERNS.every((p) => run.patterns[p.id] === 2));
+  assert.equal(run.level.swaps, swaps - 1);
+  run.level.hit = true;
+  E.cashIn(run);
+  E.collect(run);
+  E.leaveShop(run);
+  E.light(run);
+  assert.equal(run.level.swaps, swaps - 1, 'still one fewer in the next level');
+});
+
+test('a Shrink Ray turns the tray into single squares for one tray only', () => {
+  const run = chaos('shrink', { colors: [1, 2, 3] });
+  const bag = run.bag.length;
+  const tray = [...run.level.tray];
+  const ev = E.useBooster(run, 0);
+  assert.deepEqual(ev.find((e) => e.t === 'shrunk').slots, [1, 2], 'a dot is already one square');
+  assert.equal(run.level.tray[0], tray[0]);
+  assert.deepEqual(run.level.tray.map((id) => E.pieceOf(run, id).shape), ['dot', 'dot', 'dot']);
+  assert.deepEqual(run.level.tray.map((id) => E.pieceOf(run, id).color), [1, 2, 3]);
+  assert.ok(run.level.used.includes(tray[1]) && run.level.used.includes(tray[2]), 'the real blocks go back to the bag');
+  E.place(run, 1, 2, 7);
+  assert.equal(run.bag.length, bag + 1, 'a played square is gone from the bag');
+  E.place(run, 0, 4, 7);
+  E.place(run, 2, 4, 6);
+  assert.equal(run.bag.length, bag, 'all gone once the tray is played');
+  assert.ok(run.bag.every((p) => !p.temp));
+});
+
+test('a Sacrifice swaps a random tile for a Rare one in the same place', () => {
+  const run = chaos('sacrifice');
+  const ev = E.useBooster(run, 0).find((e) => e.t === 'sacrifice');
+  assert.equal(run.tiles.length, 2);
+  const k = ['yoyo', 'bubblewrap'].indexOf(ev.gone);
+  assert.ok(k >= 0);
+  assert.equal(run.tiles[k].id, ev.id);
+  assert.equal(TILE[ev.id].tier, 2);
+  const empty = chaos('sacrifice', { tiles: [] });
+  assert.equal(E.canUse(empty, 0), false, 'nothing to give up');
+});
+
+test('Overtime gives 3 trays and raises the goal by a quarter', () => {
+  const run = chaos('overtime', { goal: 2000 });
+  const max = run.level.trayMax;
+  E.useBooster(run, 0);
+  assert.equal(run.level.trayMax, max + 3);
+  assert.equal(run.level.goal, 2500);
+  const done = chaos('overtime');
+  done.level.hit = true;
+  assert.equal(E.canUse(done, 0), false, 'not once the goal is met');
+});
+
+test('a Midas Touch turns plain squares to Gem and takes the swaps', () => {
+  const run = chaos('midas');
+  run.level.board[0].g = 'zap';
+  E.useBooster(run, 0);
+  assert.equal(run.level.board[0].g, 'zap', 'squares with an effect keep it');
+  assert.ok(run.level.board.filter(Boolean).slice(1).every((cell) => cell.g === 'gem'));
+  assert.equal(run.level.swaps, 0);
+});
+
+test('Dynamite blows up a row and a column as a Cross, after the combo resets', () => {
+  const run = chaos('dynamite');
+  run.level.combo = 4;
+  assert.equal(E.reachOf(run, 0, E.at(1, 2)).length, 15);
+  const ev = E.useBooster(run, 0, E.at(1, 2));
+  const lines = ev.find((e) => e.t === 'lines');
+  assert.deepEqual([lines.rows, lines.cols, lines.pattern, lines.combo], [[1], [2], 'cross', 1]);
+  assert.equal(scoreOf(ev).removed.length, 5 + 1, 'the five in its row and the one above in its column');
+  assert.ok(run.level.board.every((cell, i) => !cell || (E.rowOf(i) !== 1 && E.colOf(i) !== 2)));
+  const empty = chaos('dynamite');
+  assert.equal(E.canUse(empty, 0, E.at(5, 7)), false, 'nothing there to blow up');
+});
+
 // ---------------------------------------------------------------- the shop
 
-test('the shop shows two tiles, one superpower and two different packs', () => {
-  for (let i = 0; i < 40; i++) {
+test('the shop shows two cards, one superpower and two different packs', () => {
+  const kinds = {};
+  const sizes = {};
+  for (let i = 0; i < 300; i++) {
     const run = inShop({ seed: `stock${i}` });
     assert.equal(run.phase, 'shop');
     assert.equal(run.shop.offers.length, 2);
-    assert.notEqual(run.shop.offers[0].id, run.shop.offers[1].id);
+    const [a, b] = run.shop.offers;
+    assert.ok(E.cardKind(a) !== E.cardKind(b) || a.id !== b.id, 'the same card twice');
+    for (const o of run.shop.offers) kinds[E.cardKind(o)] = (kinds[E.cardKind(o)] || 0) + 1;
     assert.ok(POWERS.some((p) => p.id === run.offer.id));
     assert.equal(run.shop.packs.length, 2);
     assert.notEqual(run.shop.packs[0].id, run.shop.packs[1].id);
+    assert.deepEqual(run.shop.packs[0], { id: 'boosters', size: 'normal', price: 3 }, 'the first pack of a run is a plain Booster Pack');
+    const later = inShop({ seed: `stock${i}`, later: true });
+    for (const p of later.shop.packs) sizes[p.size] = (sizes[p.size] || 0) + 1;
   }
+  // Mostly tiles, some effects, and few patterns and boosters.
+  assert.ok(kinds.tile > 300 && kinds.effect > 60 && kinds.pattern > 15 && kinds.booster > 15, JSON.stringify(kinds));
+  assert.ok(kinds.pattern < kinds.effect && kinds.booster < kinds.effect, JSON.stringify(kinds));
+  assert.ok(sizes.normal > sizes.chunk && sizes.chunk > sizes.cluster && sizes.cluster > 20, JSON.stringify(sizes));
 });
 
 test('buying a tile needs coins and room on the shelf', () => {
   const run = inShop();
-  const [first, second] = run.shop.offers;
+  const [first, second] = TILES.slice(0, 2).map((t) => ({ kind: 'tile', id: t.id, price: t.cost }));
+  run.shop.offers = [first, second];
   run.coins = first.price - 1;
-  assert.equal(E.buyTile(run, 0), 'poor');
+  assert.equal(E.buyCard(run, 0), 'poor');
   run.coins = first.price + second.price;
-  assert.equal(E.buyTile(run, 0), 'ok');
-  assert.equal(E.buyTile(run, 0), 'no');
+  assert.equal(E.buyCard(run, 0), 'ok');
+  assert.equal(E.buyCard(run, 0), 'no');
   assert.equal(run.coins, second.price);
   assert.equal(run.tiles.at(-1).id, first.id);
   while (run.tiles.length < E.shelfSize(run)) run.tiles.push({ uid: run.nextId++, id: TILES.find((t) => !run.tiles.some((x) => x.id === t.id) && t.id !== second.id).id });
-  assert.equal(E.buyTile(run, 1), 'full');
+  assert.equal(E.buyCard(run, 1), 'full');
   assert.equal(E.sellTile(run, run.tiles[0].uid), Math.max(1, Math.floor(first.price / 2)));
   run.coins = second.price;
-  assert.equal(E.buyTile(run, 1), 'ok');
+  assert.equal(E.buyCard(run, 1), 'ok');
+});
+
+test('a card can also be an effect, a pattern or a booster', () => {
+  const run = inShop({ coins: 99 });
+  run.shop.offers = [{ kind: 'pattern', id: 'cross', price: 4 }, { kind: 'booster', id: 'hammer', price: 3 }, { kind: 'effect', id: 'glitter', price: 5 }, { id: TILES[3].id, price: 4 }];
+  assert.equal(E.buyCard(run, 0), 'ok');
+  assert.equal(run.patterns.cross, 2);
+  run.boosters = ['spare', 'fresh'];
+  assert.equal(E.buyCard(run, 1), 'full', 'a booster card needs a free slot');
+  run.boosters = ['spare'];
+  assert.equal(E.buyCard(run, 1), 'ok');
+  assert.deepEqual(run.boosters, ['spare', 'hammer']);
+  assert.equal(E.buyCard(run, 2), 'ok');
+  assert.equal(run.pack.effect, 'glitter', 'an effect card asks which block gets it');
+  assert.equal(run.pack.options.length, 6);
+  assert.equal(E.skipPack(run), false, 'it has to go to a block');
+  assert.equal(E.leaveShop(run), false);
+  assert.equal(E.buyCard(run, 3), 'no', 'nothing else while choosing');
+  const id = run.pack.options[2];
+  const got = E.pickPack(run, 2);
+  assert.equal(got.piece.id, id);
+  assert.equal(E.pieceOf(run, id).effect, 'glitter');
+  assert.ok(got.done && run.pack === null);
+  assert.equal(E.buyCard(run, 3), 'ok', 'a card from an older save, without a kind, is a tile');
+  assert.equal(run.tiles.at(-1).id, TILES[3].id);
+  assert.equal(run.coins, 99 - 4 - 3 - 5 - 4);
 });
 
 test('new tiles cost one coin more each time', () => {
@@ -657,29 +844,40 @@ test('a Booster Pack fills a slot, and stays shut while both are full', () => {
   assert.equal(E.sellBooster(run, 0), 0, 'only in the shop');
 });
 
+/** Takes option `k` from the open pack; an effect also goes to the first block offered. */
+function takeFrom(run, k) {
+  const chosen = run.pack.options[k];
+  let got = E.pickPack(run, k);
+  if (got.step === 2) {
+    assert.equal(run.pack.options.length, 6);
+    got = { ...E.pickPack(run, 0), chosen };
+    assert.equal(got.piece.effect, chosen);
+  }
+  return { ...got, chosen };
+}
+
 test('packs let you pick one of three, and can be skipped', () => {
   for (const { id } of PACKS) {
     const run = inShop();
-    run.shop.packs[0] = { id, price: 3 };
+    run.shop.packs[0] = { id, price: 3 };  // a pack from before 2.5, with no size
     const before = JSON.parse(JSON.stringify(run));
     assert.equal(E.openPack(run, 0), 'ok');
     assert.equal(run.coins, before.coins - 3);
     assert.equal(run.pack.options.length, 3);
+    assert.equal(new Set(run.pack.options.map((o) => JSON.stringify(o))).size, 3, 'three different things');
     assert.equal(E.leaveShop(run), false, 'the shop stays open while a pack is open');
-    const chosen = run.pack.options[1];
-    const got = E.pickPack(run, 1);
+    const got = takeFrom(run, 1);
+    const { chosen } = got;
     if (id === 'blocks') {
       assert.equal(run.bag.length, before.bag.length + 1);
       assert.equal(got.piece.shape, chosen.shape);
     } else if (id === 'patterns') assert.equal(run.patterns[chosen], before.patterns[chosen] + 1);
-    else if (id === 'boosters') assert.equal(run.boosters.at(-1), chosen);
-    else {
-      assert.equal(got.step, 2);
-      assert.equal(run.pack.options.length, 6);
-      const { piece } = E.pickPack(run, 4);
-      assert.equal(piece.effect, chosen);
-      assert.equal(run.bag.length, before.bag.length);
-    }
+    else if (id === 'boosters' || id === 'chaos') assert.equal(run.boosters.at(-1), chosen);
+    else if (id === 'tiles') {
+      assert.equal(run.tiles.at(-1).id, chosen);
+      assert.equal(TILE[chosen] && before.tiles.some((t) => t.id === chosen), false, 'never a tile you have');
+    } else assert.equal(run.bag.length, before.bag.length);
+    assert.ok(got.done);
     assert.equal(run.pack, null);
     assert.equal(E.openPack(run, 0), 'no');
     run.shop.packs[1].price = 0;
@@ -688,6 +886,66 @@ test('packs let you pick one of three, and can be skipped', () => {
     assert.equal(run.pack, null);
     assert.ok(E.leaveShop(run));
   }
+});
+
+test('a Chunk shows five and you pick one, a Cluster shows five and you pick two', () => {
+  for (const { id } of PACKS) {
+    const run = inShop({ coins: 99 });
+    run.boosters = [];
+    run.shop.packs = [{ id, size: 'chunk', price: 5 }, { id, size: 'cluster', price: 7 }];
+    assert.equal(E.openPack(run, 0), 'ok');
+    assert.equal(run.pack.options.length, 5);
+    assert.ok(takeFrom(run, 4).done, `${id}: a Chunk is used up after one pick`);
+    assert.equal(run.pack, null);
+
+    run.boosters = [];
+    const before = JSON.parse(JSON.stringify(run));
+    assert.equal(E.openPack(run, 1), 'ok');
+    assert.equal(run.pack.options.length, 5);
+    const first = takeFrom(run, 0);
+    assert.ok(!first.done && run.pack, `${id}: a Cluster has a second pick`);
+    assert.equal(run.pack.options.length, 4, 'the first pick is gone from the pack');
+    assert.equal(E.leaveShop(run), false);
+    const second = takeFrom(run, 3);
+    assert.ok(second.done && run.pack === null);
+    assert.notDeepEqual(first.chosen, second.chosen);
+    if (id === 'blocks') assert.equal(run.bag.length, before.bag.length + 2);
+    if (id === 'patterns') assert.equal(run.patterns[first.chosen] + run.patterns[second.chosen], before.patterns[first.chosen] + before.patterns[second.chosen] + 2);
+    if (id === 'boosters' || id === 'chaos') assert.deepEqual(run.boosters.slice(-2), [first.chosen, second.chosen]);
+    if (id === 'tiles') assert.deepEqual(run.tiles.slice(-2).map((t) => t.id), [first.chosen, second.chosen]);
+    if (id === 'effects') assert.ok([first, second].every((g) => E.pieceOf(run, g.piece.id).effect === g.chosen));
+    assert.ok(E.leaveShop(run));
+  }
+});
+
+test('a pack never gives more than there is room for', () => {
+  const run = inShop({ coins: 99 });
+  run.shop.packs = [{ id: 'chaos', size: 'cluster', price: 7 }, { id: 'tiles', size: 'cluster', price: 10 }];
+  run.boosters = ['hammer', 'fresh'];
+  assert.equal(E.openPack(run, 0), 'full', 'no free booster slot');
+  run.boosters = ['hammer'];
+  assert.equal(E.openPack(run, 0), 'ok');
+  assert.equal(run.pack.left, 1, 'only one slot is free, so only one pick');
+  const { booster, done } = E.pickPack(run, 1);
+  assert.ok(done);
+  assert.ok(CHAOS.some((c) => c.id === booster));
+  while (run.tiles.length < E.shelfSize(run) - 1) run.tiles.push({ uid: run.nextId++, id: TILES.find((t) => !run.tiles.some((x) => x.id === t.id)).id });
+  assert.equal(E.openPack(run, 1), 'ok');
+  assert.equal(run.pack.left, 1);
+  assert.ok(E.pickPack(run, 0).done);
+  assert.equal(run.tiles.length, E.shelfSize(run));
+  assert.equal(new Set(run.tiles.map((t) => t.id)).size, run.tiles.length);
+});
+
+test('chunk and cluster packs cost more, and their words say so', () => {
+  const run = inShop({ seed: 'PRICES', later: true });
+  for (const p of run.shop.packs) assert.equal(p.price, E.priceOf(run, PACK[p.id].cost + PACK_SIZE[p.size].extra));
+  assert.equal(packName('tiles', 'chunk'), 'Chunk Tile Pack');
+  assert.equal(packName('chaos'), 'Chaos Pack');
+  assert.equal(packText('boosters'), 'Pick 1 of 3 boosters. It waits in a slot beside your tiles until you use it.');
+  assert.equal(packText('boosters', 'cluster'), 'Pick 2 of 5 boosters. They wait in the slots beside your tiles until you use them.');
+  assert.equal(packText('effects', 'chunk'), 'Pick 1 of 5 special effects, then the block that gets it.');
+  for (const { id } of PACKS) for (const { id: size } of PACK_SIZES) assert.ok(!/[{}|]/.test(packText(id, size)), `${id} ${size}`);
 });
 
 test('blocks can be smashed out of the bag, down to the smallest bag', () => {
@@ -716,8 +974,9 @@ test('goals always go up', () => {
 test('there are words for everything, and no name is used twice', () => {
   const run = E.newRun({ seed: 'TEXT' });
   for (const t of TILES) assert.ok(t.text({ n: t.n ?? 0 }, run).length > 8, t.id);
-  for (const x of [...EFFECTS, ...BOOSTERS, ...BOSSES, ...PACKS, ...POWERS, ...MAPS, ...TOKENS]) assert.ok(x.text.length > 5, x.id);
-  for (const list of [TILES, EFFECTS, BOOSTERS, BOSSES, PATTERNS, MAPS, PACKS, POWERS]) {
+  for (const x of [...EFFECTS, ...BOOSTERS, ...CHAOS, ...BOSSES, ...PACKS, ...POWERS, ...MAPS, ...TOKENS]) assert.ok(x.text.length > 5, x.id);
+  for (const b of [...BOOSTERS, ...CHAOS]) assert.equal(!!b.ask, b.target !== 'none', `${b.id}: what to ask, when it needs a target`);
+  for (const list of [TILES, EFFECTS, [...BOOSTERS, ...CHAOS], BOSSES, PATTERNS, MAPS, PACKS, POWERS]) {
     assert.equal(new Set(list.map((x) => x.id)).size, list.length, 'duplicate id');
     assert.equal(new Set(list.map((x) => x.name)).size, list.length, 'duplicate name');
   }
@@ -748,7 +1007,10 @@ function checkRun(run) {
     if (rows.length + cols.length) assert.ok(f.clears > 0);
     const everywhere = [...f.deck, ...f.used, ...f.tray.filter((id) => id != null)];
     assert.equal(new Set(everywhere).size, everywhere.length, 'a block is in two places');
-  }
+    assert.ok(f.tray.every((id) => id == null || E.pieceOf(run, id)), 'a block in the tray is not in the bag');
+    assert.ok(![...f.deck, ...f.used].some((id) => E.pieceOf(run, id)?.temp), 'a Shrink Ray square would come back');
+  } else if (run.phase !== 'hit') assert.ok(run.bag.every((p) => !p.temp), 'a Shrink Ray square outlived its level');
+  if (run.pack) assert.ok(run.phase === 'shop' && run.pack.left > 0 && run.pack.options.length > 0, 'a pack with nothing left in it');
 }
 
 test('bots finish many runs on every map and with every token without breaking a rule', () => {

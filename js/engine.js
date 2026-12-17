@@ -8,9 +8,9 @@
 import { hash, roll, rollInt, pick, shuffle, pickWeighted, randomSeed } from './rng.js';
 import { SHAPES, SHAPE_IDS } from './shapes.js';
 import {
-  ALL_COLORS, BASE_POCKETS, BASE_SHELF, BASE_SWAPS, BASE_TRAYS, COLORS, PACK, PACKS, FINAL_BOSS, FINAL_PAIRS,
-  EFFECTS, LAST_STAGE, MIN_BAG, BOSS, BOSSES, PATTERN, PATTERNS, POWER, POWERS, POWER_COST, ROUND_PAY,
-  COMBO_GRACE, BOOSTERS, BOOSTER, SQUARE_POINTS, STAR_TIMES, TILE, TILES, fmtTimes, patternFor, goalFor, tokenSum,
+  ALL_COLORS, BASE_POCKETS, BASE_SHELF, BASE_SWAPS, BASE_TRAYS, COLORS, PACK, PACKS, PACK_SIZE, PACK_SIZES, FINAL_BOSS, FINAL_PAIRS,
+  EFFECT, EFFECTS, LAST_STAGE, MIN_BAG, BOSS, BOSSES, PATTERN, PATTERNS, PATTERN_PRICE, POWER, POWERS, POWER_COST, ROUND_PAY,
+  COMBO_GRACE, BOOSTERS, BOOSTER, CHAOS, SHOP_CARDS, SQUARE_POINTS, STAR_TIMES, TILE, TILES, fmtTimes, patternFor, goalFor, tokenSum,
 } from './content.js';
 import { MAP, at, colOf, rowOf } from './maps.js';
 
@@ -73,10 +73,15 @@ function addShape(run, { shape, color, effect }) {
   return piece;
 }
 
-function addTile(run, id) {
+function newTile(run, id) {
   const def = TILE[id];
   const tile = { uid: run.nextId++, id, paid: def.cost };
   if (def.n !== undefined) tile.n = def.n;
+  return tile;
+}
+
+function addTile(run, id) {
+  const tile = newTile(run, id);
   run.tiles.push(tile);
   return tile;
 }
@@ -165,6 +170,19 @@ export const hasTile = (run, id) => activeTiles(run).some((t) => t.id === id);
 export const hasQuirk = (run, id) => run.level.quirks.includes(id);
 export const pieceOf = (run, id) => run.bag.find((p) => p.id === id) || null;
 
+// A Shrink Ray's squares are blocks that only last one tray: they leave the bag once played,
+// swapped or left over, and none outlive the level.
+function toss(run, id) {
+  if (pieceOf(run, id)?.temp) run.bag = run.bag.filter((p) => p.id !== id);
+  else run.level.used.push(id);
+}
+function dropTemps(run) {
+  if (!run.bag.some((p) => p.temp)) return;
+  run.bag = run.bag.filter((p) => !p.temp);
+  const f = run.level;
+  if (f) f.tray = f.tray.map((id) => (id != null && !pieceOf(run, id) ? null : id));
+}
+
 function sumMods(run, key) {
   return activeTiles(run).reduce((sum, t) => sum + (TILE[t.id].mods?.[key] || 0), 0);
 }
@@ -183,7 +201,8 @@ function trayCount(run) {
 
 function swapCount(run) {
   if (hasQuirk(run, 'sticky')) return 0;
-  return Math.max(0, BASE_SWAPS + (mapOf(run).swaps || 0) + tokenSum(run.difficulty, 'swaps') + 2 * power(run, 'swapper') + sumMods(run, 'swaps'));
+  // `curse`: one swap fewer for every Devil's Deal taken.
+  return Math.max(0, BASE_SWAPS + (mapOf(run).swaps || 0) + tokenSum(run.difficulty, 'swaps') + 2 * power(run, 'swapper') + sumMods(run, 'swaps') - (run.curse || 0));
 }
 
 /** Shapes you must place before the next tray comes. */
@@ -258,6 +277,7 @@ export function light(run) {
   const map = mapOf(run);
   const ev = [];
   run.phase = 'play';
+  dropTemps(run);
 
   if (hasQuirk(run, 'snatcher') && run.tiles.length) {
     const prize = run.tiles.reduce((a, b) => (TILE[b.id].cost > TILE[a.id].cost ? b : a));
@@ -327,7 +347,7 @@ export function place(run, slot, r, c) {
   const cells = shape.cells.map(([y, x]) => at(r + y, c + x));
   for (const i of cells) f.board[i] = { c: piece.color, g: piece.effect, t: f.trayNo };
   f.tray[slot] = null;
-  f.used.push(piece.id);
+  toss(run, piece.id);
   f.need--;
   run.stats.placed++;
   ev.push({ t: 'place', slot, cells, color: piece.color, effect: piece.effect });
@@ -344,7 +364,7 @@ export function swap(run, slot) {
   if (!f.deck.length && !f.used.length) return null;
   const old = f.tray[slot];
   const next = drawShape(f, run);
-  f.used.push(old);
+  toss(run, old);
   f.tray[slot] = next;
   f.swaps--;
   run.stats.swapped++;
@@ -384,7 +404,7 @@ function advance(run, ev) {
     if (checkGoal(run, ev)) return;
     if (f.step === 'place') {
       if (f.need > 0 && f.tray.some((id) => id != null)) return;
-      for (const id of f.tray) if (id != null) f.used.push(id);
+      for (const id of f.tray) if (id != null) toss(run, id);
       f.tray = [];
       f.step = 'helpers';
       f.queue = activeTiles(run).filter((t) => TILE[t.id].endTray).map((t) => t.uid);
@@ -411,6 +431,7 @@ function advance(run, ev) {
         run.phase = 'over';
         run.stats.score = Math.max(run.stats.score, f.score);
         returnTiles(run);
+        dropTemps(run);
         ev.push({ t: 'over' });
       }
     }
@@ -724,6 +745,7 @@ function finish(run, ev) {
   run.phase = 'cleared';
   run.stats.levels++;
   returnTiles(run);
+  dropTemps(run);
 
   const api = helperApi(run, ev);
   for (const me of [...run.tiles]) TILE[me.id].endLevel?.(run, me, api);
@@ -771,8 +793,10 @@ export function goEndless(run) {
 
 // ================================================================ the shop
 //
-// Two tiles, which can be swapped for new ones. One superpower, the same for a whole stage
-// until it is bought. Two packs: each lets you pick 1 of 3 blocks, effects, patterns or boosters.
+// Two cards, which can be swapped for new ones: mostly tiles, sometimes an effect, now and then a
+// pattern or a booster. One superpower, the same for a whole stage until it is bought. Two packs
+// of blocks, effects, patterns, boosters, tiles or chaos boosters, in three sizes: a normal pack
+// shows 3 things and you pick 1, a Chunk shows 5 and you pick 1, a Cluster shows 5 and you pick 2.
 
 export function priceOf(run, base) {
   const markup = (mapOf(run).markup || 0) + tokenSum(run.difficulty, 'markup') - power(run, 'coupons');
@@ -788,15 +812,23 @@ function openShop(run) {
   run.phase = 'shop';
   run.shop = { rerolls: 0, offers: [], packs: [] };
   if (!run.offer || run.round === 2) offerPower(run);
-  stockTiles(run);
+  stockCards(run);
   const kinds = PACKS.slice();
   for (let i = 0; i < 2; i++) {
-    // The first shop of a run always has a Booster Pack, so the booster slots get used early on.
+    // The first shop of a run always has a plain Booster Pack, so the booster slots get used early on.
     const first = i === 0 && run.stage === 1 && run.round === 0;
     const def = first ? PACK.boosters : pickWeighted(run, 'shop', kinds);
     kinds.splice(kinds.indexOf(def), 1);
-    run.shop.packs.push({ id: def.id, price: priceOf(run, def.cost) });
+    const size = first ? PACK_SIZE.normal : pickWeighted(run, 'shop', PACK_SIZES);
+    run.shop.packs.push({ id: def.id, size: size.id, price: priceOf(run, def.cost + size.extra) });
   }
+}
+
+/** How many more of what this pack gives fit: tiles on the shelf, boosters in their slots. */
+function roomFor(run, kind) {
+  if (kind === 'tiles') return shelfSize(run) - run.tiles.length;
+  if (kind === 'boosters' || kind === 'chaos') return pocketSize(run) - run.boosters.length;
+  return Infinity;
 }
 
 function offerPower(run) {
@@ -813,37 +845,69 @@ function randomTile(run, taken) {
   return pick(run, 'shop', pool.filter((t) => t.tier === tier));
 }
 
-function stockTiles(run) {
+function stockCards(run) {
   run.shop.offers = [];
   for (let i = 0; i < 2 + power(run, 'window'); i++) addOffer(run);
 }
 
+/** What a card in the shop is. Saves from before 2.5 only had tiles there. */
+export const cardKind = (offer) => offer.kind || 'tile';
+
+/** One more card for the top shelf. Never two the same, and never a tile you already have. */
 function addOffer(run) {
   const { offers } = run.shop;
-  const def = randomTile(run, [...run.tiles.map((t) => t.id), ...offers.map((o) => o.id)]);
-  if (def) offers.push({ id: def.id, price: priceOf(run, def.cost) });
+  const shown = (kind) => offers.filter((o) => cardKind(o) === kind).map((o) => o.id);
+  const fresh = (list, kind) => list.filter((x) => !shown(kind).includes(x.id));
+  for (let tries = 0; tries < 8; tries++) {
+    const kind = pickWeighted(run, 'shop', SHOP_CARDS).id;
+    if (kind === 'tile') {
+      const def = randomTile(run, [...run.tiles.map((t) => t.id), ...shown('tile')]);
+      if (def) { offers.push({ kind, id: def.id, price: priceOf(run, def.cost) }); return; }
+      continue;
+    }
+    const pool = fresh({ effect: EFFECTS, pattern: PATTERNS, booster: BOOSTERS }[kind], kind);
+    if (!pool.length) continue;
+    const def = pickWeighted(run, 'shop', pool);
+    offers.push({ kind, id: def.id, price: priceOf(run, kind === 'pattern' ? PATTERN_PRICE : def.cost) });
+    return;
+  }
 }
 
-/** Swap the two tiles for new ones. */
+/** Swap the cards for new ones. */
 export function reroll(run) {
-  if (run.phase !== 'shop') return 'no';
+  if (run.phase !== 'shop' || run.pack) return 'no';
   const cost = rerollPrice(run);
   if (run.coins < cost) return 'poor';
   run.coins -= cost;
   run.shop.rerolls++;
-  stockTiles(run);
+  stockCards(run);
   return 'ok';
 }
 
-export function buyTile(run, i) {
+/**
+ * Buy a card from the top shelf. A tile goes on the shelf, a booster in a slot, and a pattern
+ * levels up at once. An effect still needs a block: it opens a small pack of six blocks to pick from.
+ */
+export function buyCard(run, i) {
   const offer = run.shop?.offers[i];
-  if (run.phase !== 'shop' || !offer || offer.sold) return 'no';
+  if (run.phase !== 'shop' || !offer || offer.sold || run.pack) return 'no';
   if (run.coins < offer.price) return 'poor';
-  if (run.tiles.length >= shelfSize(run)) return 'full';
-  addTile(run, offer.id).paid = offer.price;
+  const kind = cardKind(offer);
+  if (kind === 'tile' && roomFor(run, 'tiles') <= 0) return 'full';
+  if (kind === 'booster' && roomFor(run, 'boosters') <= 0) return 'full';
   run.coins -= offer.price;
   offer.sold = true;
+  if (kind === 'tile') addTile(run, offer.id).paid = offer.price;
+  else if (kind === 'booster') run.boosters.push(offer.id);
+  else if (kind === 'pattern') run.patterns[offer.id]++;
+  else run.pack = { kind: 'effects', size: 'card', options: blocksFor(run), effect: offer.id, left: 1, took: 0 };
   return 'ok';
+}
+
+/** Six blocks from the bag to give an effect to, plain ones first. */
+function blocksFor(run) {
+  const plain = run.bag.filter((p) => !p.effect && !p.temp);
+  return shuffle(run, 'shop', plain.length >= 6 ? plain : run.bag.filter((p) => !p.temp)).slice(0, 6).map((p) => p.id);
 }
 
 export function buyPower(run) {
@@ -900,56 +964,91 @@ export function smash(run, id) {
 
 // ---------------------------------------------------------------- packs
 
+/** The size of a pack, from its shop entry or from an open pack. Saves from before 2.5 had no sizes. */
+export const sizeOf = (pack) => PACK_SIZE[pack.size] || PACK_SIZE.normal;
+
+/**
+ * Open a pack. `run.pack` holds what is in it until the picks are used up or skipped: `left` is
+ * how many picks remain, never more than there is room for.
+ */
 export function openPack(run, i) {
   const pack = run.shop?.packs[i];
   if (run.phase !== 'shop' || !pack || pack.sold || run.pack) return 'no';
   if (run.coins < pack.price) return 'poor';
-  if (pack.id === 'boosters' && run.boosters.length >= pocketSize(run)) return 'full';
+  const room = roomFor(run, pack.id);
+  if (room <= 0) return 'full';
+  const size = sizeOf(pack);
   run.coins -= pack.price;
   pack.sold = true;
-  run.pack = { kind: pack.id, options: packOptions(run, pack.id) };
+  run.pack = { kind: pack.id, size: size.id, options: packOptions(run, pack.id, size.show), left: Math.min(size.take, room), took: 0 };
   return 'ok';
 }
 
-function packOptions(run, kind) {
+function packOptions(run, kind, n) {
   if (kind === 'blocks') {
-    return shuffle(run, 'shop', SHAPE_IDS).slice(0, 3).map((shape) => ({
+    return shuffle(run, 'shop', SHAPE_IDS).slice(0, n).map((shape) => ({
       shape,
       color: pick(run, 'shop', mapOf(run).colors || ALL_COLORS),
       effect: roll(run, 'shop') < 0.3 ? pickWeighted(run, 'shop', EFFECTS).id : null,
     }));
   }
-  return pickSome(run, 'shop', { effects: EFFECTS, patterns: PATTERNS, boosters: BOOSTERS }[kind], 3);
+  if (kind === 'tiles') {
+    const out = [];
+    for (let k = 0; k < n; k++) {
+      const def = randomTile(run, [...run.tiles.map((t) => t.id), ...out]);
+      if (def) out.push(def.id);
+    }
+    return out;
+  }
+  return pickSome(run, 'shop', { effects: EFFECTS, patterns: PATTERNS, boosters: BOOSTERS, chaos: CHAOS }[kind], n);
 }
 
-/** Choose from an open pack. An effect needs a second step: which block gets it. */
+/**
+ * Choose from an open pack. An effect needs a second step: which block gets it. Returns what was
+ * taken, and `done` once the pack is used up.
+ */
 export function pickPack(run, i) {
   const { pack } = run;
   const choice = pack?.options[i];
   if (choice === undefined) return null;
   if (pack.kind === 'effects' && !pack.effect) {
     pack.effect = choice;
-    const plain = run.bag.filter((p) => !p.effect);
-    pack.options = shuffle(run, 'shop', plain.length >= 6 ? plain : run.bag).slice(0, 6).map((p) => p.id);
+    pack.rest = pack.options.filter((_, k) => k !== i); // what is left to pick from, for a Cluster
+    pack.options = blocksFor(run);
     return { step: 2 };
   }
-  run.pack = null;
-  if (pack.kind === 'blocks') return { piece: addShape(run, choice) };
-  if (pack.kind === 'patterns') {
+  if (roomFor(run, pack.kind) <= 0) return null;
+  let out;
+  if (pack.kind === 'blocks') out = { piece: addShape(run, choice) };
+  else if (pack.kind === 'patterns') {
     run.patterns[choice]++;
-    return { pattern: choice };
-  }
-  if (pack.kind === 'boosters') {
+    out = { pattern: choice };
+  } else if (pack.kind === 'boosters' || pack.kind === 'chaos') {
     run.boosters.push(choice);
-    return { booster: choice };
+    out = { booster: choice };
+  } else if (pack.kind === 'tiles') out = { tile: addTile(run, choice) };
+  else {
+    const piece = pieceOf(run, choice);
+    piece.effect = pack.effect;
+    out = { piece, effect: pack.effect };
   }
-  const piece = pieceOf(run, choice);
-  piece.effect = pack.effect;
-  return { piece };
+  pack.left = (pack.left ?? 1) - 1;
+  pack.took = (pack.took || 0) + 1;
+  if (pack.kind === 'effects') {
+    pack.options = pack.rest || [];
+    delete pack.effect;
+    delete pack.rest;
+  } else pack.options = pack.options.filter((_, k) => k !== i);
+  if (pack.left <= 0 || !pack.options.length || roomFor(run, pack.kind) <= 0) run.pack = null;
+  out.done = !run.pack;
+  return out;
 }
 
+/** Close the pack, leaving whatever is left in it. A bought effect card has to go to a block. */
 export function skipPack(run) {
+  if (run.pack?.size === 'card') return false;
   run.pack = null;
+  return true;
 }
 
 /** Leave the shop for the next level. */
@@ -975,8 +1074,17 @@ export function canUse(run, i, target) {
   const map = mapOf(run);
   if (!def || run.phase !== 'play' || f.step !== 'place') return false;
   if (def.target === 'none') {
-    if (def.id === 'doubleup') return !f.doubled;
-    return true;
+    switch (def.id) {
+      case 'doubleup': return !f.doubled;
+      case 'coinflip': return f.score > 0;
+      case 'gravity': return falls(run).length > 0;
+      case 'jackpot': return f.trayNo < f.trayMax;
+      case 'shrink': return f.tray.some((id) => id != null && pieceOf(run, id).shape !== 'dot');
+      case 'sacrifice': return activeTiles(run).length > 0 && rares(run).length > 0;
+      case 'overtime': return !f.hit;
+      case 'midas': return f.board.some(plain);
+      default: return true;
+    }
   }
   if (target === undefined) {
     if (def.target === 'filled') return f.board.some((cell) => cell && cell.c >= 0);
@@ -989,17 +1097,49 @@ export function canUse(run, i, target) {
   if (def.target === 'empty') return !f.board[target];
   if (def.target === 'filled') return !!f.board[target] && f.board[target].c >= 0;
   if (def.target === 'row') return map.rows[rowOf(target)].some((cell) => !f.board[cell]);
+  if (def.id === 'dynamite') return reachOf(run, i, target).some((k) => f.board[k]);
   return true;
 }
 
-/** The spaces a booster reaches from this one: a Hammer's 3×3 area, a whole row, or just the one. */
+/**
+ * The spaces a booster reaches from this one: a Hammer's 3×3 area (a Black Hole's is 5×5),
+ * a whole row, Dynamite's row and column, or just the one.
+ */
 export function reachOf(run, i, target) {
-  const { h, w, on, rows } = mapOf(run);
-  const { target: kind } = BOOSTER[run.boosters[i]];
-  if (kind === 'row') return rows[rowOf(target)];
-  if (kind !== 'cell') return [target];
-  const [r0, c0] = [[rowOf(target), h], [colOf(target), w]].map(([n, size]) => Math.min(size - 3, Math.max(0, n - 1)));
-  return [0, 1, 2].flatMap((y) => [0, 1, 2].map((x) => at(r0 + y, c0 + x))).filter((k) => on[k]);
+  const { h, w, on, rows, cols } = mapOf(run);
+  const def = BOOSTER[run.boosters[i]];
+  if (def.target === 'row') return rows[rowOf(target)];
+  if (def.id === 'dynamite') return [...new Set([...rows[rowOf(target)], ...cols[colOf(target)]])];
+  if (def.target !== 'cell') return [target];
+  const size = def.area || 3;
+  const half = Math.floor(size / 2);
+  const [r0, c0] = [[rowOf(target), h], [colOf(target), w]].map(([n, most]) => Math.max(0, Math.min(most - size, n - half)));
+  const span = Array.from({ length: size }, (_, k) => k);
+  return span.flatMap((y) => span.map((x) => at(r0 + y, c0 + x))).filter((k) => on[k]);
+}
+
+/** A colored square with no effect, which a Midas Touch can turn to Gem. */
+const plain = (cell) => !!cell && cell.c >= 0 && !cell.g && !cell.k;
+
+/** The Rare tiles a Sacrifice can bring: the ones not on the shelf yet. */
+const rares = (run) => TILES.filter((t) => t.tier === 2 && !run.tiles.some((own) => own.id === t.id));
+
+/** Where every square goes when Gravity pulls them all down: a list of [from, to]. */
+function falls(run) {
+  const { board } = run.level;
+  const moves = [];
+  for (const col of mapOf(run).cols) {
+    const full = col.filter((i) => board[i]);
+    const land = col.slice(col.length - full.length);
+    full.forEach((from, k) => { if (land[k] !== from) moves.push([from, land[k]]); });
+  }
+  return moves;
+}
+
+/** Rounds a goal the way goalFor does: two figures that matter. */
+function roundGoal(raw) {
+  const step = Math.pow(10, Math.max(1, Math.floor(Math.log10(raw)) - 1));
+  return Math.round(raw / step) * step;
 }
 
 export function useBooster(run, i, target) {
@@ -1020,7 +1160,7 @@ export function useBooster(run, i, target) {
     case 'fresh': {
       const old = f.tray.filter((id) => id != null);
       f.tray = f.tray.map((id) => (id == null ? null : drawShape(f, run)));
-      f.used.push(...old);
+      for (const id of old) toss(run, id);
       ev.push({ t: 'deal', tray: [...f.tray], no: f.trayNo, max: f.trayMax, again: true });
       break;
     }
@@ -1064,6 +1204,86 @@ export function useBooster(run, i, target) {
       const piece = pieceOf(run, f.tray[target]);
       piece.effect = pickWeighted(run, 'luck', EFFECTS.filter((g) => g.id !== piece.effect)).id;
       ev.push({ t: 'enchanted', slot: target, effect: piece.effect });
+      break;
+    }
+
+    // ---- chaos
+    case 'coinflip': {
+      const heads = roll(run, 'luck') < 0.5;
+      const before = f.score;
+      f.score = heads ? f.score * 2 : Math.floor(f.score / 2);
+      run.stats.score = Math.max(run.stats.score, f.score);
+      ev.push({ t: 'flip', heads, before, score: f.score });
+      break;
+    }
+    case 'blackhole': {
+      const cells = area.filter((cell) => f.board[cell]);
+      for (const cell of cells) f.board[cell] = null;
+      ev.push({ t: 'smash', cells, at: target, area: def.area, word: 'Black Hole!' });
+      f.board[target] = { c: -1, g: null, k: 'stone', hp: 2, t: f.trayNo };
+      sprout(f, ev, 'stone', [target]);
+      break;
+    }
+    case 'gravity': {
+      const moves = falls(run);
+      const was = f.board.slice();
+      for (const [from] of moves) f.board[from] = null;
+      for (const [from, to] of moves) f.board[to] = was[from];
+      ev.push({ t: 'gravity', moves });
+      settle(run, ev, { cells: moves.map(([, to]) => to) });
+      break;
+    }
+    case 'jackpot':
+      run.coins += 12;
+      f.trayMax--;
+      ev.push({ t: 'jackpot', gain: 12, coins: run.coins }, { t: 'trays', no: f.trayNo, max: f.trayMax, n: -1 });
+      break;
+    case 'devil':
+      for (const p of PATTERNS) run.patterns[p.id]++;
+      run.curse = (run.curse || 0) + 1;
+      f.swaps = Math.max(0, f.swaps - 1);
+      ev.push({ t: 'devil', swaps: f.swaps, curse: run.curse });
+      break;
+    case 'shrink': {
+      const slots = [];
+      f.tray = f.tray.map((id, slot) => {
+        const piece = id == null ? null : pieceOf(run, id);
+        if (!piece || piece.shape === 'dot') return id;
+        const dot = addShape(run, { shape: 'dot', color: piece.color, effect: piece.effect });
+        dot.temp = true;
+        toss(run, id);
+        slots.push(slot);
+        return dot.id;
+      });
+      ev.push({ t: 'shrunk', slots, tray: [...f.tray] });
+      break;
+    }
+    case 'sacrifice': {
+      const victim = pick(run, 'luck', activeTiles(run));
+      const tile = newTile(run, pick(run, 'luck', rares(run)).id);
+      run.tiles.splice(run.tiles.indexOf(victim), 1, tile);
+      ev.push({ t: 'sacrifice', gone: victim.id, uid: victim.uid, id: tile.id, fresh: tile.uid });
+      break;
+    }
+    case 'overtime':
+      f.trayMax += 3;
+      f.goal = roundGoal(f.goal * 1.25);
+      ev.push({ t: 'overtime', goal: f.goal }, { t: 'trays', no: f.trayNo, max: f.trayMax, n: 3 });
+      break;
+    case 'midas': {
+      const cells = [];
+      f.board.forEach((cell, k) => { if (plain(cell)) { cell.g = 'gem'; cells.push(k); } });
+      f.swaps = 0;
+      ev.push({ t: 'midas', cells, swaps: f.swaps });
+      break;
+    }
+    case 'dynamite': {
+      const had = f.combo;
+      f.combo = 0;
+      f.grace = graceSize(run);
+      if (had) ev.push({ t: 'combo', combo: 0, grace: f.grace, lost: true });
+      ev.push({ t: 'blast', at: target, cells: area });
+      score(run, ev, { cells: [target] }, [rowOf(target)], [colOf(target)]);
       break;
     }
     default:

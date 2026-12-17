@@ -52,7 +52,7 @@ export class Title {
   paint(fresh) {
     const { level, note, installed } = titleState();
     const node = $('#start');
-    const daily = `<button class="candy stack" data-do="daily"><span>Daily</span><small>${note}</small></button>`;
+    const daily = `<button class="candy stack" data-do="daily"><img class="corner" src="img/icons/daily.webp" alt="" draggable="false"><span>Daily</span><small>${note}</small></button>`;
     node.innerHTML = (level
       ? `<button class="candy go big stack main" data-do="resume"><span>Continue</span><small>Level ${level}</small></button><div class="duo"><button class="candy blue" data-do="play"><span>New run</span></button>${daily}</div>`
       : `<button class="candy go big main" data-do="play"><span>Play</span></button>${daily}`)

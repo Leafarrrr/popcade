@@ -6,8 +6,8 @@ import {
   levelName, tokenRules,
 } from './content.js';
 import { calm } from './fx.js';
-import { icon, sticker, tokenArt } from './icons.js';
-import { art, bigStar, boardPreview, cloud, hands, island, mapBadge, mascot, note, padlock, paintTitles, pointer, sparkles, title } from './looks.js';
+import { icon, packArt, sticker, tokenArt } from './icons.js';
+import { art, bigStar, boardPreview, cloud, hands, island, mapBadge, mascot, note, padlock, paintTitles, paintedHead, pointer, sparkles, title, titlePic } from './looks.js';
 import { MAP, MAPS } from './maps.js';
 import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
@@ -185,7 +185,8 @@ export function stageIntro(app) {
   const where = run.daily ? 'Daily run' : endless ? 'Endless' : `${run.stage} of ${LAST_STAGE}`;
   const track = endless ? '' : `<div class="road" aria-label="Stage ${run.stage} of ${LAST_STAGE}">${Array.from({ length: LAST_STAGE }, (_, i) => {
     const state = i + 1 < run.stage ? 'done' : i + 1 === run.stage ? 'now' : '';
-    return `${i ? `<i class="join ${i + 1 <= run.stage ? 'done' : ''}" style="--i:${i}"></i>` : ''}<b class="node ${state}" style="--i:${i}">${state === 'done' ? art('tick') : state === 'now' ? art('star') : ''}</b>`;
+    const mark = state === 'done' ? art('checked') : state === 'now' ? art('star') : i === LAST_STAGE - 1 ? art('finish') : '';
+    return `${i ? `<i class="join ${i + 1 <= run.stage ? 'done' : ''}" style="--i:${i}"></i>` : ''}<b class="node ${state}" style="--i:${i}">${mark}</b>`;
   }).join('')}</div>`;
   const card = (r) => `<div class="lvl ${r === 0 ? 'now' : ''} ${r === 2 ? 'foe' : ''}" style="--i:${r}"><b class="name">${levelName(run.stage, r)}</b><span class="pic">${r === 2 ? sticker(run.boss.id) : bigStar(r ? 'gold' : 'silver')}</span><small>Goal</small><strong>${fmt(E.goalOf(run, r))}</strong></div>`;
   const cover = openCover('stage', `
@@ -213,7 +214,7 @@ export function stageIntro(app) {
 export function bossIntro(app) {
   const { run } = app;
   const cover = openCover('sour', `
-    <h2 class="fat headline">Boss level ${when(run)}</h2><span class="boss">${sticker(run.boss.id)}</span>
+    ${paintedHead('bossbattle', `Boss battle! Level ${when(run)}`)}<p class="say lvlname">Level ${when(run)}</p><span class="boss">${sticker(run.boss.id)}</span>
     <h2 class="fat bossname">${E.bossName(run.boss)}</h2><p class="say">${E.bossLines(run).join(' ')}</p><p class="say">Goal: <b>${fmt(run.level.goal)}</b></p>
     <button class="candy red big" data-do="go"><span>Let’s go!</span></button>`, { go: () => app.begin() }, 0.14);
   sound.boss();
@@ -237,7 +238,7 @@ export function hitChoice(app) {
   const spare = level.trayMax - level.trayNo;
   app.play.choose(`<h2 class="fat">Goal reached!</h2><div class="duo">
     <button class="candy go stack" data-do="cash"><span>Cash in</span><small>${spare ? `${plural(spare, 'tray')} left: +${plural(spare, 'coin')}` : 'On to the shop'}</small></button>
-    <button class="candy stack" data-do="more"><span>Double it</span><small>Reach ${fmt(level.goal * 2)}, win a booster</small></button></div>`);
+    <button class="candy stack" data-do="more"><img class="corner" src="img/icons/x2.webp" alt="" draggable="false"><span>Double it</span><small>Reach ${fmt(level.goal * 2)}, win a booster</small></button></div>`);
 }
 
 export function cleared(app) {
@@ -246,7 +247,7 @@ export function cleared(app) {
   const coinsOf = (l) => (l.booster ? `${BOOSTER[l.booster].name}<i class="prize">${chip(l.booster, 'round')}</i>` : `+${l.n} ${icon('coin')}`);
   const rows = lines.filter((l) => l.n || l.booster);
   openCover(superpop ? 'win super' : 'win', `
-    <h2 class="fat headline">${superpop ? 'Superpop!' : 'Level clear!'}</h2>
+    ${superpop ? paintedHead('perfect', 'Perfect! Superpop!') : paintedHead('complete', 'Level complete!')}
     <p class="say">${fmt(score)} of ${fmt(goal)}${superpop ? ', doubled!' : ''}</p>
     <div class="pays">${rows.map((l, i) => `<div style="--d:${0.35 + i * 0.16}s"><span>${l.label}</span><b>${coinsOf(l)}</b></div>`).join('')}<div class="total" style="--d:${0.45 + rows.length * 0.16}s"><span>Coins</span><b>+${total} ${icon('coin')}</b></div></div>
     <button class="candy go big" data-do="shop"><span>Shop</span></button>`, { shop: () => app.collect() }, 0.3);
@@ -284,7 +285,7 @@ function summary(run, won) {
     <h3 class="why">${won ? 'Block King beaten!' : 'Out of trays!'}</h3>
     <div class="meter ${won ? 'full' : ''}" role="img" aria-label="${fmt(score)} of ${fmt(goal)}"><i style="--p:${Math.min(1, goal ? score / goal : 1).toFixed(3)}"></i><span><b data-count="${score}">0</b>&nbsp;/&nbsp;${fmt(goal)}</span></div>
     <ul class="facts">
-      ${row(0, 'trophy', 'Best clear', `<b class="gold" data-count="${s.best}">0</b>`, record ? '<em class="best">New best!</em>' : '')}
+      ${row(0, 'trophy', 'Best clear', `<b class="gold" data-count="${s.best}">0</b>`, record ? `<em class="best pic" aria-label="New record!">${titlePic('record')}</em>` : '')}
       ${row(1, 'lines', 'Lines cleared', `<b data-count="${s.lines}">0</b>`)}
       ${row(2, 'sweeps', 'Clean sweeps', `<b data-count="${s.sweeps || 0}">0</b>`)}
       ${row(3, 'dice', run.daily ? 'Daily' : 'Seed', `<b class="seed">${seed}</b>`, run.daily ? '' : `<button class="copy" data-do="copy" data-arg="${seed}" aria-label="Copy the seed">${art('copy')}</button>`)}
@@ -684,8 +685,10 @@ export function help(back = () => {}) {
     ['lamps', 'Combos', 'Pop again within three blocks to grow your combo. Every step adds <b class="k-b">Boost</b>.'],
     ['swap', 'Swaps', 'Tap Swap, then the block you want to trade for a new one. If nothing fits, skip to the next tray.'],
     ['hammer', 'Boosters', 'The round slots beside your tiles hold boosters. Each one works once: tap it when you need it. Find more in Booster Packs.'],
+    ['coinflip', 'Chaos', 'Chaos Packs hold wilder boosters, and some of them have a catch: a Coin Flip can halve your score, and a Jackpot costs a tray. Read the card before you take one.'],
     ['doubleup', 'Goals', 'Reach the goal before your trays run out. Then cash in, with 1 coin for every unused tray, or keep going: double the goal is a Superpop and wins a booster. Your run is safe either way.'],
-    ['magnet', 'The shop', 'Tiles do something on every pop, from left to right. The Superpower lasts the whole run. Packs let you pick a new block, an effect, a pattern to level up or a booster.'],
+    ['magnet', 'The shop', 'Tiles do something on every pop, from left to right. The two cards on top are mostly tiles, now and then an effect, a pattern or a booster. The Superpower lasts the whole run.'],
+    ['pack', 'Packs', 'A pack lets you pick a block, an effect, a pattern to level up, a booster, a tile or a chaos booster. A Chunk pack shows 5 to pick from, and a Cluster pack lets you take 2 of its 5.'],
     ['slimeball', 'Bosses', 'The third level of every stage is a boss with a trick up its sleeve. Beat the Block King in stage 7 to win the run.'],
     ['token', 'Maps and tokens', 'Every run starts with a map and a token. Maps are boards with their own shape and rules, and more of them open as you get further. Each token makes the game harder. Every map starts with only the White Token: win a run with the hardest token you have on a map to open the next one there.'],
   ];
@@ -696,6 +699,7 @@ export function help(back = () => {}) {
     lamps: () => '<span class="lamps"><i class="on"></i><i class="on"></i><i></i></span>',
     swap: () => icon('swap'),
     token: () => tokenArt(3),
+    pack: () => `<span class="pack">${packArt('tiles', 'cluster')}</span>`,
   };
   for (const node of $$('[data-art]', paper)) {
     const id = node.dataset.art;

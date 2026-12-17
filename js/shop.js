@@ -1,13 +1,22 @@
-// The shop: two tiles, one superpower, two packs. Also the pack-opening show.
+// The shop: two cards, one superpower, two packs. Also the pack-opening show.
 import * as E from './engine.js';
 import { PAINT, blockCanvas, patternCanvas, squareCanvas } from './art.js';
-import { BOOSTER, COLORS, EFFECT, PACK, PATTERN, POWER, TIERS, TILE, levelName } from './content.js';
+import { BOOSTER, CHAOS_IDS, COLORS, EFFECT, PATTERN, POWER, TIERS, TILE, levelName, packName, packText } from './content.js';
 import { calm, coinArt, rnd } from './fx.js';
 import { PACK_LOOK, icon, packArt, sticker } from './icons.js';
 import { art, paintTitles, sparkles } from './looks.js';
 import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
 import { $, $$, bump, chip, closeCover, colorsOf, fillShelf, fmt, middle, move, openCover, tag, toast, wire, wireShelf, words } from './ui.js';
+
+/** What the little label on a card says, and the colors behind its picture. */
+const CARD = {
+  effect: { what: 'Effect', colors: '--a:#ffb6de;--b:#e8318c' },
+  pattern: { what: 'Pattern', colors: '--a:#ffe08a;--b:#f57a12' },
+  booster: { what: 'Booster' },
+};
+const effectSquare = (id, size) => squareCanvas({ c: Object.keys(EFFECT).indexOf(id) % 5, g: id }, size);
+const MYSTERY = '<img class="mark" src="img/icons/mystery.webp" alt="" draggable="false">';
 
 export class Shop {
   constructor(app) {
@@ -73,16 +82,29 @@ export class Shop {
 
     const cost = E.rerollPrice(run);
     n.tiles.dataset.n = run.shop.offers.length;
-    n.tiles.innerHTML = run.shop.offers.map((o, i) => {
-      const def = TILE[o.id];
-      return `<button class="item ${o.sold ? 'sold' : ''}" data-do="look" data-arg="tile:${i}" aria-label="${def.name}, ${TIERS[def.tier]} tile, ${o.price} coins"><span class="sway" style="--d:${-i * 0.8}s"><span class="card t${def.tier}" style="${colorsOf(o.id)}"><span class="face"><span class="art">${sticker(o.id)}</span><b>${def.name}</b></span></span></span>${tag(o.price, poor(o.price))}</button>`;
-    }).join('') + `<div class="reroll"><button class="candy ${poor(cost) ? 'off' : ''}" data-do="reroll" data-quiet aria-label="Swap both tiles for ${cost} coins">${art('sync')}<small>Reroll</small></button>${tag(cost, poor(cost))}</div>`;
+    n.tiles.innerHTML = run.shop.offers.map((o, i) => this.offer(o, i, poor(o.price))).join('') + `<div class="reroll"><button class="candy ${poor(cost) ? 'off' : ''}" data-do="reroll" data-quiet aria-label="New cards for ${cost} coins">${art('sync')}<small>Reroll</small></button>${tag(cost, poor(cost))}</div>`;
+    // Effects and patterns are drawn on canvases, which go in once the card is there.
+    run.shop.offers.forEach((o, i) => {
+      const kind = E.cardKind(o);
+      if (kind === 'effect' || kind === 'pattern') $(`.item[data-arg="card:${i}"] .art`, n.tiles).append(kind === 'effect' ? effectSquare(o.id, 66) : patternCanvas(o.id, 70));
+    });
 
     const offer = run.offer;
     const price = offer ? E.powerPrice(run) : 0;
     const power = !offer || offer.sold ? `<div class="gone">${offer ? 'New Superpower<br>next stage' : 'You have every<br>Superpower!'}</div>` : `<button class="item" data-do="look" data-arg="power" aria-label="Superpower: ${POWER[offer.id].name}, ${price} coins"><span class="ticket"><span class="face"><small>Superpower</small><span class="art">${sticker(offer.id)}</span><b>${POWER[offer.id].name}</b><i class="sheen"></i></span></span>${tag(price, poor(price))}</button>`;
-    n.extras.innerHTML = power + run.shop.packs.map((p, i) => `<button class="item ${p.sold ? 'sold' : ''}" data-do="look" data-arg="pack:${i}" aria-label="${PACK[p.id].name}, ${p.price} coins"><span class="sway" style="--d:${-0.5 - i * 0.9}s"><span class="pack">${packArt(p.id)}</span></span>${tag(p.price, poor(p.price))}</button>`).join('');
+    n.extras.innerHTML = power + run.shop.packs.map((p, i) => `<button class="item ${p.sold ? 'sold' : ''}" data-do="look" data-arg="pack:${i}" aria-label="${packName(p.id, p.size)}, ${p.price} coins"><span class="sway" style="--d:${-0.5 - i * 0.9}s"><span class="pack">${packArt(p.id, p.size)}</span></span>${tag(p.price, poor(p.price))}</button>`).join('');
     this.paintDeck();
+  }
+
+  /** One card on the top shelf: a tile, or now and then an effect, a pattern or a booster. */
+  offer(o, i, short) {
+    const kind = E.cardKind(o);
+    const it = this.describe(`card:${i}`);
+    const look = kind === 'tile' ? `t${TILE[o.id].tier}` : `c-${kind}`;
+    const colors = CARD[kind]?.colors || colorsOf(o.id);
+    const label = kind === 'tile' ? '' : `<i class="what">${CARD[kind].what}</i>`;
+    const pic = kind === 'tile' || kind === 'booster' ? sticker(o.id) : '';
+    return `<button class="item ${o.sold ? 'sold' : ''}" data-do="look" data-arg="card:${i}" aria-label="${it.name}, ${it.kind}, ${o.price} coins"><span class="sway" style="--d:${-i * 0.8}s"><span class="card ${look}" style="${colors}"><span class="face">${label}<span class="art${kind === 'tile' ? '' : ` fit ${kind}`}">${pic}</span><b>${it.name}</b></span></span></span>${tag(o.price, short)}</button>`;
   }
 
   paintDeck() {
@@ -103,10 +125,27 @@ export class Shop {
   describe(what) {
     const { run } = this;
     const [kind, arg] = what.split(':');
-    if (kind === 'tile') { const o = run.shop.offers[arg]; const d = TILE[o.id]; return { name: d.name, kind: `${TIERS[d.tier]} tile`, cls: `t${d.tier}`, text: d.text({ n: d.n }), price: o.price }; }
+    if (kind === 'card') {
+      const o = run.shop.offers[arg];
+      if (!o) return null;
+      const card = E.cardKind(o);
+      if (card === 'effect') return { name: EFFECT[o.id].name, kind: 'Effect: give it to a block', cls: 'fx', text: EFFECT[o.id].text, price: o.price };
+      if (card === 'pattern') { const lv = run.patterns[o.id]; return { name: PATTERN[o.id].name, kind: `Pattern: level ${lv} to ${lv + 1}`, cls: 'pat', text: this.tell('patterns', o.id), price: o.price }; }
+      if (card === 'booster') return { name: BOOSTER[o.id].name, kind: 'Booster: one use', cls: 'boo', text: BOOSTER[o.id].text, price: o.price };
+      const d = TILE[o.id];
+      return { name: d.name, kind: `${TIERS[d.tier]} tile`, cls: `t${d.tier}`, text: d.text({ n: d.n }), price: o.price };
+    }
     if (kind === 'power') { const d = POWER[run.offer.id]; return { name: d.name, kind: 'Superpower: lasts the whole run', cls: 'power', text: d.text, price: E.powerPrice(run) }; }
-    if (kind === 'pack') { const p = run.shop.packs[arg]; const d = PACK[p.id]; return { name: d.name, kind: 'Opens right away', cls: '', text: d.text, price: p.price }; }
-    if (kind === 'booster') { const d = BOOSTER[run.boosters[arg]]; return d && { name: d.name, kind: 'Yours. Use it in a level.', cls: '', text: d.text, price: 1 }; }
+    if (kind === 'pack') {
+      const p = run.shop.packs[arg];
+      const { take } = E.sizeOf(p);
+      return { name: packName(p.id, p.size), kind: take > 1 ? `Opens right away · pick ${take}` : 'Opens right away', cls: `pk-${p.id}`, text: packText(p.id, p.size), price: p.price };
+    }
+    if (kind === 'booster') {
+      const id = run.boosters[arg];
+      const d = BOOSTER[id];
+      return d && { name: d.name, kind: CHAOS_IDS.has(id) ? 'Yours. Chaos! Use it in a level.' : 'Yours. Use it in a level.', cls: CHAOS_IDS.has(id) ? 'pk-chaos' : '', text: d.text, price: 1 };
+    }
     const t = run.tiles.find((x) => x.uid === Number(arg));
     return t && { name: TILE[t.id].name, kind: 'Yours. Drag to change the order.', cls: `t${TILE[t.id].tier}`, text: TILE[t.id].text(t), price: E.sellPrice(t) };
   }
@@ -162,19 +201,36 @@ export class Shop {
     const [kind, arg] = picked.split(':');
     if (kind === 'pack') { this.openPack(Number(arg)); return; }
     const node = $(`.item[data-arg="${picked}"]`, this.root);
-    const result = kind === 'tile' ? E.buyTile(run, Number(arg)) : E.buyPower(run);
-    if (result !== 'ok') { this.refuse(result); return; }
+    const offer = kind === 'card' ? run.shop.offers[Number(arg)] : null;
+    const card = offer && E.cardKind(offer);
+    const before = card === 'pattern' ? { value: E.patternValue(run, offer.id), level: run.patterns[offer.id] } : null;
+    const result = offer ? E.buyCard(run, Number(arg)) : E.buyPower(run);
+    if (result !== 'ok') { this.refuse(result, card === 'booster' ? 'pockets' : 'tiles'); return; }
     this.app.save();
     this.spend(node);
     this.picked = null;
+    if (!offer) {
+      this.busy = true;
+      const { token } = this;
+      await this.unleash(node, run.offer.id);
+      this.busy = false;
+      if (token === this.token) this.paint();
+      return;
+    }
+    const from = $('.art', node).getBoundingClientRect();
+    move(node, [{ transform: 'none' }, { transform: 'scale(1.14, .8)', offset: 0.3 }, { transform: 'scale(0)' }], { duration: 260, easing: 'ease-in', fill: 'forwards' });
     this.busy = true;
     const { token } = this;
-    if (kind === 'tile') {
-      const from = $('.art', node).getBoundingClientRect();
-      move(node, [{ transform: 'none' }, { transform: 'scale(1.14, .8)', offset: 0.3 }, { transform: 'scale(0)' }], { duration: 260, easing: 'ease-in', fill: 'forwards' });
-      fillShelf(this.node.shelf, run);
-      await this.land('[data-tile]', from);
-    } else await this.unleash(node, run.offer.id);
+    if (card === 'pattern' || card === 'effect') {
+      // The coins land and the card pops first. Then a pattern goes up a level, or an effect asks which block gets it.
+      await new Promise((ok) => { setTimeout(ok, calm() ? 80 : 320); });
+      this.busy = false;
+      if (token !== this.token) return;
+      if (card === 'pattern') this.patternCard(offer.id, before); else this.ceremony();
+      return;
+    }
+    fillShelf(this.node.shelf, run);
+    await this.land(card === 'tile' ? '[data-tile]' : '[data-booster]', from);
     this.busy = false;
     if (token === this.token) this.paint();
   }
@@ -260,38 +316,58 @@ export class Shop {
 
   openPack(i) {
     const node = $(`.item[data-arg="pack:${i}"]`, this.root);
+    const { id } = this.run.shop.packs[i];
     const result = E.openPack(this.run, i);
-    if (result !== 'ok') { this.refuse(result, 'pockets'); return; }
+    if (result !== 'ok') { this.refuse(result, id === 'tiles' ? 'tiles' : 'pockets'); return; }
     this.app.save();
     this.spend(node);
     this.picked = null;
     this.ceremony(node);
   }
 
-  /** The full-screen part. Buttons in it call this.act, which changes with every step. */
-  stage(html) {
-    const kind = Object.keys(PACK_LOOK).indexOf(this.run.pack.kind);
-    return openCover(`pack${kind}`, html, new Proxy({}, { get: (_, name) => (arg, b) => this.act[name]?.(Number(arg), b) }));
+  /**
+   * The full-screen part, in the colors of a kind of pack. Buttons in it call this.act, which
+   * changes with every step.
+   */
+  stage(html, look = this.run.pack?.kind) {
+    const n = Math.max(0, Object.keys(PACK_LOOK).indexOf(look));
+    return openCover(`pack${n}`, html, new Proxy({}, { get: (_, name) => (arg, b) => this.act[name]?.(Number(arg), b) }));
+  }
+
+  /** A pause that gives up (with 'left') once another screen or another show takes over. */
+  waiter() {
+    const token = ++this.token;
+    return (ms) => new Promise((ok, no) => { setTimeout(() => (token === this.token ? ok() : no(new Error('left'))), calm() ? ms / 4 : ms); });
+  }
+
+  /** Runs a show, ignoring the 'left' a pause gives up with. */
+  async show(steps) {
+    try { await steps(); } catch (err) { if (err.message !== 'left') throw err; }
   }
 
   /** Shake, rip, fan out, flip. Without `node` the pack is already open. */
-  async ceremony(node = null) {
-    const { pack } = this.run;
-    const token = ++this.token;
-    const wait = (ms) => new Promise((ok, no) => { setTimeout(() => (token === this.token ? ok() : no(new Error('left'))), calm() ? ms / 4 : ms); });
+  ceremony(node = null) {
+    const wait = this.waiter();
     this.act = {};
-    try {
-      if (pack.effect) { this.whoGets(wait); return; }
+    return this.show(async () => {
+      if (this.run.pack.effect) { this.whoGets(wait); return; }
       const left = node && await this.rip(node, wait);
       await this.deal(left, wait);
-    } catch (err) { if (err.message !== 'left') throw err; }
+    });
+  }
+
+  /** After a pick: what is left is dealt again if there is another pick, or the show ends. */
+  then(wait) {
+    if (this.run.pack) return this.deal(null, wait);
+    this.close();
+    return null;
   }
 
   /** The pack flies up, shakes and tears. Returns the torn pack, which is still falling. */
   async rip(node, wait) {
     const { fx, run: { pack } } = this;
     const from = node.getBoundingClientRect();
-    const cover = this.stage(`<span class="pack huge">${packArt(pack.kind)}</span>`);
+    const cover = this.stage(`<span class="pack huge">${packArt(pack.kind, pack.size)}</span>`);
     const big = $('.pack', cover);
     const to = big.getBoundingClientRect();
     move(big, [{ transform: `translate(${from.left + from.width / 2 - to.left - to.width / 2}px, ${from.top + from.height / 2 - to.top - to.height / 2}px) scale(.5)` }, { transform: 'none' }], { duration: 420 });
@@ -321,19 +397,23 @@ export class Shop {
     return left;
   }
 
-  /** Three cards fly out, then turn over one by one. */
+  /** The cards fly out, then turn over one by one: three, or five in two rows. */
   async deal(left, wait) {
     const { fx, run: { pack } } = this;
     const [a, b] = PACK_LOOK[pack.kind].colors;
-    const cards = pack.options.map((o, k) => this.card(pack.kind, o, k));
-    const cover = this.stage(`<h2 class="fat headline">Pick one!</h2><div class="fan" style="--a:${a};--b:${b}"></div><div class="told">Tap a card to see what it does</div><div class="acts"><button class="candy go off" data-do="take" data-quiet disabled><span>Take it</span></button><button class="candy blue small" data-do="skip"><span>Skip</span></button></div>`);
+    const many = pack.options.length > 3;
+    const cards = pack.options.map((o, k) => this.card(pack.kind, o, k, many));
+    const head = pack.took ? 'Pick one more!' : pack.left > 1 ? 'Pick two!' : 'Pick one!';
+    const cover = this.stage(`<h2 class="fat headline">${head}</h2><div class="fan${many ? ' many' : ''}" data-n="${cards.length}" style="--a:${a};--b:${b}"></div><div class="told">Tap a card to see what it does</div><div class="acts"><button class="candy go off" data-do="take" data-quiet disabled><span>Take it</span></button><button class="candy blue small" data-do="skip"><span>Skip</span></button></div>`);
     if (left) cover.append(left);
     const fan = $('.fan', cover);
     fan.append(...cards);
     const mid = fan.getBoundingClientRect();
+    const [mx, my] = [mid.left + mid.width / 2, mid.top + mid.height / 2];
     cards.forEach((card, k) => {
       const box = card.getBoundingClientRect();
-      move(card, [{ transform: `translate(${mid.left + mid.width / 2 - box.left - box.width / 2}px, 60px) scale(.25) rotate(${(k - 1) * -40}deg)` }, { transform: `translateY(-26px) rotate(${(k - 1) * 9}deg) scale(1.05)`, offset: 0.6 }, { transform: 'none' }], { duration: 520, delay: k * 60, fill: 'backwards', easing: 'ease-out' });
+      const side = k - (cards.length - 1) / 2;
+      move(card, [{ transform: `translate(${mx - box.left - box.width / 2}px, ${my - box.top - box.height / 2 + 60}px) scale(.25) rotate(${side * -30}deg)` }, { transform: `translateY(-26px) rotate(${side * 7}deg) scale(1.05)`, offset: 0.6 }, { transform: 'none' }], { duration: 520, delay: k * 60, fill: 'backwards', easing: 'ease-out' });
       move($('.flip', card), [{ transform: 'rotateY(180deg)' }, { transform: 'rotateY(180deg) scale(1.08)', offset: 0.3 }, { transform: 'rotateY(0deg) scale(1.08)', offset: 0.8 }, { transform: 'none' }], { duration: 460, delay: 600 + k * 190, fill: 'backwards', easing: 'ease-in-out' });
     });
     for (const extra of $$('.told, .acts', cover)) move(extra, [{ transform: 'translateY(50px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 320, delay: 1150, fill: 'backwards' });
@@ -350,39 +430,45 @@ export class Shop {
         bump(take, 1.1);
       },
       skip: () => { E.skipPack(this.run); this.app.save(); this.close(); },
-      take: () => { if (picked >= 0) { this.act = {}; this.take(pack, picked, cards[picked], wait).catch((err) => { if (err.message !== 'left') throw err; }); } },
+      take: () => { if (picked >= 0) { this.act = {}; this.show(() => this.take(pack, picked, cards[picked], wait)); } },
     };
     for (let k = 0; k < cards.length; k++) { await wait(k ? 190 : 780); sound.flip(k); fx.stars(...middle(cards[k]), 6, { power: 1.5, spread: 30 }); }
   }
 
-  card(kind, option, k) {
+  card(kind, option, k, many = false) {
     const card = document.createElement('button');
     card.className = 'pick';
     card.dataset.do = 'pick';
     card.dataset.arg = k;
-    const [art, name, small] = this.face(kind, option);
-    card.innerHTML = `<span class="flip"><span class="front"><span class="art"></span><b>${name}</b><small>${small}</small></span><span class="rear">?</span></span>`;
-    $('.art', card).append(art);
+    const [pic, name, small] = this.face(kind, option, many ? 0.8 : 1);
+    card.innerHTML = `<span class="flip"><span class="front"><span class="art"></span><b>${name}</b><small>${small}</small></span><span class="rear">${MYSTERY}</span></span>`;
+    $('.art', card).append(pic);
     card.setAttribute('aria-label', `${name}. ${small}`);
     return card;
   }
 
-  face(kind, o) {
-    if (kind === 'blocks') return [blockCanvas(o, 84, 3), SHAPES[o.shape].name, o.effect ? `${COLORS[o.color]} · ${EFFECT[o.effect].name}` : COLORS[o.color]];
-    if (kind === 'effects') return [squareCanvas({ c: Object.keys(EFFECT).indexOf(o) % 5, g: o }, 66), EFFECT[o].name, 'Effect'];
-    if (kind === 'boosters') {
-      const art = document.createElement('span');
-      art.className = 'prize';
-      art.innerHTML = chip(o, 'round');
-      return [art, BOOSTER[o].name, 'One use'];
-    }
-    return [patternCanvas(o, 76), PATTERN[o].name, `Level ${this.run.patterns[o]} to ${this.run.patterns[o] + 1}`];
+  /** The picture, name and small print on a card. `scale` is smaller when five cards share the screen. */
+  face(kind, o, scale = 1) {
+    const size = (n) => Math.round(n * scale);
+    const prize = (html) => {
+      const span = document.createElement('span');
+      span.className = 'prize';
+      span.innerHTML = html;
+      return span;
+    };
+    if (kind === 'blocks') return [blockCanvas(o, size(84), 3), SHAPES[o.shape].name, o.effect ? `${COLORS[o.color]} · ${EFFECT[o.effect].name}` : COLORS[o.color]];
+    if (kind === 'effects') return [effectSquare(o, size(66)), EFFECT[o].name, 'Effect'];
+    if (kind === 'boosters') return [prize(chip(o, 'round')), BOOSTER[o].name, 'One use'];
+    if (kind === 'chaos') return [prize(chip(o, 'round')), BOOSTER[o].name, 'Chaos · one use'];
+    if (kind === 'tiles') return [prize(chip(o, `t${TILE[o].tier}`)), TILE[o].name, `${TIERS[TILE[o].tier]} tile`];
+    return [patternCanvas(o, size(76)), PATTERN[o].name, `Level ${this.run.patterns[o]} to ${this.run.patterns[o] + 1}`];
   }
 
   tell(kind, o) {
     if (kind === 'blocks') return `Adds a ${COLORS[o.color].toLowerCase()} ${SHAPES[o.shape].name.toLowerCase()} to your bag. ${o.effect ? EFFECT[o.effect].text : ''}`;
     if (kind === 'effects') return EFFECT[o].text;
-    if (kind === 'boosters') return BOOSTER[o].text;
+    if (kind === 'boosters' || kind === 'chaos') return BOOSTER[o].text;
+    if (kind === 'tiles') return TILE[o].text({ n: TILE[o].n });
     const p = PATTERN[o];
     return `${p.name} (${p.hint}) gives [p:+${p.upPoints} Points] and [b:+${p.upBoost} Boost] more, every time.`;
   }
@@ -395,21 +481,27 @@ export class Shop {
 
   async take(pack, k, card, wait) {
     const { run } = this;
-    const before = pack.kind === 'patterns' ? E.patternValue(run, pack.options[k]) : null;
-    if (pack.kind === 'patterns') this.stagePattern(pack.options[k], before);
+    const id = pack.options[k];
+    const before = pack.kind === 'patterns' ? E.patternValue(run, id) : null;
+    if (before) this.stagePattern(id, before);
     const result = E.pickPack(run, k);
     this.app.save();
+    if (!result) { this.close(); return; }
     if (result.step === 2) {
       sound.level();
       this.spark(card);
       await wait(260);
       this.whoGets(wait);
-    } else if (result.pattern) await this.levelUp(result.pattern, before, wait);
-    else if (result.booster) await this.intoSlot(card, wait);
+      return;
+    }
+    if (result.pattern) await this.levelUp(result.pattern, before, wait);
+    else if (result.booster) { await this.intoShelf(card, wait, '[data-booster]', result.done); return; }
+    else if (result.tile) { await this.intoShelf(card, wait, '[data-tile]', result.done); return; }
     else await this.intoBag(card, wait);
+    await this.then(wait);
   }
 
-  /** The second half of an Effect Pack: which of six blocks gets it. */
+  /** The second half of an Effect Pack or an effect card: which of six blocks gets it. */
   whoGets(wait) {
     const { run, run: { pack } } = this;
     const { name, text } = EFFECT[pack.effect];
@@ -426,13 +518,13 @@ export class Shop {
       move(b, [{ transform: 'scale(0) rotate(30deg)' }, { transform: 'none' }], { duration: 360, delay: n * 55, fill: 'backwards' });
     });
     this.act = {
-      give: async (n, b) => {
+      give: (n, b) => {
         this.act = {};
         const { piece } = E.pickPack(run, n);
         this.app.save();
         b.classList.add('on');
         move(b, [{ transform: 'scale(1)' }, { transform: 'scale(1.25) rotate(-8deg)', offset: 0.4 }, { transform: 'scale(1.07)' }], { duration: 420 });
-        try {
+        this.show(async () => {
           await wait(170);
           b.replaceChildren(blockCanvas(piece, 82, 3));
           this.spark(b, 2.2);
@@ -440,27 +532,28 @@ export class Shop {
           buzz.go([16, 24, 40]);
           $('.told', cover).innerHTML = `<span>${COLORS[piece.color]} ${SHAPES[piece.shape].name.toLowerCase()} now has <b class="k-k">${name}</b>!</span>`;
           await wait(1150);
-          this.close();
-        } catch (err) { if (err.message !== 'left') throw err; }
+          await this.then(wait);
+        });
       },
     };
   }
 
-  /** Shown before the pack is used up, while its color is still known. */
-  stagePattern(id, before) {
-    const cover = this.stage(`<div class="upgrade"><span class="pic"></span><h2 class="fat headline">${PATTERN[id].name}</h2><b class="fat lv">Level ${this.run.patterns[id]}</b><div class="eq"><b class="p"><span>${before.points}</span></b><i>×</i><b class="b"><span>${before.boost}</span></b></div></div>`);
+  /** Shown before the pattern goes up, while the cover's color is still known. */
+  stagePattern(id, before, level = this.run.patterns[id], look = undefined) {
+    const cover = this.stage(`<div class="upgrade"><span class="pic"></span><h2 class="fat headline">${PATTERN[id].name}</h2><span class="lvrow"><b class="fat lv">Level ${level}</b><img class="lvpop" src="img/icons/levelup.webp" alt="" draggable="false"></span><div class="eq"><b class="p"><span>${before.points}</span></b><i>×</i><b class="b"><span>${before.boost}</span></b></div></div>`, look);
     $('.pic', cover).append(patternCanvas(id, 118));
     move($('.pic', cover), [{ transform: 'scale(.3) rotate(-30deg)' }, { transform: 'none' }], { duration: 420 });
   }
 
   async levelUp(id, before, wait) {
     const now = E.patternValue(this.run, id);
-    const [lv, p, b] = ['.lv', '.eq .p', '.eq .b'].map((s) => $(`#cover ${s}`));
+    const [lv, pop, p, b] = ['.lv', '.lvpop', '.eq .p', '.eq .b'].map((s) => $(`#cover ${s}`));
     sound.tap();
     await wait(620);
     lv.textContent = `Level ${this.run.patterns[id]}`;
     lv.classList.add('up');
     move(lv, [{ transform: 'scale(2.2)' }, { transform: 'none' }], { duration: 380 });
+    move(pop, [{ transform: 'translateY(30px) scale(0) rotate(-40deg)', opacity: 0 }, { transform: 'translateY(-8px) scale(1.25) rotate(10deg)', opacity: 1, offset: 0.55 }, { transform: 'none', opacity: 1 }], { duration: 560, delay: 120, fill: 'forwards' });
     this.spark(lv, 2);
     sound.level(2);
     buzz.go([20, 20, 40]);
@@ -472,20 +565,37 @@ export class Shop {
     }
     bump(p, 1.2); bump(b, 1.2);
     await wait(1000);
-    this.close();
   }
 
-  /** A new booster: it jumps off its card and into a slot. */
-  async intoSlot(card, wait) {
+  /** A pattern card from the top shelf: it levels up at once, in its own show. */
+  patternCard(id, before) {
+    const wait = this.waiter();
+    this.act = {};
+    this.stagePattern(id, before.value, before.level, 'patterns');
+    return this.show(async () => { await this.levelUp(id, before.value, wait); this.close(); });
+  }
+
+  /**
+   * A new booster or tile: it jumps off its card. The last pick lands on the shelf; one with
+   * another pick still to come flies off while the rest are dealt again.
+   */
+  async intoShelf(card, wait, where, done) {
     this.spark(card, 1.6);
     sound.level();
     $('#cover .headline').textContent = 'Got it!';
     await wait(420);
+    if (!done) {
+      move(card, [{ transform: 'translateY(-13px) scale(1.06)' }, { transform: 'translateY(-40px) scale(1.18) rotate(-6deg)', offset: 0.3 }, { transform: 'translateY(-75vh) scale(.3) rotate(24deg)', opacity: 0 }], { duration: 520, easing: 'ease-in', fill: 'forwards' });
+      sound.fly();
+      await wait(480);
+      await this.then(wait);
+      return;
+    }
     const from = $('.tile', card).getBoundingClientRect();
     this.close();
     this.busy = true;
     const { token } = this;
-    await this.land('[data-booster]', from);
+    await this.land(where, from);
     if (token === this.token) this.busy = false;
   }
 
@@ -497,7 +607,7 @@ export class Shop {
     sound.level();
     $('.headline', cover).textContent = 'In the bag!';
     const acts = $('.acts', cover);
-    acts.innerHTML = `<span class="sack">${icon('bag')}</span>`;
+    acts.innerHTML = `<span class="sack">${art('bag')}</span>`;
     move(acts, [{ transform: 'scale(0)' }, { transform: 'none' }], { duration: 300 });
     const [cx, cy] = middle(card);
     const [bx, by] = middle(acts);
@@ -509,7 +619,6 @@ export class Shop {
     sound.land();
     buzz.go(20);
     await wait(620);
-    this.close();
   }
 
   close() {

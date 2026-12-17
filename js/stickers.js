@@ -330,6 +330,52 @@ export const STICKERS = {
     <path d="${starPath(23, 22, 21, 0.54)}" fill="${Yd}" stroke="${Yd}" stroke-width="4" stroke-linejoin="round" transform="translate(0 1.8)"/><path d="${starPath(23, 22, 21, 0.54)}" fill="${Y}" stroke="${Y}" stroke-width="4" stroke-linejoin="round"/>
     ${dot(18.5, 21, 2.3, K)}${dot(28, 21, 2.3, K)}${line('M20 26c2 2 4.5 2 6.5 0', K, 2.2)}${twinkle(54, 13, 9, Yl)}${twinkle(10, 54, 7, PKl)}${twinkle(57, 34, 5)}`,
 
+  // ---------------------------------------------------------- chaos boosters (stand-ins until they are painted)
+  coinflip: `${line('M5 26C7 13 15 5 26 3', W, 3.6)}<path d="M24-1.5l8 4.5-7.5 5z" fill="${W}"/>${line('M59 38c-2 13-10 21-21 23', W, 3.6)}<path d="M40 65.5l-8-4.5 7.5-5z" fill="${W}"/>
+    ${spin(-16, `${oval(35.5, 32, 17, 24, Yd)}${rect(30, 8, 5.5, 48, 0, Yd)}${oval(30, 32, 17, 24, Y)}${oval(30, 32, 12, 18.5, Yl)}
+    <text x="30" y="43" text-anchor="middle" font-family="Popcade, sans-serif" font-size="30" fill="${Yd}">?</text>`)}${shine('M19 25c1-5 3-9 6-11', 3)}`,
+
+  blackhole: `${dot(32, 34, 27, '#3a0f73')}${dot(32, 32, 27, Pd)}
+    ${[0, 120, 240].map((a) => spin(a, line('M32 6c13 0 23 9 23 21', Pl, 4.6))).join('')}${[60, 180, 300].map((a) => spin(a, line('M32 13c8 0 14 5 15 12', P, 3.6))).join('')}
+    ${dot(32, 32, 11, K)}<circle cx="32" cy="32" r="11" fill="none" stroke="${PKl}" stroke-width="2.6"/>
+    ${spin(-25, mini(1, 1, 14, [Bl, B, Bd]), 8, 8)}${spin(30, mini(50, 49, 12, [Yl, Y, Yd]), 56, 55)}${twinkle(57, 8, 6, PKl)}${twinkle(6, 57, 5)}`,
+
+  gravity: `${mini(3, 43, 19, [Rl, R, Rd])}${mini(22.5, 43, 19, [Yl, Y, Yd])}${mini(42, 43, 19, [Gl, G, Gd])}
+    ${mini(22.5, 16, 19, [Bl, B, Bd])}${line('M26.5 4v7M32 1.5v9.5M37.5 4v7', W, 3.2)}
+    ${line('M8 5v25M2 24l6 7 6-7', P, 5.5)}${line('M56 5v25M50 24l6 7 6-7', P, 5.5)}`,
+
+  jackpot: `<rect x="2" y="9" width="60" height="42" rx="11" fill="${Rd}"/><rect x="2" y="7" width="60" height="40" rx="11" fill="${R}"/>
+    ${[7.5, 25, 42.5].map((x) => rect(x, 13, 14, 28, 4.5, W)).join('')}
+    ${[14.5, 32, 49.5].map((x) => `<text x="${x}" y="36" text-anchor="middle" font-family="Popcade, sans-serif" font-size="23" fill="${Y}" stroke="${Od}" stroke-width="3" stroke-linejoin="round" paint-order="stroke">7</text>`).join('')}
+    ${[[19, 56], [32, 58.5], [45, 56]].map(([x, y]) => `${dot(x, y + 1.2, 7, Yd)}${dot(x, y, 7, Y)}${dot(x, y, 4, Yl)}`).join('')}${twinkle(58, 4, 6, Yl)}${twinkle(5, 3, 5)}`,
+
+  devil: `<path d="M13 22C6 15 5 6 9 0c2 8 8 11 14 12zM51 22c7-7 8-16 4-22-2 8-8 11-14 12z" fill="#8f0f33"/>
+    ${dot(31, 37, 23, Rd)}${dot(31, 35, 23, R)}<path d="M8.5 32a23 23 0 0 1 45 0c-14-7-31-7-45 0z" fill="${Rl}"/>
+    ${eye(22, 33, 5.5, 0.45, 0.15)}${eye(40, 33, 5.5, 0.45, 0.15)}${line('M13 24l12 5M49 24l-12 5', K, 3.6)}
+    <path d="M18 43c8 6 18 6 26 0-2 8-7 12-13 12s-11-4-13-12z" fill="${K}"/><path d="M22 44.5l3 4.5 2.5-3.5zM35 45.5l2.5 3.5 3-4.5z" fill="${W}"/>
+    <g transform="rotate(14 54 52)"><rect x="46" y="41" width="16" height="21" rx="2.5" fill="${CREAM}"/>${line('M49.5 46h9M49.5 50.5h9M49.5 56c2-2.5 4 1.5 7.5-2', BRd, 1.7)}</g>`,
+
+  shrink: `<rect x="4" y="4" width="56" height="56" rx="13" fill="none" stroke="${W}" stroke-width="3.6" stroke-dasharray="8 6"/>
+    ${mini(22, 22, 20, [Pl, P, Pd])}${['M9 9l9 9M18 11v7h-7', 'M55 9l-9 9M46 11v7h7', 'M9 55l9-9M18 53v-7h-7', 'M55 55l-9-9M46 53v-7h7'].map((d) => line(d, Y, 4.4)).join('')}`,
+
+  sacrifice: `<path d="M32 1C40 13 53 21 53 39a21 21 0 0 1-42 0c0-8 3.5-13 8-17 0 6 3 9 6 10-2-8 2-20 7-31z" fill="${O}"/>
+    <path d="M32 18c4 7 11 11 11 22a11 11 0 0 1-22 0c0-6 3-9.5 5.5-11.5 0 4 2 6.5 4 6.5-1-5 0-12 1.5-17z" fill="${Y}"/>
+    ${rect(19, 35, 26, 26, 7, Td)}${rect(19, 35, 26, 23.5, 7, T)}${line('M33.5 36l-5 8.5 6 4-4.5 8.5', K, 2.8)}${shine('M23 48v-6.5', 2.6)}${twinkle(56, 9, 6, Yl)}${twinkle(8, 12, 5)}`,
+
+  overtime: `${rect(25, 0, 12, 7, 3, Sd)}${rect(28.5, 5, 5, 6, 1, Sd)}${spin(42, rect(45, 7, 7, 10, 3, Sd), 31, 35)}
+    ${dot(31, 37, 24, Bd)}${dot(31, 35, 24, B)}${dot(31, 35, 18.5, W)}${line('M31 35V22M31 35l8 5', K, 3.6)}${dot(31, 35, 3.2, R)}
+    <text x="51" y="63" text-anchor="middle" font-family="Popcade, sans-serif" font-size="24" fill="${Yl}" stroke="${Od}" stroke-width="5" stroke-linejoin="round" paint-order="stroke">+3</text>`,
+
+  midas: `<path d="M5 45l7-8h13l7 8-13.5 15z" fill="${Bd}"/><path d="M5 45l7-8h13l7 8z" fill="${Bl}"/><path d="M12 37l6.5 8 6.5-8M5 45h27M18.5 45v15" fill="none" stroke="${W}" stroke-width="1.6" opacity=".85"/>
+    <rect x="31" y="15" width="26" height="28" rx="10" fill="${Yd}"/><rect x="31" y="14" width="26" height="26" rx="10" fill="${Y}"/>
+    <rect x="8" y="15" width="31" height="10" rx="5" fill="${Yd}"/><rect x="8" y="14" width="31" height="9" rx="4.5" fill="${Y}"/>
+    ${spin(-32, rect(30, 3, 10, 16, 5, Y), 35, 12)}${line('M37 30h14M37 35.5h14', Yd, 2.4)}<rect x="54" y="11" width="9" height="33" rx="3.5" fill="${W}"/>${shine('M13 17.5h10', 2.2)}
+    ${twinkle(10, 31, 5, Yl)}${twinkle(36, 54, 6, Yl)}${twinkle(4, 7, 4)}`,
+
+  dynamite: `${line('M32.5 18c0-7 4-10 9-10s8-2 10-5', BRd, 3.2)}<path d="${burstPath(53, 4, 8.5, 0.45, 8)}" fill="${Y}"/>${dot(53, 4, 3, W)}
+    ${[12, 26, 40].map((x) => `${rect(x, 18, 13, 43, 5, Rd)}${rect(x, 18, 13, 40, 5, R)}${shine(`M${x + 3.5} 23v11`, 2.4)}`).join('')}
+    ${rect(9, 30, 47, 7, 2, K)}${rect(9, 46, 47, 7, 2, K)}`,
+
   // ---------------------------------------------------------- more bosses
   sticky: `${tube('M17 22C14 12 10 8 3 4M47 22c3-10 7-14 14-18', PK, 7)}
     <path d="M32 8c15 0 24 10 24 24 0 6 5 9 5 14 0 5-4 7-8 5-1 8-9 9-12 4-2 6-12 6-14 0-3 5-11 4-12-4-4 2-8 0-8-5 0-5 5-8 5-14C12 18 19 8 32 8z" fill="${PKd}"/>

@@ -331,6 +331,42 @@ export class FX {
     }, true);
   }
 
+  /** A painted picture that springs in, hangs for a moment and fades. `height` is in CSS pixels. */
+  pic(x, y, img, { height = 60, life = 1, wait = 0, rise = 14, tilt = 0 } = {}) {
+    const w = height * (img.width / img.height);
+    const keep = clamp(x, Math.min(w / 2 + 4, this.w / 2), Math.max(this.w - w / 2 - 4, this.w / 2));
+    this.add({
+      life, wait,
+      draw(g, t, p) {
+        const k = spring(t / 0.38);
+        g.globalAlpha = p > 0.8 ? (1 - p) / 0.2 : 1;
+        g.translate(keep, y - rise * out(p));
+        g.rotate(tilt * (1 + 1.5 * Math.exp(-8 * t) * Math.cos(24 * t)));
+        g.scale(k, k);
+        g.drawImage(img, -w / 2, -height / 2, w, height);
+      },
+    }, true);
+  }
+
+  /** A coin thrown up, flipping over and over, that lands where it started. */
+  toss(x, y, life = 0.84) {
+    const art = coinArt();
+    this.add({
+      life,
+      draw(g, t, p) {
+        const up = 4 * p * (1 - p); // 0, up to 1, back to 0
+        const s = 62 + 44 * up;
+        g.globalAlpha = 0.25 * (1 - up);
+        g.fillStyle = INK;
+        g.beginPath(); g.ellipse(x, y + 40, 30 * (1 - up * 0.5), 8, 0, 0, TAU); g.fill();
+        g.globalAlpha = 1;
+        g.translate(x, y - up * 170);
+        g.scale(Math.max(0.04, Math.abs(Math.cos(p * Math.PI * 9))), 1);
+        g.drawImage(art, -s / 2, -s / 2, s, s * (art.height / art.width));
+      },
+    }, true);
+  }
+
   confetti(n = 90) {
     if (calm()) n = Math.min(n, 14);
     for (let i = 0; i < n; i++) {

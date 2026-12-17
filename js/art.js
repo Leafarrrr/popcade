@@ -15,17 +15,19 @@ export const GREY = { name: 'grey', hi: '#eef1f8', lite: '#c9d0e0', base: '#a7b1
 export const paintOf = (c) => PAINT[c] || GREY;
 
 /**
- * The painted pictures that canvases draw: only the coin, since the board and the blocks are drawn in code.
- * Pictures load at the start. Until one is here, its drawn look stands in for it.
+ * The painted pictures that canvases draw: the coin, and a few words and signs that fly over the board.
+ * The board and the blocks are drawn in code. Until a picture is here, a drawn look stands in for it.
  */
 export const PIC = {};
-const PIC_FILES = { coin: 'icons/coin' };
-export const picsReady = Promise.all(Object.entries(PIC_FILES).map(([name, file]) => new Promise((done) => {
+const loadPic = ([name, file]) => new Promise((done) => {
   const img = new Image();
   img.onload = () => { PIC[name] = img; done(); };
   img.onerror = () => done();
   img.src = `img/${file}.webp`;
-})));
+});
+/** The start waits for the coin. The rest are not needed before the first move. */
+export const picsReady = loadPic(['coin', 'icons/coin']);
+picsReady.then(() => Promise.all(Object.entries({ trayplus: 'icons/trayplus', sweep: 'titles/sweep', combo: 'titles/combo' }).map(loadPic)));
 
 // iPhones that stopped at iOS 15 can't draw rounded boxes by themselves.
 CanvasRenderingContext2D.prototype.roundRect ??= function roundRect(x, y, w, h, radius) {

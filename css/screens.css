@@ -28,6 +28,19 @@
 .big3d i { display: block; transform-origin: 50% 85%; animation: s-letter-in .75s ease-out calc(var(--i) * 60ms + 80ms) both, s-letter-wave 4s ease-in-out calc(var(--i) * 90ms + 1.8s) infinite; }
 .big3d canvas { display: block; }
 .big3d .gap { flex: none; width: .24em; }
+/* Titles with painted letters: one picture for the words, one for each digit */
+.big3d.painted { align-items: center; margin: calc(-2 * var(--u)) 0 calc(-6 * var(--u)); }
+.big3d .tpic { display: block; height: 1.3em; width: auto; max-width: 90vw; object-fit: contain; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.big3d .tpic.digit { height: 1.22em; max-width: none; margin: 0 -.03em; }
+.big3d.painted .gap { width: .12em; }
+.shopsign .big3d.painted { margin: 0 0 calc(-2 * var(--u)); }
+.shopsign .big3d .tpic { height: 1.08em; }
+.settings .big3d .tpic { height: 1.12em; max-width: 62vw; }
+/* A headline in painted letters, on a cover */
+.pichead { display: flex; justify-content: center; margin-bottom: 2px; font-size: 40px; line-height: 1; }
+.pichead .tpic { display: block; height: 2.1em; width: auto; max-width: 88vw; object-fit: contain; filter: drop-shadow(0 4px 0 rgba(20, 24, 74, .3)); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.pichead + .say { margin-top: -6px; }
+.say.lvlname { font: 400 24px/1 var(--display); letter-spacing: .02em; color: #fff; }
 @keyframes s-letter-in {
   0% { transform: translateY(-110%) scale(.3) rotate(-24deg); opacity: 0; }
   40% { opacity: 1; }
@@ -151,6 +164,8 @@
 .tally .facts li > span { flex: 1; min-width: 0; }
 .tally .facts li > b { font: 900 max(15px, calc(19.5 * var(--u))) / 1 var(--text); color: #fff; }
 .tally .facts b.gold { color: #ffd84a; }
+.tally .facts .best.pic { margin-block: -6px; padding: 0; background: none; box-shadow: none; }
+.tally .facts .best.pic .tpic { display: block; height: max(26px, calc(34 * var(--u))); width: auto; }
 .tally .facts .best { order: 1; margin-left: calc(6 * var(--u)); padding: 4px 7px; border-radius: 8px; background: linear-gradient(#ffe765, #ffb81c); box-shadow: 0 0 0 2px var(--ink); font: 900 max(10px, calc(11.5 * var(--u))) / 1 var(--text); font-style: normal; color: #5f2e00; animation: s-pop-up .4s var(--bounce) 1.6s both, s-nudge 1.6s ease-in-out 2.2s infinite; }
 .tally .copy { display: grid; place-items: center; width: calc(30 * var(--u)); height: calc(30 * var(--u)); min-width: 30px; min-height: 30px; margin: 0 calc(-6 * var(--u)) 0 calc(2 * var(--u)); border-radius: 8px; transition: transform .15s; }
 .tally .copy .art { width: 80%; height: 80%; }

@@ -37,6 +37,8 @@ const UI = {
 };
 
 export const hasSticker = (id) => !!(PICS[id] || STICKERS[id]);
+/** True when the sticker is a painted picture, not a drawing from stickers.js. */
+export const painted = (id) => !!PICS[id];
 export const sticker = (id) => {
   if (PICS[id]) return `<img class="sticker pic" src="${PICS[id]}" alt="" draggable="false">`;
   const art = STICKERS[id] || '';
@@ -58,18 +60,30 @@ export function stickerImage(id) {
 
 // ---------------------------------------------------------------- foil packs
 
-// The colors behind a pack while it opens, the same as its foil.
+// The colors of each kind of pack, the same as its foil: behind the cards while it opens, and on
+// the shop's cards of the same kind. The order sets the cover's class, pack0 to pack5.
 export const PACK_LOOK = {
   blocks: { colors: ['#6fdcff', '#1670f5'], label: 'Blocks' },
-  effects: { colors: ['#d8a2ff', '#8a35ee'], label: 'Effects' },
-  patterns: { colors: ['#b4f57e', '#2fb53e'], label: 'Patterns' },
-  boosters: { colors: ['#ffc86e', '#f57a12'], label: 'Boosters' },
+  effects: { colors: ['#ff9ad2', '#e8318c'], label: 'Effects' },
+  patterns: { colors: ['#ffd06b', '#f57a12'], label: 'Patterns' },
+  boosters: { colors: ['#d8a2ff', '#8a35ee'], label: 'Boosters' },
+  tiles: { colors: ['#7ff0dc', '#13a99c'], label: 'Tiles' },
+  chaos: { colors: ['#ff8a9e', '#d61f45'], label: 'Chaos' },
 };
 
-/** A foil pack: its picture twice. The top copy shows only the crimped strip (.lid), so it can be torn off. */
-export function packArt(kind) {
-  const pic = (cls) => `<img class="${cls}" src="img/packs/${kind}.webp" alt="" draggable="false">`;
-  return `<span class="foil" aria-hidden="true">${pic('bag')}${pic('lid')}</span>`;
+// Where the crimped strip at the top ends, as a share of the picture's height. Bigger packs fill
+// more of their picture, so their strip is a smaller share of it.
+const RIP = { normal: 16.2, chunk: 12.5, cluster: 11.4 };
+
+/**
+ * A foil pack: its picture twice. The top copy shows only the crimped strip (.lid), so it can be
+ * torn off. `size`: normal, chunk or cluster.
+ */
+export function packArt(kind, size = 'normal') {
+  const rip = RIP[size] || RIP.normal;
+  const file = `img/packs/${kind}${rip === RIP.normal ? '' : `-${size}`}.webp`;
+  const pic = (cls) => `<img class="${cls}" src="${file}" alt="" draggable="false">`;
+  return `<span class="foil" style="--rip:${rip}%" aria-hidden="true">${pic('bag')}${pic('lid')}</span>`;
 }
 
 // ---------------------------------------------------------------- tokens
@@ -109,4 +123,5 @@ export const BACK = {
   claw: VIOLET, recycler: SKY, trophy: CORAL, pinball: SEA, wagon: LEAF, parachute: SKY, camera: TEAL, wrecker: ROSE, comic: CORAL, coaster: SKY,
   spinner: VIOLET, robot: SUN, magnet: SKY, champ: CORAL, rocket: SEA, kaleido: TEAL, pinata: SKY, popcorn: SUN,
   hammer: SKY, fresh: SUN, doubleup: VIOLET, patch: ROSE, spare: SEA, filler: SUN, paint: ORANGE, copycat: TEAL, wand: SEA,
+  coinflip: NIGHT, blackhole: SKY, gravity: ORANGE, jackpot: TEAL, devil: SUN, shrink: CORAL, sacrifice: ROSE, overtime: SEA, midas: VIOLET, dynamite: LEAF,
 };

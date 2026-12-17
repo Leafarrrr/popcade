@@ -2,7 +2,7 @@
 // a sheet (a panel with a sign on top) and a cover (the whole screen in one color).
 import { BOOSTER, TILE } from './content.js';
 import { moveTile, pocketSize, shelfSize } from './engine.js';
-import { BACK, icon, sticker } from './icons.js';
+import { BACK, icon, painted, sticker } from './icons.js';
 import { buzz, sound } from './sound.js';
 
 export const $ = (selector, root = document) => root.querySelector(selector);
@@ -26,8 +26,12 @@ export const fmtBoost = (n) => (n >= 100 ? fmt(n) : String(Math.round(n * 10) / 
 
 export const colorsOf = (id) => { const [a, b] = BACK[id] || ['#ffe25a', '#ffb01c']; return `--a:${a};--b:${b}`; };
 export const tag = (n, poor = false) => `<span class="tag ${poor ? 'poor' : ''}">${icon('coin')}${n}</span>`;
-/** A tile or booster as a picture. `cls`: the tier (t0 to t2), or "round" for a booster. */
-export const chip = (id, cls) => `<span class="tile ${cls}" style="${colorsOf(id)}">${sticker(id)}</span>`;
+/**
+ * A tile or booster as a picture. `cls`: the tier (t0 to t2), or "round" for a booster. A painted
+ * booster is a round badge already; a drawn one ("drawn") gets a disc to sit on.
+ */
+export const roundCls = (id) => (painted(id) ? 'round' : 'round drawn');
+export const chip = (id, cls) => `<span class="tile ${cls === 'round' ? roundCls(id) : cls}" style="${colorsOf(id)}">${sticker(id)}</span>`;
 
 // ---------------------------------------------------------------- moving things
 
@@ -75,7 +79,7 @@ export function fillShelf(node, run) {
   const booster = (_, i) => {
     const id = run.boosters[i];
     if (!id) return '<i class="slot"><img src="img/boosters/empty.webp" alt="" draggable="false"></i>';
-    return `<button data-booster="${i}" aria-label="Booster: ${BOOSTER[id].name}" class="tile round" style="${colorsOf(id)}">${sticker(id)}</button>`;
+    return `<button data-booster="${i}" aria-label="Booster: ${BOOSTER[id].name}" class="tile ${roundCls(id)}" style="${colorsOf(id)}">${sticker(id)}</button>`;
   };
   node.innerHTML = `<div class="tiles" style="--n:${left}">${Array.from({ length: tiles }, tile).join('')}</div><div class="pockets" style="--n:${right}">${Array.from({ length: boosters }, booster).join('')}</div>`;
   return `${left + right}x${rows}`;
@@ -149,7 +153,7 @@ export function wireShelf(node, host) {
     sound.tap();
     if (b.dataset.tile) host.tile(Number(b.dataset.tile));
     else if (b.dataset.booster) host.booster(Number(b.dataset.booster));
-    else toast(b.closest('.tiles') ? 'An empty tile slot. Buy tiles in the shop to fill it.' : 'An empty booster slot. Booster Packs in the shop fill it.', 2800);
+    else toast(b.closest('.tiles') ? 'An empty tile slot. Tiles from the shop fill it.' : 'An empty booster slot. Boosters from the shop fill it, and so do Chaos Packs.', 2800);
   });
 }
 

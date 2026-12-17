@@ -2,7 +2,7 @@
 // This plays many runs with random tiles and boosters, applies those events to a copy of the
 // board the way js/play.js does, and checks that the copy always ends up the same.
 import * as E from '../js/engine.js';
-import { BOOSTERS, BOOSTER, TILES, TOKENS } from '../js/content.js';
+import { BOOSTERS, BOOSTER, CHAOS, TILES, TOKENS } from '../js/content.js';
 import { MAPS } from '../js/maps.js';
 import { plan, shop } from './bot.mjs';
 
@@ -50,7 +50,18 @@ function apply(v, events, map) {
         break;
       }
       case 'gone': v.tiles = v.tiles.split(',').filter((uid) => Number(uid) !== e.uid).join(); break;
-      case 'cool': case 'carry': v.score = e.score; break;
+      case 'cool': case 'carry': case 'flip': v.score = e.score; break;
+      // The chaos boosters.
+      case 'jackpot': v.coins = e.coins; break;
+      case 'gravity': {
+        const was = v.board.slice();
+        for (const [from] of e.moves) v.board[from] = null;
+        for (const [from, to] of e.moves) v.board[to] = was[from];
+        break;
+      }
+      case 'shrunk': v.tray = [...e.tray]; break;
+      case 'sacrifice': v.tiles = v.tiles.split(',').map((uid) => (Number(uid) === e.uid ? String(e.fresh) : uid)).join(); break;
+      case 'midas': for (const i of e.cells) v.board[i].g = 'gem'; break;
       default:
     }
   }
@@ -76,7 +87,7 @@ function stock(run) {
     const def = any(TILES.filter((t) => !run.tiles.some((x) => x.id === t.id)));
     run.tiles.push({ uid: run.nextId++, id: def.id, paid: def.cost, ...(def.n === undefined ? {} : { n: def.n }) });
   }
-  while (run.boosters.length < E.pocketSize(run)) run.boosters.push(any(BOOSTERS).id);
+  while (run.boosters.length < E.pocketSize(run)) run.boosters.push(any([...BOOSTERS, ...CHAOS]).id);
 }
 
 function move(run) {
