@@ -1,7 +1,7 @@
 // Everything in the game that is data rather than rules: the numbers to tune live here.
 //
-// Words: a block is made of squares, a tile sits on your shelf and does something every time
-// you clear a line. Points x Boost = score.
+// Words: a block is made of squares, a crown sits on your shelf and does something every time
+// you clear a line (crowns are called tiles in the code, their old name). Points x Boost = score.
 //
 // Text markup used in descriptions:
 //   [p:..] points   [b:..] boost   [x:..] boost multiplier   [g:..] coins   [k:..] keyword
@@ -17,7 +17,7 @@ export const BASE_TRAYS = 8;
 export const BASE_SWAPS = 3;
 export const BASE_SHELF = 5;
 export const BASE_POCKETS = 2;
-export const COMBO_GRACE = 3;
+export const COMBO_GRACE = 2;      // misses in a row a combo survives
 export const MIN_BAG = 12;
 export const STAR_TIMES = 1.2;       // what a square popped on a star space does to the Boost
 export const LAST_STAGE = 7;
@@ -81,283 +81,7 @@ export const EFFECTS = [
 ];
 export const EFFECT = byId(EFFECTS);
 
-// ---------------------------------------------------------------- tiles
-//
-// Hooks (all optional):
-//   mods              flat changes: trays, swaps, deal, comboBoost
-//   square(s, c, me)  once per cleared square; return { points, boost, times, coin }
-//   score(c, me)      once per clear, left to right along the shelf
-//   miss(me, run)     a placement cleared nothing
-//   swap(me, run)     a block was swapped
-//   pay(run, me)      coins earned when a level is cleared
-//   endTray(api, me), endLevel(run, me, api), endStage(run, me, api)
-// `me.n` is the tile's own counter.
-
-export const TIERS = ['Common', 'Uncommon', 'Rare'];
-
-export const TILES = [
-  // ------------------------------------------------ common
-  {
-    id: 'bubblewrap', name: 'Bubble Wrap', tier: 0, cost: 4,
-    text: () => '[p:+40 Points] on every clear.',
-    score: (c) => c.points(40),
-  },
-  {
-    id: 'megaphone', name: 'Megaphone', tier: 0, cost: 4,
-    text: () => '[b:+4 Boost] on every clear.',
-    score: (c) => c.boost(4),
-  },
-  {
-    id: 'cherrypop', name: 'Cherry Pop', tier: 0, cost: 5,
-    text: () => 'Clears with 3 or more red squares get [x:\u00d71.5 Boost].',
-    score: (c) => c.count(RED) >= 3 && c.times(1.5),
-  },
-  {
-    id: 'lemonpop', name: 'Lemon Pop', tier: 0, cost: 5,
-    text: () => 'Clears with 3 or more yellow squares pay [g:2 coins].',
-    score: (c) => c.count(YELLOW) >= 3 && c.coin(2),
-  },
-  {
-    id: 'limepop', name: 'Lime Pop', tier: 0, cost: 5,
-    text: () => 'Each green square you clear gives [p:+18 Points].',
-    square: (s, c) => c.is(s, GREEN) && { points: 18 },
-  },
-  {
-    id: 'berrypop', name: 'Berry Pop', tier: 0, cost: 5,
-    text: () => 'Each blue square you clear gives [b:+2 Boost].',
-    square: (s, c) => c.is(s, BLUE) && { boost: 2 },
-  },
-  {
-    id: 'grapepop', name: 'Grape Pop', tier: 0, cost: 5,
-    text: () => 'Each purple square you clear gives [p:+10 Points] and [b:+1 Boost].',
-    square: (s, c) => c.is(s, PURPLE) && { points: 10, boost: 1 },
-  },
-  {
-    id: 'straw', name: 'Twisty Straw', tier: 0, cost: 4,
-    text: () => '[b:+9 Boost] when a straight block makes the clear.',
-    score: (c) => c.family === 'bar' && c.boost(9),
-  },
-  {
-    id: 'boomerang', name: 'Boomerang', tier: 0, cost: 4,
-    text: () => '[p:+70 Points] when a corner or hook makes the clear.',
-    score: (c) => (c.family === 'corner' || c.family === 'hook') && c.points(70),
-  },
-  {
-    id: 'marbles', name: 'Marbles', tier: 0, cost: 4,
-    text: () => '[b:+8 Boost] when a block of 3 squares or fewer makes the clear.',
-    score: (c) => c.size > 0 && c.size <= 3 && c.boost(8),
-  },
-  {
-    id: 'yoyo', name: 'Yo-yo', tier: 0, cost: 4,
-    text: () => '[k:+3 swaps] every level.',
-    mods: { swaps: 3 },
-  },
-  {
-    id: 'sparkler', name: 'Sparkler', tier: 0, cost: 4, n: 16,
-    text: (me) => `[b:+${me.n} Boost] on every clear. Burns down by 1 each tray.`,
-    badge: (me) => `+${me.n}`,
-    score: (c, me) => c.boost(me.n),
-    endTray: (api, me) => { if (--me.n <= 0) api.lose(me, 'burned out'); },
-  },
-  {
-    id: 'tipjar', name: 'Tip Jar', tier: 0, cost: 5,
-    text: () => 'Earn [g:3 extra coins] after every level.',
-    pay: () => 3,
-  },
-  {
-    id: 'piggy', name: 'Piggy Bank', tier: 0, cost: 5,
-    text: () => 'After each level, earn [g:1 coin] for every 4 you hold, up to 5.',
-    pay: (run) => Math.min(5, Math.floor(run.coins / 4)),
-  },
-  {
-    id: 'detector', name: 'Metal Detector', tier: 0, cost: 5,
-    text: () => 'Each square you clear has a 1 in 15 chance to pay [g:1 coin].',
-    square: (s, c) => c.chance(1 / 15) && { coin: 1 },
-  },
-  {
-    id: 'train', name: 'Toy Train', tier: 0, cost: 4,
-    text: () => 'Squares cleared on the edge of the board give [p:+7 Points].',
-    square: (s, c) => c.map.edge.has(s.i) && { points: 7 },
-  },
-  {
-    id: 'soda', name: 'Shaken Soda', tier: 0, cost: 4, n: 0,
-    text: (me) => `Every block that clears nothing shakes it up: +20 Points on your next clear. Holding [p:+${me.n} Points].`,
-    badge: (me) => `+${me.n}`,
-    miss: (me) => { me.n += 20; },
-    score: (c, me) => { if (me.n) { c.points(me.n); me.n = 0; } },
-  },
-  {
-    id: 'scoops', name: 'Double Scoop', tier: 0, cost: 5,
-    text: () => '[b:+15 Boost] on a Double.',
-    score: (c) => c.pattern === 'double' && c.boost(15),
-  },
-  {
-    id: 'pinwheel', name: 'Pinwheel', tier: 0, cost: 5,
-    text: () => '[b:+20 Boost] on a Cross.',
-    score: (c) => c.pattern === 'cross' && c.boost(20),
-  },
-  {
-    id: 'balloon', name: 'Big Balloon', tier: 0, cost: 4,
-    text: () => '[p:+100 Points] on every clear. 1 in 6 chance to pop after each level.',
-    score: (c) => c.points(100),
-    endLevel: (run, me, api) => { if (api.chance(1 / 6)) api.lose(me, 'popped'); },
-  },
-
-  // ------------------------------------------------ uncommon
-  {
-    id: 'cat', name: 'Sleepy Cat', tier: 1, cost: 6,
-    text: () => 'Naps on one spot of the board. Clear the square under it for [x:\u00d73 Boost]. Then it moves.',
-    square: (s, c) => s.i === c.f.cat && c.wakeCat() && { times: 3 },
-  },
-  {
-    id: 'trampoline', name: 'Trampoline', tier: 1, cost: 6,
-    text: () => 'Each step of your combo gives [b:+2 more Boost].',
-    mods: { comboBoost: 2 },
-  },
-  {
-    id: 'lunchbox', name: 'Lunchbox', tier: 1, cost: 6,
-    text: () => '[k:+1 tray] and [k:+1 swap] every level.',
-    mods: { trays: 1, swaps: 1 },
-  },
-  {
-    id: 'disco', name: 'Disco Ball', tier: 1, cost: 6,
-    text: () => '[x:\u00d72 Boost] when a clear has all five colors.',
-    score: (c) => ALL_COLORS.every((k) => c.count(k) > 0) && c.times(2),
-  },
-  {
-    id: 'roller', name: 'Paint Roller', tier: 1, cost: 6,
-    text: () => '[x:\u00d72 Boost] when a clear has 6 or more squares of one color.',
-    score: (c) => Math.max(...ALL_COLORS.map((k) => c.count(k))) >= 6 && c.times(2),
-  },
-  {
-    id: 'record', name: 'Vinyl Record', tier: 1, cost: 6,
-    text: () => 'Squares gain [p:+5 Points] for every tray they spend on the board.',
-    square: (s) => s.age > 0 && { points: 5 * s.age },
-  },
-  {
-    id: 'backpack', name: 'Backpack', tier: 1, cost: 6,
-    text: () => '[b:+1 Boost] for every 3 squares still on the board after a clear.',
-    score: (c) => c.remaining >= 3 && c.boost(Math.floor(c.remaining / 3)),
-  },
-  {
-    id: 'beanstalk', name: 'Beanstalk', tier: 1, cost: 6,
-    text: () => 'After each tray, a free green square grows in the tightest gap on the board.',
-    endTray: (api, me) => api.grow(me, GREEN),
-  },
-  {
-    id: 'jackbox', name: 'Jack-in-the-Box', tier: 1, cost: 7, n: 0,
-    text: (me) => `Every third clear gets [x:\u00d73 Boost]. ${me.n === 2 ? '[k:Ready now!]' : `${2 - me.n} more first.`}`,
-    badge: (me) => `${me.n}/3`,
-    ready: (me) => me.n === 2,
-    score: (c, me) => { me.n++; if (me.n >= 3) { me.n = 0; c.times(3); } },
-  },
-  {
-    id: 'alarm', name: 'Alarm Clock', tier: 1, cost: 6,
-    text: () => '[x:\u00d72 Boost] during the first 3 trays of a level.',
-    ready: (me, run) => !!run && run.phase === 'play' && run.level.trayNo <= 3,
-    score: (c) => c.f.trayNo <= 3 && c.times(2),
-  },
-  {
-    id: 'glowstick', name: 'Glow Stick', tier: 1, cost: 6,
-    text: () => '[x:\u00d72 Boost] during the last 3 trays of a level.',
-    ready: (me, run) => !!run && run.phase === 'play' && run.level.trayMax - run.level.trayNo < 3,
-    score: (c) => c.f.trayMax - c.f.trayNo < 3 && c.times(2),
-  },
-  {
-    id: 'claw', name: 'Claw Machine', tier: 1, cost: 6,
-    text: () => 'Each clear uses [g:1 coin] for [x:\u00d72 Boost], if you have one.',
-    score: (c) => { if (c.run.coins > 0) { c.coin(-1); c.times(2); } },
-  },
-  {
-    id: 'recycler', name: 'Recycle Bin', tier: 1, cost: 6, n: 0,
-    text: (me) => `Gains +15 Points for good each time you swap a block. Now [p:+${me.n} Points].`,
-    badge: (me) => `+${me.n}`,
-    swap: (me) => { me.n += 15; },
-    score: (c, me) => me.n > 0 && c.points(me.n),
-  },
-  {
-    id: 'trophy', name: 'Trophy', tier: 1, cost: 7, n: 0,
-    text: (me) => `Gains +3 Boost for good each time you clear 3 or more lines at once. Now [b:+${me.n} Boost].`,
-    badge: (me) => `+${me.n}`,
-    score: (c, me) => { if (c.lines >= 3) me.n += 3; if (me.n) c.boost(me.n); },
-  },
-  {
-    id: 'pinball', name: 'Pinball Bumpers', tier: 1, cost: 6,
-    text: () => 'Squares cleared in a corner of the board give [p:+40 Points] and [b:+5 Boost].',
-    square: (s, c) => c.map.corner.has(s.i) && { points: 40, boost: 5 },
-  },
-  {
-    id: 'wagon', name: 'Toy Wagon', tier: 1, cost: 6,
-    text: () => 'Trays hold [k:1 extra block]. You choose which one to leave out.',
-    mods: { deal: 1 },
-  },
-  {
-    id: 'parachute', name: 'Parachute', tier: 1, cost: 6,
-    text: () => 'A lost combo drops by half instead of to zero, and carries over to the next level.',
-  },
-  {
-    id: 'camera', name: 'Instant Camera', tier: 1, cost: 7,
-    text: () => 'Squares from the block that made the clear [k:score twice].',
-  },
-  {
-    id: 'wrecker', name: 'Wrecking Ball', tier: 1, cost: 6,
-    text: () => '[x:\u00d72 Boost] when a block of 5 squares or more makes the clear.',
-    score: (c) => c.size >= 5 && c.times(2),
-  },
-  {
-    id: 'comic', name: 'Comic Book', tier: 1, cost: 6,
-    text: () => 'After each boss, your most used pattern goes up [k:1 level].',
-    endStage: (run, me, api) => api.levelFavourite(me),
-  },
-  {
-    id: 'coaster', name: 'Roller Coaster', tier: 1, cost: 6,
-    text: () => 'Score past the goal carries over to the next level, up to 30% of its goal.',
-  },
-
-  // ------------------------------------------------ rare
-  {
-    id: 'spinner', name: 'Fidget Spinner', tier: 2, cost: 8,
-    text: () => '[k:Tap a block] in your tray to rotate it.',
-  },
-  {
-    id: 'robot', name: 'Toy Robot', tier: 2, cost: 9,
-    text: () => 'After each tray, fills up to [k:2 gaps] in your fullest line.',
-    endTray: (api, me) => api.fillGap(me),
-  },
-  {
-    id: 'magnet', name: 'Super Magnet', tier: 2, cost: 9,
-    text: () => 'Rows clear with [k:one square missing].',
-  },
-  {
-    id: 'champ', name: 'Champion Belt', tier: 2, cost: 9, n: 1,
-    text: (me) => `[x:\u00d7${fmtTimes(me.n)} Boost] on every clear. Gains +0.2 for each boss you beat.`,
-    badge: (me) => `\u00d7${fmtTimes(me.n)}`,
-    score: (c, me) => me.n > 1 && c.times(me.n),
-    endStage: (run, me) => { me.n = Math.round((me.n + 0.2) * 100) / 100; },
-  },
-  {
-    id: 'rocket', name: 'Bottle Rocket', tier: 2, cost: 8,
-    text: () => '[x:\u00d72 Boost] on the first clear of every tray.',
-    score: (c) => c.firstOfTray && c.times(2),
-  },
-  {
-    id: 'kaleido', name: 'Kaleidoscope', tier: 2, cost: 8,
-    text: () => '[x:\u00d73 Boost] when a clear has both a row and a column.',
-    score: (c) => c.rows.length > 0 && c.cols.length > 0 && c.times(3),
-  },
-  {
-    id: 'pinata', name: 'Pi\u00f1ata', tier: 2, cost: 8,
-    text: () => 'When you run out of trays, it bursts and gives you [k:3 more].',
-  },
-  {
-    id: 'popcorn', name: 'Popcorn Machine', tier: 2, cost: 8, n: 1.1,
-    text: (me) => `[x:\u00d7${fmtTimes(me.n)} Boost] on every clear. Gains +0.1 each time you double the goal.`,
-    badge: (me) => `\u00d7${fmtTimes(me.n)}`,
-    score: (c, me) => c.times(me.n),
-    endLevel: (run, me) => { if (run.level.superpop) me.n = Math.round((me.n + 0.1) * 100) / 100; },
-  },
-];
-export const TILE = byId(TILES);
+// The crowns are in tiles.js.
 
 export function fmtTimes(n) {
   return String(Math.round(n * 100) / 100);
@@ -387,7 +111,7 @@ export const CHAOS = [
   { id: 'jackpot', name: 'Jackpot', cost: 4, w: 12, target: 'none', text: 'Win [g:12 coins] right now, but [k:lose 1 tray] this level.' },
   { id: 'devil', name: 'Devil\u2019s Deal', cost: 4, w: 6, target: 'none', text: '[k:Every pattern] goes up a level, but you get [k:1 fewer swap] every level for the rest of the run.' },
   { id: 'shrink', name: 'Shrink Ray', cost: 4, w: 10, target: 'none', text: 'Every block in your tray shrinks to [k:one square], just for this tray.' },
-  { id: 'sacrifice', name: 'Sacrifice', cost: 4, w: 6, target: 'none', text: 'Destroy a [k:random tile] on your shelf, and get a random [k:Rare] tile in its place.' },
+  { id: 'sacrifice', name: 'Sacrifice', cost: 4, w: 6, target: 'none', text: 'Destroy a [k:random crown] on your shelf, and get a random [k:Tower] crown in its place.' },
   { id: 'overtime', name: 'Overtime', cost: 4, w: 10, target: 'none', text: '[k:+3 trays] this level, but the goal goes [k:up by a quarter].' },
   { id: 'midas', name: 'Midas Touch', cost: 4, w: 8, target: 'none', text: 'Every plain square on the board turns to [k:Gem] ([p:+15 Points] each), but you lose [k:all your swaps] this level.' },
   { id: 'dynamite', name: 'Dynamite', cost: 4, w: 10, target: 'cell', ask: 'Tap where the dynamite goes.', text: 'Blow up a whole [k:row and column], scored as a Cross. Your [k:combo resets] first.' },
@@ -404,8 +128,8 @@ export const PACKS = [
   { id: 'blocks', name: 'Block Pack', cost: 3, w: 24, text: 'Pick {take} of {show} new blocks for your bag.' },
   { id: 'effects', name: 'Effect Pack', cost: 4, w: 22, text: 'Pick {take} of {show} special effects, then the block that gets {it|each one}.' },
   { id: 'patterns', name: 'Pattern Pack', cost: 4, w: 24, text: 'Pick {take} of {show} patterns to level up.' },
-  { id: 'boosters', name: 'Booster Pack', cost: 3, w: 22, text: 'Pick {take} of {show} boosters. {It waits in a slot|They wait in the slots} beside your tiles until you use {it|them}.' },
-  { id: 'tiles', name: 'Tile Pack', cost: 6, w: 18, text: 'Pick {take} of {show} tiles for your shelf.' },
+  { id: 'boosters', name: 'Booster Pack', cost: 3, w: 22, text: 'Pick {take} of {show} boosters. {It waits in a slot|They wait in the slots} beside your crowns until you use {it|them}.' },
+  { id: 'tiles', name: 'Crown Pack', cost: 6, w: 18, text: 'Pick {take} of {show} crowns for your shelf. Now and then one is a [k:Monument].' },
   { id: 'chaos', name: 'Chaos Pack', cost: 4, w: 14, text: 'Pick {take} of {show} chaos boosters: wild powers, and some of them bite back.' },
 ];
 export const PACK = byId(PACKS);
@@ -425,7 +149,7 @@ export const packText = (kind, size = 'normal') => {
 
 // ---------------------------------------------------------------- the cards on the shop's top shelf
 
-// Each card is a tile most of the time. Patterns and boosters are rare.
+// Each card is a crown most of the time (kind 'tile'). Patterns and boosters are rare.
 export const SHOP_CARDS = [
   { id: 'tile', w: 64 },
   { id: 'effect', w: 20 },
@@ -433,13 +157,16 @@ export const SHOP_CARDS = [
   { id: 'booster', w: 8 },
 ];
 export const PATTERN_PRICE = 4;
+export const SHOP_LEAN = 1 / 3;        // how often a crown card comes from a build you already have
+export const MONUMENT_CHANCE = 1 / 40; // each crown in a Crown Pack; the shop's cards never show one
+export const HOLD_PRICE = 1;           // to keep a shop card for the next shop
 
 // ---------------------------------------------------------------- superpowers (last the whole run)
 
 export const POWERS = [
   { id: 'extratray', name: 'Extra Tray', max: 2, w: 8, text: '[k:+1 tray] every level.' },
   { id: 'swapper', name: 'Swap Shop', max: 3, w: 10, text: '[k:+2 swaps] every level.' },
-  { id: 'shelf', name: 'Longer Shelf', max: 2, w: 8, text: 'Room for [k:1 more tile].' },
+  { id: 'shelf', name: 'Longer Shelf', max: 2, w: 8, text: 'Room for [k:1 more crown].' },
   { id: 'belt', name: 'Booster Belt', max: 2, w: 8, text: 'Room for [k:1 more booster], and a free booster now.' },
   { id: 'heavy', name: 'Heavy Hitter', max: 9, w: 12, text: 'Every square you clear gives [p:+4 Points].' },
   { id: 'turbo', name: 'Turbo', max: 9, w: 12, text: '[b:+4 Boost] on every clear.' },
@@ -467,9 +194,11 @@ export const BOSSES = [
   { id: 'double', name: 'Double Trouble', from: 2, text: 'Trays hold only 2 blocks. You get 3 more trays.' },
   { id: 'leaky', name: 'Leaky', from: 2, text: 'You lose 8% of your score after every tray.' },
   { id: 'giant', name: 'The Giant', from: 2, text: 'The goal is 50% higher.' },
+  { id: 'taxman', name: 'Taxman', from: 2, text: 'Every clear costs 1 coin, while you have one.' },
   { id: 'judge', name: 'The Judge', from: 3, text: 'Every pattern counts as level 1.' },
   { id: 'pooper', name: 'Party Pooper', from: 3, text: 'Colors and effects do nothing.' },
-  { id: 'snatcher', name: 'Snatcher', from: 3, text: 'Borrows your most expensive tile for the level.' },
+  { id: 'snatcher', name: 'Snatcher', from: 3, text: 'Borrows your most expensive crown for the level.' },
+  { id: 'lock', name: 'The Lock', from: 3, text: 'Boosters can’t be used.' },
 ];
 export const BOSS = byId(BOSSES);
 

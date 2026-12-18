@@ -42,7 +42,7 @@ export const MAPS = [
     unlock: null,
   },
   {
-    id: 'tower', name: 'Tower', frame: 'teal', back: ['#d9b4ff', '#9a5cf5'],
+    id: 'tower', name: 'Skyscraper', frame: 'teal', back: ['#d9b4ff', '#9a5cf5'],
     bag: STANDARD_BAG, trays: -1,
     art: [
       '######',
@@ -87,7 +87,7 @@ export const MAPS = [
       '.ryy#p#.',
       '..yy##..',
     ],
-    text: 'A small board with short lines, but room for only 4 tiles.',
+    text: 'A small board with short lines, but room for only 4 crowns.',
     unlock: null,
   },
   {
@@ -153,7 +153,7 @@ export const MAPS = [
       '#rr##y#p',
       'rr######',
     ],
-    text: 'The biggest board, and room for 6 tiles.',
+    text: 'The biggest board, and room for 6 crowns.',
     unlock: { key: 'stage', at: 5, text: 'Reach stage 5' },
   },
   {

@@ -307,8 +307,11 @@ function corners(loop, cell, pad, far) {
   });
 }
 
-/** Paints the empty board of a map, from the top left corner of the canvas. `pad` is the width of its frame. */
-export function paintCabinet(g, map, cell, pad) {
+/**
+ * Paints the empty board of a map, from the top left corner of the canvas. `pad` is the width of its
+ * frame. `stars`: the star spaces, which crowns can add to. `middle`: spaces with a target, for a Dartboard.
+ */
+export function paintCabinet(g, map, cell, pad, { stars = map.stars, middle = null } = {}) {
   const u = pad / 14;
   const tall = map.h * cell + pad * 2;
   const rim = FRAMES[map.frame];
@@ -338,11 +341,19 @@ export function paintCabinet(g, map, cell, pad) {
   for (const i of map.cells) {
     const [r, c] = [Math.floor(i / 8), i % 8];
     const [x, y] = [pad + c * cell + gap, pad + r * cell + gap];
-    const bonus = map.stars.has(i);
+    const bonus = stars.has(i);
     g.fillStyle = bonus ? '#5c2d06' : '#121850'; box(g, x, y, s, s, cell * 0.19); g.fill();
     g.fillStyle = bonus ? '#a85f10' : (c + r) % 2 ? '#232d7e' : '#202973'; box(g, x, y + s * 0.07, s, s * 0.93, cell * 0.19); g.fill();
     if (bonus) { star(g, x + s / 2, y + s * 0.55, s * 0.34); g.lineJoin = 'round'; g.fillStyle = g.strokeStyle = '#ffd23a'; g.lineWidth = s * 0.08; g.stroke(); g.fill(); }
+    if (middle?.has(i)) target(g, x + s / 2, y + s * 0.53, s * (bonus ? 0.2 : 0.34), bonus ? 1 : 0.85);
   }
+}
+
+/** A Dartboard's mark: red and white rings. */
+export function target(g, x, y, r, alpha = 1) {
+  g.globalAlpha = alpha;
+  [[1, '#14184a'], [0.86, '#fb3b50'], [0.6, '#fff'], [0.34, '#fb3b50']].forEach(([k, color]) => { g.fillStyle = color; g.beginPath(); g.arc(x, y, r * k, 0, 7); g.fill(); });
+  g.globalAlpha = 1;
 }
 
 /** Where the bulbs go: one for about every space, along every edge of the cabinet. */

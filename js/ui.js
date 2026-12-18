@@ -1,9 +1,10 @@
 // Small helpers shared by every screen, and the two things that can lie over one:
 // a sheet (a panel with a sign on top) and a cover (the whole screen in one color).
-import { BOOSTER, TILE } from './content.js';
-import { moveTile, pocketSize, shelfSize } from './engine.js';
+import { BOOSTER } from './content.js';
+import { isWorn, moveTile, pocketSize, shelfSize } from './engine.js';
 import { BACK, icon, painted, sticker } from './icons.js';
 import { buzz, sound } from './sound.js';
+import { BUILD, TILE } from './tiles.js';
 
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -24,14 +25,34 @@ export function fmt(n) {
 }
 export const fmtBoost = (n) => (n >= 100 ? fmt(n) : String(Math.round(n * 10) / 10));
 
-export const colorsOf = (id) => { const [a, b] = BACK[id] || ['#ffe25a', '#ffb01c']; return `--a:${a};--b:${b}`; };
+const WILD = ['#fff3a6', '#ff8fd6'];
+/**
+ * The two colors behind a sticker. A crown with no picture yet wears its build's: the first build's
+ * light one over the second's dark one for a duo, and gold to pink for a wild crown.
+ */
+export const colorsOf = (id) => {
+  let [a, b] = BACK[id] || [];
+  if (!a && TILE[id]) {
+    const [one, two = one] = (TILE[id].builds || []).map((k) => BUILD[k].colors);
+    [a, b] = one ? [one[0], two[1]] : WILD;
+  }
+  if (!a) [a, b] = ['#ffe25a', '#ffb01c'];
+  return `--a:${a};--b:${b}`;
+};
 export const tag = (n, poor = false) => `<span class="tag ${poor ? 'poor' : ''}">${icon('coin')}${n}</span>`;
 /**
- * A tile or booster as a picture. `cls`: the tier (t0 to t2), or "round" for a booster. A painted
+ * A crown or booster as a picture. `cls`: the rarity (t0 to t3), or "round" for a booster. A painted
  * booster is a round badge already; a drawn one ("drawn") gets a disc to sit on.
  */
 export const roundCls = (id) => (painted(id) ? 'round' : 'round drawn');
 export const chip = (id, cls) => `<span class="tile ${cls === 'round' ? roundCls(id) : cls}" style="${colorsOf(id)}">${sticker(id)}</span>`;
+
+/** A crown's builds as little tags in their colors, then the build it also helps. A wild crown fits any build. */
+export function buildTags(def, helps = true) {
+  const tag = (k) => `<i class="bt" style="--a:${BUILD[k].colors[0]};--b:${BUILD[k].colors[1]}">${BUILD[k].name}</i>`;
+  const list = def.builds?.length ? def.builds.map(tag).join('') : '<i class="bt wild">Wild</i>';
+  return `<span class="builds">${list}${helps && def.helps ? `<i class="bt helps">also helps ${BUILD[def.helps].name}</i>` : ''}</span>`;
+}
 
 // ---------------------------------------------------------------- moving things
 
@@ -57,7 +78,7 @@ function press(e, root, actions) {
 // ---------------------------------------------------------------- the shelf
 
 /**
- * What the player owns: tiles on the left, boosters on the right, and a slot for each one more
+ * What the player owns: crowns on the left, boosters on the right, and a slot for each one more
  * that fits. Used while playing and in the shop. Returns how many columns and rows that takes.
  */
 export function fillShelf(node, run) {
@@ -79,19 +100,21 @@ export function fillShelf(node, run) {
   const booster = (_, i) => {
     const id = run.boosters[i];
     if (!id) return '<i class="slot"><img src="img/boosters/empty.webp" alt="" draggable="false"></i>';
-    return `<button data-booster="${i}" aria-label="Booster: ${BOOSTER[id].name}" class="tile ${roundCls(id)}" style="${colorsOf(id)}">${sticker(id)}</button>`;
+    // A Genie Lamp brings each booster back once. One that came back wears a mark: it goes for good next time.
+    const worn = isWorn(run, i);
+    return `<button data-booster="${i}" aria-label="Booster: ${BOOSTER[id].name}${worn ? ', last use' : ''}" class="tile ${roundCls(id)} ${worn ? 'worn' : ''}" style="${colorsOf(id)}">${sticker(id)}</button>`;
   };
   node.innerHTML = `<div class="tiles" style="--n:${left}">${Array.from({ length: tiles }, tile).join('')}</div><div class="pockets" style="--n:${right}">${Array.from({ length: boosters }, booster).join('')}</div>`;
   return `${left + right}x${rows}`;
 }
 
 /**
- * Tap a tile on the shelf to read about it, drag it to another place to change the order.
+ * Tap a crown on the shelf to read about it, drag it to another place to change the order.
  * `host` says which run it is, and what to do after a tap or a move.
  */
 export function wireShelf(node, host) {
   let d = null;
-  // Where a tile belongs on the shelf, also while it is still sliding there.
+  // Where a crown belongs on the shelf, also while it is still sliding there.
   const home = (n) => [n.offsetLeft + n.offsetWidth / 2, n.offsetTop + n.offsetHeight / 2];
   node.addEventListener('pointerdown', (e) => {
     const tile = e.target.closest('[data-tile]');
@@ -143,7 +166,7 @@ export function wireShelf(node, host) {
     quiet = performance.now();
     host.moved();
   };
-  let quiet = -1e9; // letting go of a dragged tile also counts as a click
+  let quiet = -1e9; // letting go of a dragged crown also counts as a click
   window.addEventListener('pointerup', drop);
   window.addEventListener('pointercancel', drop);
   node.addEventListener('click', (e) => {
@@ -153,7 +176,7 @@ export function wireShelf(node, host) {
     sound.tap();
     if (b.dataset.tile) host.tile(Number(b.dataset.tile));
     else if (b.dataset.booster) host.booster(Number(b.dataset.booster));
-    else toast(b.closest('.tiles') ? 'An empty tile slot. Tiles from the shop fill it.' : 'An empty booster slot. Boosters from the shop fill it, and so do Chaos Packs.', 2800);
+    else toast(b.closest('.tiles') ? 'An empty crown slot. Crowns from the shop fill it.' : 'An empty booster slot. Boosters from the shop fill it, and so do Chaos Packs.', 2800);
   });
 }
 

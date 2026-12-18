@@ -1,10 +1,20 @@
 // Turns the art into things a page can show: stickers, buttons' icons and foil packs.
-import { BOOSTERS, BOSSES, CHAOS, FINAL_BOSS, POWERS, TILES } from './content.js';
-import { K, STICKERS, Y, Yd, Yl, dot, line, starPath } from './stickers.js';
+import { BOOSTERS, BOSSES, CHAOS, FINAL_BOSS, POWERS } from './content.js';
+import { K, R, STICKERS, W, Y, Yd, Yl, dot, line, starPath } from './stickers.js';
+import { TILE, TILES } from './tiles.js';
+
+// The painted crowns, in img/tiles. The others wear a badge with their initials until they are painted.
+const PAINTED = new Set(`
+  alarm backpack balloon beanstalk berrypop boomerang bubblewrap camera cat champ cherrypop claw
+  coaster comic detector disco glowstick grapepop jackbox kaleido lemonpop limepop lunchbox magnet
+  marbles megaphone parachute piggy pinata pinball pinwheel popcorn record recycler robot rocket
+  roller scoops soda sparkler spinner straw tipjar train trampoline trophy wagon wrecker yoyo
+`.trim().split(/\s+/));
 
 // The painted pictures, one file each. What has none keeps its drawing from stickers.js.
 const PICS = {};
-for (const [list, folder] of [[TILES, 'tiles'], [BOOSTERS, 'boosters'], [CHAOS, 'boosters'], [POWERS, 'powers'], [[...BOSSES, FINAL_BOSS], 'bosses']]) {
+const DRAWN_BOSSES = new Set(['lock', 'taxman']); // no painted picture yet
+for (const [list, folder] of [[TILES.filter((t) => PAINTED.has(t.id)), 'tiles'], [BOOSTERS, 'boosters'], [CHAOS, 'boosters'], [POWERS, 'powers'], [[...BOSSES, FINAL_BOSS].filter((b) => !DRAWN_BOSSES.has(b.id)), 'bosses']]) {
   for (const { id } of list) PICS[id] = `img/${folder}/${id}.webp`;
 }
 
@@ -36,11 +46,12 @@ const UI = {
   lock: `<rect x="12" y="28" width="40" height="30" rx="8" fill="currentColor"/>${line('M21 28v-7a11 11 0 0 1 22 0v7', 'currentColor', 6.5)}`,
 };
 
-export const hasSticker = (id) => !!(PICS[id] || STICKERS[id]);
+export const hasSticker = (id) => !!(PICS[id] || STICKERS[id] || TILE[id]);
 /** True when the sticker is a painted picture, not a drawing from stickers.js. */
 export const painted = (id) => !!PICS[id];
 export const sticker = (id) => {
   if (PICS[id]) return `<img class="sticker pic" src="${PICS[id]}" alt="" draggable="false">`;
+  if (!STICKERS[id] && TILE[id]) return crownBadge(id);
   const art = STICKERS[id] || '';
   return `<svg class="sticker" viewBox="-3 -3 70 70" aria-hidden="true"><g class="drop">${art}</g><g class="halo">${art}</g><g>${art}</g></svg>`;
 };
@@ -58,6 +69,33 @@ export function stickerImage(id) {
   return images[id];
 }
 
+// ---------------------------------------------------------------- crowns with no picture yet
+
+const SMALL_WORDS = new Set(['a', 'an', 'in', 'of', 'the']);
+/** "Pea Shooter" gives PS, "Metronome" gives M. */
+export function initials(name) {
+  const words = name.replace(/['\u2019]s\b/g, '').split(/[\s-]+/).filter((w) => /\w/.test(w) && !SMALL_WORDS.has(w.toLowerCase()));
+  return (words.length > 1 ? words[0][0] + words[words.length - 1][0] : (words[0] || '?')[0]).toUpperCase();
+}
+
+const CROWN = 'M15 27L11.5 10l10 8L32 6.5l10.5 11.5 10-8L49 27z';
+const badges = {};
+/** A gold crown over the crown's initials. It sits on its build's colors: see colorsOf in ui.js. */
+function crownBadge(id) {
+  if (!badges[id]) {
+    const text = initials(TILE[id].name);
+    const word = (dy, fill) => `<text x="32" y="${58 + dy}" font-size="${text.length > 1 ? 29 : 34}" text-anchor="middle" fill="${fill}" stroke="${K}" stroke-width="7" stroke-linejoin="round" paint-order="stroke">${text}</text>`;
+    badges[id] = `<svg class="sticker crownart" viewBox="0 0 64 64" aria-hidden="true">
+      <path d="${CROWN}" transform="translate(0 2.6)" fill="${K}" stroke="${K}" stroke-width="5" stroke-linejoin="round" opacity=".3"/>
+      <path d="${CROWN}" fill="${Y}" stroke="${K}" stroke-width="3.4" stroke-linejoin="round"/>
+      <path d="M14.5 23.5h35" stroke="${Yd}" stroke-width="3"/><path d="M16 14.5l3 8.5" stroke="${Yl}" stroke-width="2.6" stroke-linecap="round"/>
+      ${dot(11.5, 10, 3, R)}${dot(32, 6.5, 3.2, W)}${dot(52.5, 10, 3, R)}
+      <g opacity=".32">${word(2.8, K)}</g>${word(0, W)}
+    </svg>`;
+  }
+  return badges[id];
+}
+
 // ---------------------------------------------------------------- foil packs
 
 // The colors of each kind of pack, the same as its foil: behind the cards while it opens, and on
@@ -67,7 +105,7 @@ export const PACK_LOOK = {
   effects: { colors: ['#ff9ad2', '#e8318c'], label: 'Effects' },
   patterns: { colors: ['#ffd06b', '#f57a12'], label: 'Patterns' },
   boosters: { colors: ['#d8a2ff', '#8a35ee'], label: 'Boosters' },
-  tiles: { colors: ['#7ff0dc', '#13a99c'], label: 'Tiles' },
+  tiles: { colors: ['#7ff0dc', '#13a99c'], label: 'Crowns' },
   chaos: { colors: ['#ff8a9e', '#d61f45'], label: 'Chaos' },
 };
 
@@ -112,7 +150,7 @@ export const icon = (id) => (id === 'coin'
   ? '<img class="icon coin" src="img/icons/coin.webp" alt="" draggable="false">'
   : `<svg class="icon" viewBox="0 0 64 64" aria-hidden="true">${UI[id] || ''}</svg>`);
 
-/** Each tile and booster sits on its own color, picked to make its sticker stand out. */
+/** Each painted crown and booster sits on its own color, picked to make its sticker stand out. */
 const SUN = ['#ffe25a', '#ffb01c']; const SKY = ['#7be3ff', '#2a95f8']; const SEA = ['#5aa6ff', '#2a50e6']; const LEAF = ['#9af07a', '#2fbf4c'];
 const ROSE = ['#ff9ad2', '#ee4a9a']; const CORAL = ['#ff8f78', '#f03a52']; const ORANGE = ['#ffb96b', '#f8791c']; const TEAL = ['#6fe0d2', '#12a7b4'];
 const NIGHT = ['#7b6bff', '#3a22c9']; const VIOLET = ['#b98bff', '#7a3ff0'];
