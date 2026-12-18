@@ -4,13 +4,14 @@
 // what is on screen (`view`) and walks it through those events, so the rules never wait
 // for an animation and an animation can always be skipped.
 import * as E from './engine.js';
-import { FONT, INK, PAINT, PIC, bulbSpots, paintCabinet, paintEyes, paintOf, square, star } from './art.js';
-import { BOOSTER, EFFECT, PATTERN, TILE, levelName } from './content.js';
+import { FONT, INK, PAINT, PIC, blockCanvas, bulbSpots, paintCabinet, paintEyes, paintOf, square, star, target } from './art.js';
+import { ALL_COLORS, BOOSTER, COLORS, EFFECT, PATTERN, levelName } from './content.js';
 import { calm, clamp, coinArt, out, rnd, spring } from './fx.js';
 import { icon, sticker, stickerImage } from './icons.js';
 import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
 import { meta } from './store.js';
+import { TILE } from './tiles.js';
 import { $, bump, fillShelf, fmt, fmtBoost, middle, move, toast, wireShelf } from './ui.js';
 
 const FRAME = 14;           // the strip of bulbs around the board, in CSS pixels
@@ -22,6 +23,9 @@ const SHOUT = {             // the colors of the burst behind each pattern's nam
   triple: ['#a34ffc', '#e2bdff'], quad: ['#fb3b50', '#ffb3a6'], megapop: ['#ffb31a', '#fff6a8'],
 };
 const KIND = { points: ['#ffffff', '#8fdcff'], boost: ['#ffffff', '#ffb0a8'], times: ['#fff6b0', '#ffc41c'], coin: ['#fff6b0', '#ffd21c'] };
+const NONE = new Set();
+/** What a crown that wants a block asks for. */
+const ASK = { brush: 'Tap the block to paint.', tweezers: 'Tap the block to shrink.', cubby: 'Tap the block to put away.' };
 
 /** Runs steps one after another, each followed by a pause. */
 class Sequence {
@@ -70,7 +74,7 @@ export class Play {
     this.party = 0;
     this.eqNo = this.eqSeen = 0;
     this.coinNo = this.coinSeen = 0;
-    this.view = { board: [], cat: -1, tray: [], born: [], score: 0, coins: 0, combo: 0, grace: 3, no: 0, max: 8, swaps: 0, left: 0 };
+    this.view = { board: [], cat: -1, x: -1, tray: [], born: [], score: 0, coins: 0, combo: 0, grace: 2, no: 0, max: 8, swaps: 0, left: 0 };
 
     $('.pic', this.node.bin).innerHTML = icon('swap');
     $('.pic', $('#bag')).innerHTML = '<img class="icon pic" src="img/icons/backpack.webp" alt="" draggable="false">';
@@ -108,6 +112,7 @@ export class Play {
     this.node.notice.hidden = true;
     this.node.choice.hidden = true;
     this.node.hint.hidden = true;
+    this.picking = null;
     this.view.born = [];
     this.node.level.textContent = levelName(run.stage, run.round);
     const boss = run.level.quirks.length > 0;
@@ -135,6 +140,7 @@ export class Play {
     const f = run.level;
     v.board = f.board.map((cell) => (cell && run.phase !== 'over' ? { ...cell } : null));
     v.cat = f.cat;
+    v.x = f.x ?? -1;
     v.tray = [...f.tray];
     v.combo = f.combo;
     v.grace = f.grace || E.graceSize(run);
@@ -155,8 +161,44 @@ export class Play {
     const size = fillShelf(this.node.shelf, this.run);
     const changed = this.shelfSize && this.shelfSize !== size;
     this.shelfSize = size;
-    if (changed) this.layout(); // a wider shelf has smaller tiles, or a second row
+    if (changed) this.layout(); // a wider shelf has smaller crowns, or a second row
+    else if (this.cell && this.marks() !== this.marked) this.paintPlate(); // a crown that marks spaces came or went
+    this.paintPeek();
   }
+
+  /** The spaces crowns mark on the empty board, as a key that changes when they do. */
+  marks() { return `${[...E.starsOf(this.run)].join()}|${E.hasTile(this.run, 'dartboard')}`; }
+
+  /** The empty board, with its star spaces and a Dartboard's targets, drawn once to copy from. */
+  paintPlate() {
+    const { run, map } = this;
+    this.stars = E.starsOf(run);
+    this.middle = E.hasTile(run, 'dartboard') ? E.middleOf(map) : null;
+    this.marked = this.marks();
+    const g = this.plate.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, this.plate.width, this.plate.height);
+    paintCabinet(g, map, this.cell, this.pad, { stars: this.stars, middle: this.middle });
+    this.wake();
+  }
+
+  /** A Periscope shows the blocks of the next tray, on the bag they come out of. */
+  paintPeek() {
+    const { run } = this;
+    const ids = run.phase === 'play' ? E.peek(run) : [];
+    const key = ids.join();
+    if (key === this.peeked) return;
+    this.peeked = key;
+    const bag = $('#bag');
+    let box = $('.peek', bag);
+    if (!ids.length) { box?.remove(); return; }
+    if (!box) { box = document.createElement('span'); box.className = 'peek'; box.setAttribute('aria-label', 'Next tray'); bag.append(box); }
+    box.replaceChildren(...ids.map((id) => blockCanvas(E.pieceOf(run, id), 17, 3)));
+    move(box, [{ transform: 'scale(.6)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260 });
+  }
+
+  /** A crown's button on the shelf, by its id. */
+  crownNode(id) { return this.tileNode(this.run.tiles.find((t) => t.id === id)?.uid); }
 
   /** Lets the boosters with these ids jump, because now is a good time for them. */
   pointOut(ids) {
@@ -170,7 +212,9 @@ export class Play {
     const { node: n, view: v, run } = this;
     n.coins.innerHTML = `${icon('coin')}${v.coins}`;
     n.swaps.textContent = v.swaps;
-    n.bin.classList.toggle('off', v.swaps <= 0);
+    // Out of swaps, a Coin Slot still swaps for a coin, and a Forklift swaps big blocks for free.
+    const more = (E.hasTile(run, 'coinslot') && v.coins > 0) || E.hasTile(run, 'forklift');
+    n.bin.classList.toggle('off', E.hasQuirk(run, 'sticky') || (v.swaps <= 0 && !more));
     n.left.textContent = v.left;
     const left = Math.max(0, v.max - v.no);
     const pips = v.max <= 14 ? `<span class="pips">${Array.from({ length: v.max }, (_, i) => `<i class="${i + 1 < v.no ? 'used' : i + 1 === v.no ? 'now' : ''}"></i>`).join('')}</span>` : '';
@@ -297,7 +341,7 @@ export class Play {
     this.bulbs = bulbSpots(map, this.cell, this.pad);
     this.plate.width = board.width;
     this.plate.height = board.height;
-    paintCabinet(this.plate.getContext('2d'), map, this.cell, this.pad);
+    this.paintPlate();
     this.box = null;
     this.fitted = this.room();
     this.wake();
@@ -327,7 +371,7 @@ export class Play {
   wake() { this.dirty = true; this.fx.wake(); }
 
   live(now) {
-    return !!this.drag || !!this.back || !!this.aim || this.anims.size > 0 || this.waves.length > 0 || !!this.turn || now < Math.max(0, ...this.view.born.filter(Boolean)) + 520 || now < this.party;
+    return !!this.drag || !!this.back || !!this.aim || !!this.lava || this.anims.size > 0 || this.waves.length > 0 || !!this.turn || now < Math.max(0, ...this.view.born.filter(Boolean)) + 520 || now < this.party;
   }
 
   frame(now) {
@@ -409,13 +453,21 @@ export class Play {
       g.globalAlpha = 1;
     }
 
+    const lava = this.lavaCells();
+    this.lava = lava.size > 0;
+    const stars = this.stars || map.stars;
     for (const i of map.cells) {
       let a = this.anims.get(i);
       if (a && now >= a.t0 + a.dur) { this.anims.delete(i); a = null; }
       const what = v.board[i] || a?.cell;
       if (!what) continue;
       const [r, c] = [E.rowOf(i), E.colOf(i)];
-      let [sx, sy, dx, dy, spin, shine, over] = [1, 1, 0, 0, 0, 0, 0];
+      let [sx, sy, dx, dy, spin, shine, over, glow] = [1, 1, 0, 0, 0, 0, 0, 0];
+      if (lava.has(i)) {
+        // Lines a Volcano Kit holds back bubble until it erupts.
+        glow = 0.5 + 0.5 * Math.sin(now / 150 - (r + c) * 0.7);
+        sx = sy = 1 + 0.045 * glow;
+      }
 
       if (ghost?.lines.has(i)) {
         // A wave of the held block's color runs through every line it would finish.
@@ -472,14 +524,31 @@ export class Play {
         g.beginPath(); g.roundRect(x - w / 2 + 1, y - h / 2 + 1, Math.max(0, w - 2), Math.max(0, h - 2), cell * 0.2); g.fill();
         g.globalAlpha = 1;
       }
-      if (map.stars.has(i) && v.board[i]) {
+      if (glow) {
+        g.globalAlpha = 0.2 + 0.35 * glow; g.fillStyle = '#ff7a1a';
+        g.beginPath(); g.roundRect(x - w / 2 + 1, y - h / 2 + 1, Math.max(0, w - 2), Math.max(0, h - 2), cell * 0.2); g.fill();
+        g.globalAlpha = 1;
+      }
+      if (stars.has(i) && v.board[i]) {
         star(g, x, y, cell * 0.2); g.lineJoin = 'round'; g.lineWidth = cell * 0.1; g.strokeStyle = INK; g.stroke();
         g.fillStyle = '#ffe14a'; g.fill();
       }
+      if (this.middle?.has(i) && v.board[i]) target(g, x + cell * 0.27, y - cell * 0.27, cell * 0.12);
       if (spin) g.restore();
     }
 
     if (this.aim) this.drawAim(g, now);
+
+    if (v.x >= 0) {
+      // A Treasure Map's X: clear the square under it.
+      const [x, y] = [pad + (E.colOf(v.x) + 0.5) * cell, pad + (E.rowOf(v.x) + 0.5) * cell];
+      const k = cell * 0.24;
+      g.lineCap = 'round';
+      for (const [width, color] of [[0.24, INK], [0.13, '#ff3b50']]) {
+        g.lineWidth = cell * width; g.strokeStyle = color;
+        g.beginPath(); g.moveTo(x - k, y - k); g.lineTo(x + k, y + k); g.moveTo(x + k, y - k); g.lineTo(x - k, y + k); g.stroke();
+      }
+    }
 
     if (v.cat >= 0) {
       const img = stickerImage('cat');
@@ -488,6 +557,14 @@ export class Play {
       if (img.complete && img.naturalWidth) g.drawImage(img, pad + (E.colOf(v.cat) + 0.5) * cell - s / 2, pad + (E.rowOf(v.cat) + 0.5) * cell - (s * tall) / 2, s, s * tall);
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  /** The squares of the full lines a Volcano Kit is holding back, as the screen shows them now. */
+  lavaCells() {
+    const { run, view: v, map } = this;
+    if ((run.phase !== 'play' && run.phase !== 'hit') || !E.hasTile(run, 'volcano')) return NONE;
+    const { rows, cols } = E.fullLines(run, v.board);
+    return rows.length || cols.length ? new Set([...rows.flatMap((n) => map.rows[n]), ...cols.flatMap((n) => map.cols[n])]) : NONE;
   }
 
   /** Eyes follow the block in the player's hand. */
@@ -776,11 +853,14 @@ export class Play {
     sound.unlock();
     if (this.aim?.swap) { sound.back(); this.cancelAim(); return; }
     this.finish();
-    if (this.run.phase !== 'play') return;
-    if (this.run.level.swaps <= 0) { sound.deny(); toast('No swaps left this level.'); return; }
+    const { run } = this;
+    if (run.phase !== 'play') return;
+    const f = run.level;
+    if (!f.tray.some((id, slot) => id != null && E.swapWay(run, slot))) { sound.deny(); toast(E.hasQuirk(run, 'sticky') ? 'No swaps in this level!' : 'No swaps left this level.'); return; }
     sound.tap();
     buzz.go(8);
-    this.ask({ name: 'Swap', ask: 'Tap the block to trade.', target: 'shape' }, (slot) => this.trade(slot), { swap: true });
+    const ask = f.swaps > 0 ? 'Tap the block to trade.' : E.hasTile(run, 'coinslot') && run.coins > 0 ? 'Tap the block to trade, for 1 coin.' : 'Tap a big block to trade it for free.';
+    this.ask({ name: 'Swap', ask, target: 'shape' }, (slot) => this.trade(slot), { swap: true });
   }
 
   /** The block flies into the button, and a new one pops up. */
@@ -809,6 +889,50 @@ export class Play {
     this.notice('');
     this.wake();
     this.app.settled();
+  }
+
+  // ============================================================ crowns you tap
+
+  /** Tap a crown: it works at once, or first asks for a block in the tray, a color, or both. */
+  tapCrown(uid) {
+    const { run } = this;
+    const how = E.canTap(run, uid);
+    const me = run.tiles.find((t) => t.uid === uid);
+    if (!how || !me) { sound.deny(); return; }
+    const { name } = TILE[me.id];
+    const go = (target) => this.act(() => E.tapTile(run, uid, target));
+    if (!how.target) { if (!go()) sound.deny(); return; }
+    if (how.target === 'color') { this.pickColor(name, 'Every block in your trays takes this color, for this level.', go); return; }
+    this.ask({ name, ask: ASK[me.id] || 'Tap a block in your tray.', target: 'shape' }, (slot) => {
+      if (how.target !== 'paint') return go(slot);
+      if (!E.canPlay(run, slot)) return false;
+      this.pickColor(name, 'Choose its new color.', (k) => go({ slot, color: k }));
+      return true;
+    });
+  }
+
+  /** The colors of this board as big squares over the tray. `done` gets the one that is tapped. */
+  pickColor(name, ask, done) {
+    this.picking = done;
+    this.notice('');
+    this.choose(`<h2 class="fat">${name}</h2><p class="ask">${ask}</p><div class="paints">${(this.map.colors || ALL_COLORS).map((k) => `<button data-do="paint" data-arg="${k}" aria-label="${COLORS[k]}"></button>`).join('')}</div><button class="candy blue small" data-do="unpaint"><span>Cancel</span></button>`);
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    this.node.choice.querySelectorAll('[data-do="paint"]').forEach((b, n) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = Math.round(46 * dpr);
+      canvas.getContext('2d').drawImage(square({ c: Number(b.dataset.arg) }, 46 * dpr), 0, 0);
+      b.append(canvas);
+      move(b, [{ transform: 'scale(0) rotate(-30deg)' }, { transform: 'none' }], { duration: 320, delay: n * 45, fill: 'backwards' });
+    });
+  }
+
+  /** A color was chosen, or with null the choice was called off. */
+  colorPicked(k) {
+    const done = this.picking;
+    this.picking = null;
+    this.node.choice.hidden = true;
+    if (k == null || !done) { sound.back(); this.app.settled(); return; }
+    if (!done(k)) sound.deny();
   }
 
   aimAt(e, down = false) {
@@ -935,6 +1059,205 @@ export class Play {
       for (const i of e.cells) this.fx.stars(...this.spot(i), 2, { power: 0.75, size: 10, colors: ['#fff', paintOf(e.color).hi], spread: this.css * 0.4 });
       sound.place(n);
       buzz.go(12);
+    });
+  }
+
+  /** A tapped crown jumps. What it did follows in events of its own. */
+  on_tap(e) {
+    this.step(e.id === 'claw' ? 120 : 240, (fast) => {
+      this.paintShelf();
+      const node = this.tileNode(e.uid);
+      if (fast || !node) return;
+      const [x, y] = middle(node);
+      move(node, [{ transform: 'none' }, { transform: 'translateY(-13px) scale(1.26) rotate(-8deg)', offset: 0.35 }, { transform: 'none' }], { duration: 340 });
+      this.fx.ring(x, y, 12, 62, { width: 9, color: '#ffe14a' });
+      this.fx.stars(x, y, 8, { power: 1.1 });
+      sound.tile('times', 4);
+      buzz.go(12);
+    });
+  }
+
+  /** A Volcano Kit held full lines back. They bubble on the board until it erupts. */
+  on_waiting(e) {
+    this.step(260, (fast) => {
+      this.paintShelf(); // its badge counts them
+      if (fast) return;
+      const node = this.crownNode('volcano');
+      if (node) bump(node, 1.25, 280);
+      const [x, y] = this.center();
+      this.fx.label(x, y - this.css * 2.6, `${e.n} ${e.n === 1 ? 'line waits' : 'lines wait'}`, { size: 26, colors: ['#fff1c4', '#ff9a3c'], life: 0.9, rise: 10 });
+      sound.rattle(3);
+      buzz.go(10);
+    });
+  }
+
+  /** Every waiting line goes at once. Its clear scores after this. */
+  on_erupt() {
+    this.step(560, (fast) => {
+      this.from = { c: this.map.w / 2, r: this.map.h / 2, color: 0 };
+      if (fast) return;
+      this.box = null;
+      const [x, y] = this.center();
+      const node = this.crownNode('volcano');
+      if (node) bump(node, 1.4, 340);
+      this.fx.flash(0.3, '#ffc27a');
+      this.fx.ring(x, y, 20, this.css * 5.5, { width: 26, color: '#ff8d1a', life: 0.5 });
+      this.fx.boom(x, y - this.css * 2.2, 'Eruption!', { color: '#ff5a1c', lite: '#ffd28a', size: Math.min(50, innerWidth / 7.6), life: 1 });
+      this.fx.cubes(x, y, this.css, 0, 12, 1.8);
+      this.waves.push({ x: this.map.w / 2, y: this.map.h / 2, t0: performance.now(), power: 0.9 });
+      this.punch(9);
+      sound.slam(1.1);
+      sound.rattle(5);
+      buzz.go([40, 20, 70]);
+    });
+  }
+
+  /** A Safety Net pops the fullest lines when no block fits. Its clear scores after this. */
+  on_net(e) {
+    this.step(460, (fast) => {
+      if (fast) return;
+      const node = this.tileNode(e.uid);
+      if (node) bump(node, 1.35, 320);
+      const [x, y] = this.center();
+      this.fx.boom(x, y - this.css * 2.2, 'Safety Net!', { color: '#1eb2ff', lite: '#a8ecff', size: Math.min(44, innerWidth / 8.4), life: 0.9 });
+      sound.level(1);
+      buzz.go(18);
+    });
+  }
+
+  /** A crown hands over a booster: an Emergency Kit's Hammer, or one from a Vending Machine. */
+  on_gift(e) {
+    this.step(560, (fast) => {
+      if (e.coins !== undefined) this.setCoins(e.coins);
+      this.paintShelf();
+      if (fast) return;
+      const from = this.tileNode(e.uid);
+      if (from) bump(from, 1.3, 300);
+      const to = [...this.node.shelf.querySelectorAll('[data-booster]')].pop();
+      if (!to) return;
+      const [x, y] = middle(to);
+      move(to, [{ transform: 'scale(0) rotate(-90deg)' }, { transform: 'scale(1.3) rotate(10deg)', offset: 0.6 }, { transform: 'none' }], { duration: 520 });
+      this.fx.ring(x, y, 10, 64, { width: 10 });
+      this.fx.stars(x, y, 12, { power: 1.3 });
+      this.fx.label(x, y + 34, `${BOOSTER[e.id].name}!`, { size: 22, colors: ['#fff', '#e2bdff'], life: 1.1, rise: 8 });
+      sound.level(1);
+      buzz.go(16);
+    });
+  }
+
+  /** A Surprise Egg hatches into a Tower crown. */
+  on_hatch(e) {
+    this.step(900, (fast) => {
+      this.paintShelf();
+      if (fast) return;
+      const node = this.tileNode(e.fresh);
+      if (node) {
+        const [x, y] = middle(node);
+        move(node, [{ transform: 'scale(0) rotate(-40deg)' }, { transform: 'scale(1.4) rotate(10deg)', offset: 0.6 }, { transform: 'none' }], { duration: 560 });
+        this.fx.cubes(x, y, 44, 1, 10, 1.1);
+        this.fx.ring(x, y, 10, 96, { width: 14, color: '#ffe14a' });
+        this.fx.stars(x, y, 18, { power: 1.6, five: true });
+      }
+      toast(`Your Surprise Egg hatched into a <b>${TILE[e.id].name}</b>!`, 3200);
+      sound.level(2);
+      buzz.go([20, 30, 40]);
+    });
+  }
+
+  /** A Matryoshka puts a smaller block where the last one was taken from. */
+  on_refill(e) {
+    this.step(300, (fast) => {
+      const { view: v } = this;
+      v.tray[e.slot] = e.id;
+      v.born[e.slot] = fast ? 0 : performance.now();
+      v.left = this.run.level.deck.length;
+      this.paintHud();
+      if (fast) return;
+      const [x, y] = this.slotCenter(e.slot);
+      this.fx.ring(x, y, 8, 52, { width: 9, color: '#ff9ad2' });
+      this.fx.stars(x, y, 8, { power: 1 });
+      sound.grow();
+    });
+  }
+
+  /** A Paint Brush or an Easel colors blocks in the tray. */
+  on_repaint(e) {
+    this.step(380, (fast) => {
+      if (fast) return;
+      const now = performance.now();
+      const { hi, lite } = paintOf(e.color);
+      for (const slot of e.slots) {
+        this.view.born[slot] = now - 160;
+        const [x, y] = this.slotCenter(slot);
+        this.fx.stars(x, y, 10, { power: 1.1, colors: [hi, lite, '#fff'] });
+      }
+      sound.splat();
+      sound.grow();
+      buzz.go(10);
+    });
+  }
+
+  /** A Time Machine put the whole run back to the start of this tray. */
+  on_rewind() {
+    this.step(760, (fast) => {
+      this.anims.clear();
+      this.sync();
+      if (fast) return;
+      const now = performance.now();
+      this.view.born = this.view.tray.map((id, i) => (id == null ? 0 : now + 200 + i * 85));
+      this.view.board.forEach((cell, i) => { if (cell) this.start('hop', i, 460, { wait: (E.rowOf(i) + E.colOf(i)) * 25 }); });
+      const [x, y] = this.center();
+      this.fx.flash(0.35, '#cfa8ff');
+      for (let k = 0; k < 3; k++) this.fx.ring(x, y, this.css * 4.4, this.css * 0.3, { width: 14, color: k % 2 ? '#7a3ff0' : '#cf95ff', life: 0.4, wait: k * 110 });
+      this.fx.boom(x, y, 'Rewind!', { color: '#7a3ff0', lite: '#cf95ff', size: Math.min(52, innerWidth / 7.4), life: 1.1, wait: 200 });
+      sound.swap();
+      sound.level(2);
+      buzz.go([20, 30, 20]);
+    });
+  }
+
+  /** A Snooze Button: one more tray, once a level. The next event adds it. */
+  on_snooze() {
+    this.step(560, (fast) => {
+      if (fast) return;
+      const node = this.crownNode('snooze');
+      if (node) bump(node, 1.35, 320);
+      const [x, y] = this.center();
+      this.fx.boom(x, y, 'Snooze!', { sub: 'One more tray', color: '#1eb2ff', lite: '#a8ecff', size: Math.min(50, innerWidth / 7.6), life: 1.1 });
+      sound.level(1);
+    });
+  }
+
+  /** A block goes into the Cubby Hole until it is brought back. */
+  on_stash(e) {
+    this.step(380, (fast) => {
+      const { view: v } = this;
+      const id = v.tray[e.slot];
+      v.tray[e.slot] = null;
+      this.paintShelf();
+      const node = this.tileNode(e.uid);
+      const piece = id != null && E.pieceOf(this.run, id);
+      if (fast || !node || !piece) return;
+      const [x, y] = this.slotCenter(e.slot);
+      const [tx, ty] = middle(node);
+      this.back = { piece, slot: -1, x, y, size: this.traySize() / this.dpr, tx, ty, tsize: 6, tilt: 0, t0: performance.now(), ms: 360, bin: true };
+      this.hold();
+      setTimeout(() => { if (!this.root.hidden) bump(node, 1.3, 300); }, 340);
+      sound.swap();
+      buzz.go(10);
+    });
+  }
+
+  /** The Taxman takes coins. */
+  on_tax(e) {
+    this.step(320, (fast) => {
+      const lost = this.view.coins - e.coins;
+      this.setCoins(e.coins);
+      if (fast || lost <= 0) return;
+      const [x, y] = middle(this.node.coins);
+      this.fx.label(x, y + 28, `−${lost}`, { size: 24, colors: ['#ffe3e7', '#ff8a9e'], rise: -16 });
+      bump($('.sticker', this.node.bossbar), 1.4, 300);
+      sound.back();
     });
   }
 
@@ -1067,6 +1390,7 @@ export class Play {
   on_bonus(e) {
     const all = e.name === 'All clear';
     this.step(all ? 760 : 420, (fast) => {
+      if (e.coins !== undefined) this.setCoins(e.coins);
       this.setCall(e.name, `${e.text} Boost`);
       this.setEq(e.points, e.boost, undefined, 0.4);
       if (fast) return;
@@ -1100,8 +1424,10 @@ export class Play {
       this.box = null;
       this.setEq(e.points, e.boost);
       for (const i of e.removed) v.board[i] = null;
-      for (const i of e.kept) { const cell = v.board[i]; if (cell) { if (cell.hp) cell.hp--; else cell.g = null; } }
+      for (const i of e.kept) { const cell = v.board[i]; if (cell?.hp) cell.hp--; }
+      for (const i of e.faded || []) { const cell = v.board[i]; if (cell) cell.g = null; } // jelly that bounced its last
       v.cat = e.cat;
+      v.x = e.x ?? -1;
       if (fast) return;
       const smash = (dir) => [{ transform: `translateX(${-12 * dir}px) rotate(${-3 * dir}deg)` }, { transform: `translateX(${15 * dir}px) scale(1.14) rotate(${4 * dir}deg)`, offset: 0.24 }, { transform: `translateX(${-3 * dir}px)`, offset: 0.6 }, { transform: 'none' }];
       move(this.node.points, smash(1), { duration: 380, easing: 'ease-out' });
@@ -1144,11 +1470,13 @@ export class Play {
       v.swaps = this.run.level.swaps;
       v.left = this.run.level.deck.length;
       v.born[e.slot] = fast ? 0 : performance.now();
+      if (e.how === 'coin') this.setCoins(e.coins);
       this.paintHud();
       if (fast) return;
       const [x, y] = this.slotCenter(e.slot);
       this.fx.ring(x, y, 8, 54, { width: 10 });
       this.fx.stars(x, y, 9, { power: 1.1 });
+      if (e.how !== 'swap') this.fx.label(x, y - 44, e.how === 'coin' ? '−1 coin' : 'Free swap!', { size: 22, colors: e.how === 'coin' ? KIND.coin : ['#fff', '#b8ff9a'], life: 0.9 });
       bump(this.node.bin, 1.2);
       sound.swap();
       buzz.go(14);
@@ -1191,6 +1519,7 @@ export class Play {
       for (const i of this.map.cells) next[this.map.spin[i]] = old[i];
       this.view.board = next;
       this.view.cat = e.cat;
+      this.view.x = e.x ?? -1;
       if (fast) return;
       this.anims.clear();
       this.turn = performance.now();
@@ -1208,7 +1537,6 @@ export class Play {
   }
 
   on_gone(e) { this.step(260, (fast) => { const node = this.tileNode(e.uid); if (!fast && node) { const [x, y] = middle(node); this.fx.cubes(x, y, 44, 4, 10, 1.1); this.fx.ring(x, y, 8, 60); sound.splat(); toast(`Your ${TILE[e.id].name} ${e.why}!`); } this.paintShelf(); }); }
-  on_pinata() { this.step(650, (fast) => { if (!fast) { this.fx.confetti(60); sound.allClear(); toast('The Piñata burst: 3 more trays!'); this.punch(6); } }); }
   on_lent(e) { this.step(0, (fast) => { const t = this.run.tiles.find((x) => x.uid === e.uid); if (t && !fast) toast(`Snatcher borrowed your ${TILE[t.id].name}!`, 3000); this.paintShelf(); }); }
   on_levelup(e) {
     this.step(320, (fast) => {
@@ -1587,7 +1915,7 @@ export class Play {
       ['start', placed === 0, 'Drag a block onto the board!'],
       ['line', placed > 0 && clears === 0, 'Fill a whole row or column to pop it!'],
       ['sum', clears === 1, 'Points × Boost is your score.'],
-      ['combo', clears === 2, 'Pop again within 3 blocks for a combo!'],
+      ['combo', clears === 2, 'Pop again within 2 blocks for a combo!'],
       ['many', clears === 3, 'Pop lines together for a huge Boost!'],
       ['booster', clears === 4 && run.boosters.length > 0, 'Tap a booster when you need help!'],
       ['swap', clears > 4 && swaps > 0, 'Don’t like a block? Tap Swap!'],

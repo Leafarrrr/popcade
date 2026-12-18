@@ -1,6 +1,7 @@
 // Plays many runs and prints how they went. Run with: npm run balance -- [runs] [casual|careful] [token] [map]
-import { playRun } from './bot.mjs';
-import { BOSSES, TILES, goalFor } from '../js/content.js';
+import { playRun, seen } from './bot.mjs';
+import { BOSSES, goalFor } from '../js/content.js';
+import { BUILDS, TIERS, TILES } from '../js/tiles.js';
 
 const [runs = '200', skill = 'casual', difficulty = '1', map = 'classic'] = process.argv.slice(2);
 const N = Number(runs);
@@ -19,8 +20,10 @@ let levels = 0;
 const t0 = Date.now();
 
 for (let i = 0; i < N; i++) {
+  const held = new Set();
   const run = playRun({ seed: `bal${i}`, difficulty: Number(difficulty), map }, {
     careful,
+    check(r) { for (const t of r.tiles) held.add(t.id); },
     onLevel(r) {
       const f = r.level;
       const row = (at[`${r.stage}-${r.round + 1}`] ||= { reached: 0, cleared: 0, superpops: 0, score: [], spare: [], coins: [], powers: [] });
@@ -41,10 +44,12 @@ for (let i = 0; i < N; i++) {
   if (run.won) wins++;
   lines += run.stats.lines;
   for (const [k, n] of Object.entries(run.stats.plays)) plays[k] = (plays[k] || 0) + n;
-  for (const t of run.tiles) {
-    const row = (withTile[t.id] ||= { n: 0, stage: 0 });
+  // Every crown the run held at some point, not just the ones it ended with.
+  for (const id of held) {
+    const row = (withTile[id] ||= { n: 0, stage: 0, won: 0 });
     row.n++;
     row.stage += run.stage;
+    if (run.won) row.won++;
   }
 }
 
@@ -62,5 +67,15 @@ for (let stage = 1; stage <= 7; stage++) {
 }
 console.log('\nhow often each boss wins');
 console.log(BOSSES.filter((b) => bosses[b.id]).map((b) => `${b.id} ${percent(bosses[b.id][1], bosses[b.id][0])}`).join('   '));
-console.log('\naverage last stage while holding each tile');
-console.log(TILES.filter((t) => withTile[t.id]).map((t) => ({ id: t.id, s: withTile[t.id].stage / withTile[t.id].n, n: withTile[t.id].n })).sort((a, b) => b.s - a.s).map((x) => `${x.id} ${x.s.toFixed(1)}(${x.n})`).join('  '));
+// For each crown: how often the bot took it when it was offered, how many runs held it, and how
+// far those runs got. Grouped by build; a duo shows up under both of its builds.
+const avgStage = withTile && Object.values(withTile).reduce((a, r) => a + r.stage, 0) / Math.max(1, Object.values(withTile).reduce((a, r) => a + r.n, 0));
+console.log(`\ncrowns: taken/offered, runs that held it, their average last stage (all crowns: ${avgStage.toFixed(1)}), and wins`);
+for (const group of [...BUILDS.map((b) => ({ name: b.name, list: TILES.filter((t) => t.builds.includes(b.id)) })), { name: 'Wild', list: TILES.filter((t) => !t.builds.length) }]) {
+  const cells = group.list.map((t) => {
+    const r = withTile[t.id] || { n: 0, stage: 0, won: 0 };
+    const o = seen[t.id] || { shown: 0, took: 0 };
+    return `${t.id}[${TIERS[t.tier][0]}] ${o.took}/${o.shown + o.took} ${r.n} ${r.n ? (r.stage / r.n).toFixed(1) : '-'} ${r.won}`;
+  });
+  console.log(`${group.name.padEnd(8)} ${cells.join('  ')}`);
+}

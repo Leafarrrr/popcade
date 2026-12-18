@@ -14,6 +14,7 @@ import { Title } from './title.js';
 import { $, $$, closeCover, closeSheet, coverOpen, dismissSheet, paintRays, sheetOpen, toast, wire } from './ui.js';
 
 const RESCUE = ['hammer', 'fresh', 'patch', 'filler', 'spare'];   // boosters that can help when nothing fits
+const HELPERS = ['tweezers', 'cubby', 'volcano', 'timemachine'];   // crowns that can, when tapped
 const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 
 const app = {
@@ -135,13 +136,19 @@ const app = {
   stuck() {
     const { run } = this;
     const f = run.level;
-    const last = f.trayNo >= f.trayMax && (f.hit || !E.hasTile(run, 'pinata'));
-    const ways = [f.swaps > 0 && 'Swap one', run.boosters.some((id) => RESCUE.includes(id)) && 'use a booster'].filter(Boolean).join(' or ');
-    play.pointOut(RESCUE);
-    const small = ways ? `${ways[0].toUpperCase()}${ways.slice(1)}, or` : last && !f.hit ? 'That was your last tray.' : '';
+    const end = f.trayNo >= f.trayMax && !f.hit;
+    // After the last tray a Volcano Kit's waiting lines still erupt, and a Snooze Button adds a tray.
+    const lava = end && f.waiting > 0 && E.hasTile(run, 'volcano');
+    const last = end && !lava && (f.snoozed || !E.hasTile(run, 'snooze'));
+    const swap = f.tray.some((id, slot) => id != null && E.swapWay(run, slot));
+    const boost = !E.hasQuirk(run, 'lock') && run.boosters.some((id) => RESCUE.includes(id));
+    const tap = run.tiles.some((t) => HELPERS.includes(t.id) && E.canTap(run, t.uid));
+    const ways = [swap && 'Swap one', boost && 'use a booster', tap && 'tap a crown'].filter(Boolean).slice(0, 2).join(' or ');
+    if (boost) play.pointOut(RESCUE);
+    const small = ways ? `${ways[0].toUpperCase()}${ways.slice(1)}, or` : last ? 'That was your last tray.' : '';
     if (play.node.notice.hidden) sound.deny();
     play.hint('');
-    play.notice(`<span><b>No block fits!</b>${small ? `<small>${small}</small>` : ''}</span><button class="candy small" data-do="scrap"><span>${!last ? 'Next tray' : f.hit ? 'Cash in' : 'End run'}</span></button>`, f.swaps > 0);
+    play.notice(`<span><b>No block fits!</b>${small ? `<small>${small}</small>` : ''}</span><button class="candy small" data-do="scrap"><span>${lava ? 'Erupt!' : f.trayNo < f.trayMax || (end && !last) ? 'Next tray' : f.hit ? 'Cash in' : 'End run'}</span></button>`, swap);
   },
 
   /** Draw again after a sheet has closed. */
@@ -226,6 +233,8 @@ wire($('#play'), {
   more: () => app.keepGoing(),
   scrap: () => play.act(() => E.scrapTray(app.run)),
   cancelAim: () => play.cancelAim(),
+  paint: (k) => play.colorPicked(Number(k)),
+  unpaint: () => play.colorPicked(null),
 });
 
 // ================================================================ the sky: slow sunbeams and big blocks drifting by
@@ -258,7 +267,8 @@ function goBack() {
     return true; // any other cover is a choice that has to be made
   }
   if (!app.run) return false;
-  if (play.aim) play.cancelAim(); else app.menu();
+  if (play.picking) play.colorPicked(null);
+  else if (play.aim) play.cancelAim(); else app.menu();
   return true;
 }
 

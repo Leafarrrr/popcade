@@ -2,8 +2,7 @@
 import * as E from './engine.js';
 import { PAINT, blockCanvas, mapCanvas, patternCanvas, square } from './art.js';
 import {
-  BOOSTER, BOSSES, COLORS, EFFECT, FINAL_BOSS, LAST_STAGE, PATTERNS, POWER, POWERS, TIERS, TILE, TILES, TOKENS,
-  levelName, tokenRules,
+  BOOSTER, BOSSES, COLORS, EFFECT, FINAL_BOSS, LAST_STAGE, PATTERNS, POWER, POWERS, TOKENS, levelName, tokenRules,
 } from './content.js';
 import { calm } from './fx.js';
 import { icon, packArt, sticker, tokenArt } from './icons.js';
@@ -12,7 +11,8 @@ import { MAP, MAPS } from './maps.js';
 import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
 import { SPEEDS, dailyText, eraseAll, isOpen, loadRun, meta, saveMeta, today, topToken } from './store.js';
-import { $, $$, bump, chip, closeCover, closeSheet, coverOpen, fmt, fmtBoost, middle, move, openCover, openSheet, plural, toast, words } from './ui.js';
+import { BUILDS, TIERS, TILE, TILES } from './tiles.js';
+import { $, $$, bump, buildTags, chip, closeCover, closeSheet, coverOpen, fmt, fmtBoost, middle, move, openCover, openSheet, plural, toast, words } from './ui.js';
 
 const when = (run) => levelName(run.stage, run.round);
 // The mockups set level names with an en dash ("5–2"). Only where the round type is used: the title letters have no en dash.
@@ -463,19 +463,41 @@ function bagPowers(app, box) {
     : `<div class="empty"><span class="pic">${sticker('turbo')}</span><p>No Superpowers yet.<br>The shop has a new one in every stage.</p></div>`;
 }
 
-/** A tile, while playing. The shop shows the same things in its own panel. */
+/** Why a crown you tap can't go right now. */
+function notNow(run, tile) {
+  if (run.phase !== 'play') return 'You can use it while you play.';
+  switch (tile.id) {
+    case 'volcano': return 'No lines are waiting.';
+    case 'vending': return run.coins < 4 ? 'It takes 4 coins.' : 'Your booster slots are full.';
+    case 'brush': return 'Once a tray. Try again next tray!';
+    case 'cubby': return 'There’s no block to put away.';
+    default: return 'Once a level. Try again next level!';
+  }
+}
+
+/** A crown, while playing: what it does, its builds, and its button if you tap it to use it. The shop shows the same in its own panel. */
 export function tileSheet(app, uid, again = false) {
   const { run } = app;
   const tile = run.tiles.find((t) => t.uid === uid);
   if (!tile) return;
   const def = TILE[tile.id];
   const at = run.tiles.indexOf(tile);
+  const how = E.canTap(run, uid);
+  const held = tile.id === 'cubby' && tile.held != null && E.pieceOf(run, tile.held);
   const shift = (dir) => { if (E.moveTile(run, uid, Number(dir))) { app.save(); app.play.paintShelf(); tileSheet(app, uid, true); } };
-  openSheet(def.name, `<div class="ro-hero">${chip(tile.id, `t${def.tier}`)}<span class="kind t${def.tier}">${TIERS[def.tier]} tile</span></div><p class="big">${words(E.tileText(tile, run))}</p>
+  const tap = () => {
+    if (!how) { sound.deny(); toast(notNow(run, tile)); return; }
+    closeSheet();
+    app.play.tapCrown(uid);
+  };
+  const paper = openSheet(def.name, `<div class="hero">${chip(tile.id, `t${def.tier}`)}<span class="kind t${def.tier}">${TIERS[def.tier]} crown</span>${buildTags(def)}</div><p class="big">${words(E.tileText(tile, run))}</p>
+    ${held ? `<p class="held"><span class="pic"></span>Holding: ${nameOf(held)}</p>` : ''}
+    ${def.tap && !tile.lent ? `<button class="candy go ${how ? '' : 'off'}" data-do="tap" data-quiet><span>${(how || def.tap).word}</span></button>` : ''}
     ${tile.lent ? '<p class="lead">Snatcher has it. You get it back after this level.</p>' : ''}
-    ${run.tiles.length > 1 ? `<div class="shift"><button class="candy knob ${at ? '' : 'off'}" data-do="shift" data-arg="-1" aria-label="Move left">${icon('left')}</button><p>Tiles work from left to right. Drag them on the shelf to change the order.</p><button class="candy knob ${at < run.tiles.length - 1 ? '' : 'off'}" data-do="shift" data-arg="1" aria-label="Move right">${icon('right')}</button></div>` : ''}`, {
-    onDismiss: () => app.refresh(), cls: again ? 'still' : '', actions: { shift },
+    ${run.tiles.length > 1 ? `<div class="shift"><button class="candy knob ${at ? '' : 'off'}" data-do="shift" data-arg="-1" aria-label="Move left">${icon('left')}</button><p>Crowns work from left to right. Drag them on the shelf to change the order.</p><button class="candy knob ${at < run.tiles.length - 1 ? '' : 'off'}" data-do="shift" data-arg="1" aria-label="Move right">${icon('right')}</button></div>` : ''}`, {
+    onDismiss: () => app.refresh(), cls: again ? 'still' : '', actions: { shift, tap },
   });
+  if (held) $('.held .pic', paper).append(blockCanvas(held, 34, 3));
 }
 
 export function boosterSheet(app, i) {
@@ -483,7 +505,9 @@ export function boosterSheet(app, i) {
   const def = BOOSTER[run.boosters[i]];
   if (!def) return;
   const usable = E.canUse(run, i);
-  openSheet(def.name, `<div class="ro-hero">${chip(def.id, 'round')}<span class="kind">Booster, one use</span></div><p class="big">${words(def.text)}</p>
+  const worn = E.isWorn(run, i);
+  openSheet(def.name, `<div class="hero">${chip(def.id, 'round')}<span class="kind">${worn ? 'Booster, last use' : 'Booster, one use'}</span></div><p class="big">${words(def.text)}</p>
+    ${E.hasQuirk(run, 'lock') && run.phase === 'play' ? '<p class="lead">The Lock won’t let boosters work in this level.</p>' : ''}
     <button class="candy go ${usable ? '' : 'off'}" data-do="use" data-quiet><span>Use it</span></button>`, {
     onDismiss: () => app.refresh(),
     actions: { use: () => { if (!usable) { sound.deny(); toast('You can’t use this right now.'); return; } closeSheet(); app.play.useOrAim(i); } },
@@ -641,7 +665,7 @@ function gameData() {
   const open = MAPS.filter(isOpen).length;
   openSheet('Game data', `
     <div class="stats"><div><b>${fmt(meta.best.clear)}</b><small>Best clear</small></div><div><b>${meta.best.stage || 1}</b><small>Best stage</small></div><div><b>${fmt(meta.runs)}</b><small>Runs</small></div><div><b>${fmt(meta.wins)}</b><small>Wins</small></div></div>
-    <p class="lead">${open} of ${MAPS.length} maps open · ${meta.tiles.length} of ${TILES.length} tiles found · Most lines at once: ${meta.lines}</p>
+    <p class="lead">${open} of ${MAPS.length} maps open · ${TILES.filter((t) => meta.tiles.includes(t.id)).length} of ${TILES.length} crowns found · Most lines at once: ${meta.lines}</p>
     <button class="link" data-do="erase">${icon('trash')}Erase everything</button>`, {
     onDismiss: () => {},
     actions: {
@@ -655,10 +679,16 @@ export function book() {
   const bosses = [...BOSSES, FINAL_BOSS];
   const beaten = bosses.filter((b) => meta.bosses.includes(b.id)).length;
   const blank = '<span class="tile blank">?</span>';
+  // The crowns by build, rarest last: a duo has a shelf of its own, and so do the wild ones.
+  const shelves = [
+    ...BUILDS.map((b) => [b.name, TILES.filter((t) => t.builds?.length === 1 && t.builds[0] === b.id), b.colors]),
+    ['Duos', TILES.filter((t) => t.builds?.length > 1), ['#fff', '#cfd8ff']],
+    ['Wild', TILES.filter((t) => !t.builds?.length), ['#fff3a6', '#ff8fd6']],
+  ];
   const paper = openSheet('Stickers', `<div class="scroll book">
-    ${TIERS.map((name, tier) => {
-    const list = TILES.filter((t) => t.tier === tier);
-    return `<h3>${name} tiles<small>${list.filter((t) => meta.tiles.includes(t.id)).length} of ${list.length}</small></h3><div class="wall">${list.map((t) => (meta.tiles.includes(t.id) ? `<button data-tile="${t.id}" aria-label="${t.name}">${chip(t.id, `t${t.tier}`)}</button>` : blank)).join('')}</div>`;
+    ${shelves.map(([name, list, [a, b]]) => {
+    const sorted = [...list].sort((x, y) => x.tier - y.tier);
+    return `<h3><span class="bt" style="--a:${a};--b:${b}">${name}</span><small>${list.filter((t) => meta.tiles.includes(t.id)).length} of ${list.length}</small></h3><div class="wall">${sorted.map((t) => (meta.tiles.includes(t.id) ? `<button data-tile="${t.id}" aria-label="${t.name}">${chip(t.id, `t${t.tier}`)}</button>` : blank)).join('')}</div>`;
   }).join('')}
     <h3>Bosses beaten<small>${beaten} of ${bosses.length}</small></h3><div class="wall four">${bosses.map((b) => (meta.bosses.includes(b.id) ? `<button data-boss="${b.id}" aria-label="${b.name}">${sticker(b.id)}</button>` : blank)).join('')}</div>
     </div><div class="foot"></div>`, { onDismiss: () => {}, cls: 'tall' });
@@ -669,7 +699,7 @@ export function book() {
     chosen?.classList.remove('on');
     chosen = node === chosen ? null : node;
     if (!chosen) {
-      $('.foot', paper).innerHTML = `<p class="lead">${have || beaten ? `You have ${have + beaten} of ${TILES.length + bosses.length}. Tap one to read about it.` : 'Buy tiles and beat bosses to fill this book.'}</p>`;
+      $('.foot', paper).innerHTML = `<p class="lead">${have || beaten ? `You have ${have + beaten} of ${TILES.length + bosses.length}. Tap one to read about it.` : 'Buy crowns and beat bosses to fill this book.'}</p>`;
       return;
     }
     chosen.classList.add('on');
@@ -677,7 +707,7 @@ export function book() {
     sound.tap();
     const { tile, boss } = chosen.dataset;
     const d = tile ? TILE[tile] : bosses.find((b) => b.id === boss);
-    $('.foot', paper).innerHTML = `<p><b>${d.name}<span class="kind ${tile ? `t${d.tier}` : ''}">${tile ? TIERS[d.tier] : 'Boss'}</span></b>${words(tile ? d.text({ n: d.n ?? 0 }) : d.book || d.text)}</p>`;
+    $('.foot', paper).innerHTML = `<p><b>${d.name}<span class="kind ${tile ? `t${d.tier}` : ''}">${tile ? TIERS[d.tier] : 'Boss'}</span></b>${tile ? buildTags(d) : ''}${words(tile ? d.text({ n: d.n ?? 0 }) : d.book || d.text)}</p>`;
   };
   paper.addEventListener('click', (e) => { if (!e.target.closest('.foot')) choose(e.target.closest('.wall button')); });
   choose(null);
@@ -687,13 +717,14 @@ export function help(back = () => {}) {
   const parts = [
     ['single', 'Pop lines', 'Drag all three blocks from your tray onto the board to get the next tray. Fill a whole row or column and it pops.'],
     ['eq', 'Points × Boost', 'Every pop scores <b class="k-p">Points</b> × <b class="k-b">Boost</b>. Points come from the squares. Boost comes from popping many lines at once, so four together beat four apart by a mile.'],
-    ['lamps', 'Combos', 'Pop again within three blocks to grow your combo. Every step adds <b class="k-b">Boost</b>.'],
+    ['lamps', 'Combos', 'Pop again with one of your next two blocks to grow your combo. Every step adds <b class="k-b">Boost</b>.'],
     ['swap', 'Swaps', 'Tap Swap, then the block you want to trade for a new one. If nothing fits, skip to the next tray.'],
-    ['hammer', 'Boosters', 'The round slots beside your tiles hold boosters. Each one works once: tap it when you need it. Find more in Booster Packs.'],
+    ['hammer', 'Boosters', 'The round slots beside your crowns hold boosters. Each one works once: tap it when you need it. Find more in Booster Packs.'],
     ['coinflip', 'Chaos', 'Chaos Packs hold wilder boosters, and some of them have a catch: a Coin Flip can halve your score, and a Jackpot costs a tray. Read the card before you take one.'],
     ['doubleup', 'Goals', 'Reach the goal before your trays run out. Then cash in, with 1 coin for every unused tray, or keep going: double the goal is a Superpop and wins a booster. Your run is safe either way.'],
-    ['magnet', 'The shop', 'Tiles do something on every pop, from left to right. The two cards on top are mostly tiles, now and then an effect, a pattern or a booster. The Superpower lasts the whole run.'],
-    ['pack', 'Packs', 'A pack lets you pick a block, an effect, a pattern to level up, a booster, a tile or a chaos booster. A Chunk pack shows 5 to pick from, and a Cluster pack lets you take 2 of its 5.'],
+    ['trophy', 'Crowns', 'Crowns do something on every pop, from left to right along your shelf. Each one belongs to a build, a way to play, and crowns of the same build work together. They come as Bricks, Stacks, Towers and, once in a while, a Monument. Some you tap to use: tap a crown to read about it.'],
+    ['magnet', 'The shop', 'The two cards on top are mostly crowns, now and then an effect, a pattern or a booster. Can’t afford one yet? Hold it for 1 coin and it waits for you in the next shop. The Superpower lasts the whole run.'],
+    ['pack', 'Packs', 'A pack lets you pick a block, an effect, a pattern to level up, a booster, a crown or a chaos booster. A Chunk pack shows 5 to pick from, and a Cluster pack lets you take 2 of its 5. A Crown Pack opens even with a full shelf: sell a crown to make room.'],
     ['slimeball', 'Bosses', 'The third level of every stage is a boss with a trick up its sleeve. Beat the Block King in stage 7 to win the run.'],
     ['token', 'Maps and tokens', 'Every run starts with a map and a token. Maps are boards with their own shape and rules, and more of them open as you get further. Each token makes the game harder. Every map starts with only the White Token: win a run with the hardest token you have on a map to open the next one there.'],
   ];
@@ -701,7 +732,7 @@ export function help(back = () => {}) {
   const art = {
     single: () => patternCanvas('single', 54),
     eq: () => '<span class="eq"><b class="p">40</b><b class="b">5</b></span>',
-    lamps: () => '<span class="lamps"><i class="on"></i><i class="on"></i><i></i></span>',
+    lamps: () => '<span class="lamps"><i class="on"></i><i></i></span>',
     swap: () => icon('swap'),
     token: () => tokenArt(3),
     pack: () => `<span class="pack">${packArt('tiles', 'cluster')}</span>`,

@@ -2,7 +2,8 @@
 // This plays many runs with random tiles and boosters, applies those events to a copy of the
 // board the way js/play.js does, and checks that the copy always ends up the same.
 import * as E from '../js/engine.js';
-import { BOOSTERS, BOOSTER, CHAOS, TILES, TOKENS } from '../js/content.js';
+import { BOOSTERS, BOOSTER, CHAOS, TOKENS } from '../js/content.js';
+import { TILES, tileCost } from '../js/tiles.js';
 import { MAPS } from '../js/maps.js';
 import { plan, shop } from './bot.mjs';
 
@@ -12,7 +13,7 @@ const any = (list) => list[Math.floor(Math.random() * list.length)];
 const look = (run) => {
   const f = run.level;
   return {
-    board: f.board.map((cell) => (cell ? { ...cell } : null)), tray: [...f.tray], cat: f.cat, score: f.score,
+    board: f.board.map((cell) => (cell ? { ...cell } : null)), tray: [...f.tray], cat: f.cat, x: f.x, score: f.score,
     coins: run.coins, combo: f.combo, no: f.trayNo, max: f.trayMax, tiles: run.tiles.map((t) => t.uid).join(),
   };
 };
@@ -25,17 +26,26 @@ function apply(v, events, map) {
         for (const i of e.cells) v.board[i] = { c: e.color, g: e.effect };
         break;
       case 'combo': case 'lines': v.combo = e.combo; break;
-      case 'square': case 'tile': v.coins = e.coins; break;
+      case 'square': case 'tile': case 'tax': v.coins = e.coins; break;
+      case 'bonus': if (e.coins !== undefined) v.coins = e.coins; break;
+      case 'refill': v.tray[e.slot] = e.id; break;
+      case 'stash': v.tray[e.slot] = null; break;
+      case 'hatch': v.tiles = v.tiles.split(',').map((uid) => (Number(uid) === e.uid ? String(e.fresh) : uid)).join(); break;
+      // A Time Machine puts everything back: the screen draws it all again.
+      case 'rewind': Object.assign(v, look(RUN)); break;
       case 'score':
         for (const i of e.removed) v.board[i] = null;
-        for (const i of e.kept) { if (v.board[i].hp) v.board[i].hp--; else v.board[i].g = null; }
+        for (const i of e.kept) if (v.board[i].hp) v.board[i].hp--;
+        for (const i of e.faded) v.board[i].g = null;
         v.cat = e.cat;
+        v.x = e.x;
         v.score = e.score;
         v.coins = e.coins;
         break;
       case 'deal': v.tray = [...e.tray]; v.no = e.no; v.max = e.max; break;
       case 'trays': v.no = e.no; v.max = e.max; break;
-      case 'swap': v.tray[e.slot] = e.id; break;
+      case 'swap': v.tray[e.slot] = e.id; v.coins = e.coins; break;
+      case 'gift': if (e.coins !== undefined) v.coins = e.coins; break;
       case 'scrap': v.tray = v.tray.map(() => null); break;
       case 'sprout':
         e.cells.forEach((i, n) => { v.board[i] = e.kind === 'square' ? { c: e.colors[n] } : { c: -1, k: e.kind, ...(e.kind === 'stone' ? { hp: 2 } : {}) }; });
@@ -47,6 +57,7 @@ function apply(v, events, map) {
         for (const i of map.cells) next[map.spin[i]] = v.board[i];
         v.board = next;
         v.cat = e.cat;
+        v.x = e.x;
         break;
       }
       case 'gone': v.tiles = v.tiles.split(',').filter((uid) => Number(uid) !== e.uid).join(); break;
@@ -74,7 +85,7 @@ function difference(run, v) {
   const i = now.board.findIndex((cell, k) => !same(cell, v.board[k]));
   if (i >= 0) return `square ${i}: rules ${JSON.stringify(now.board[i])}, screen ${JSON.stringify(v.board[i])}`;
   // A lost Balloon or a Piñata shows up in the trays with the next deal.
-  for (const key of ['score', 'cat', 'coins', 'combo', 'no', 'tiles']) if (now[key] !== v[key]) return `${key}: rules ${now[key]}, screen ${v[key]}`;
+  for (const key of ['score', 'cat', 'x', 'coins', 'combo', 'no', 'tiles']) if (now[key] !== v[key]) return `${key}: rules ${now[key]}, screen ${v[key]}`;
   const left = (tray) => tray.filter((id) => id != null).join();
   if (run.phase === 'play' && left(now.tray) !== left(v.tray)) return `tray: rules ${now.tray}, screen ${v.tray}`;
   return null;
@@ -85,7 +96,7 @@ function stock(run) {
   run.tiles = run.tiles.filter(() => Math.random() < 0.5);
   while (run.tiles.length < E.shelfSize(run)) {
     const def = any(TILES.filter((t) => !run.tiles.some((x) => x.id === t.id)));
-    run.tiles.push({ uid: run.nextId++, id: def.id, paid: def.cost, ...(def.n === undefined ? {} : { n: def.n }) });
+    run.tiles.push({ uid: run.nextId++, id: def.id, paid: tileCost(def.id), ...(def.n === undefined ? {} : { n: def.n }) });
   }
   while (run.boosters.length < E.pocketSize(run)) run.boosters.push(any([...BOOSTERS, ...CHAOS]).id);
 }
@@ -103,15 +114,24 @@ function move(run) {
   }
   const best = plan(run, false);
   const slots = f.tray.map((_, s) => s).filter((s) => E.canPlay(run, s));
-  if (f.swaps > 0 && (!best || Math.random() < 0.05)) return E.swap(run, any(slots));
+  const tap = run.tiles.find((t) => E.canTap(run, t.uid));
+  if (tap && Math.random() < 0.15) {
+    const { target } = E.canTap(run, tap.uid);
+    const slot = any(slots);
+    const got = E.tapTile(run, tap.uid, target === 'shape' ? slot : target === 'color' ? any([0, 1, 2, 3, 4]) : target === 'paint' ? { slot, color: any([0, 1, 2, 3, 4]) } : undefined);
+    if (got) return got;
+  }
+  if (E.swapWay(run, slots[0]) && (!best || Math.random() < 0.05)) { const s = any(slots); if (E.swapWay(run, s)) return E.swap(run, s); }
   if (best) return E.place(run, best.slot, best.r, best.c);
   return E.isStuck(run) ? E.scrapTray(run) : E.rotate(run, any(slots));
 }
 
 let moves = 0;
+let RUN = null;
 for (let n = 0; n < RUNS; n++) {
   const seed = `replay-${n}-${Math.random().toString(36).slice(2)}`;
   const run = E.newRun({ seed, map: MAPS[n % MAPS.length].id, difficulty: 1 + (Math.floor(n / MAPS.length) % TOKENS.length) });
+  RUN = run;
   let v = null;
   for (let guard = 0; run.phase !== 'over' && run.stage < 14 && guard < 20000; guard++) {
     let events = null;
@@ -120,7 +140,7 @@ for (let n = 0; n < RUNS; n++) {
       run.level.goal = Math.round(run.level.goal * 0.35);
       const before = look(run);
       events = E.light(run);
-      v = { ...before, board: E.emptyBoard(run), score: 0, cat: run.level.cat, combo: run.level.combo };
+      v = { ...before, board: E.emptyBoard(run), score: run.level.score, cat: run.level.cat, x: run.level.x, combo: run.level.combo };
     } else if (run.phase === 'play') events = move(run);
     else if (run.phase === 'hit') events = (Math.random() < 0.6 ? E.keepGoing : E.cashIn)(run);
     else if (run.phase === 'cleared') E.collect(run);
