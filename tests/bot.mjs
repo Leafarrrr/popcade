@@ -4,16 +4,29 @@
 //   careful plans the whole tray
 import * as E from '../js/engine.js';
 import { SHAPES } from '../js/shapes.js';
-import { BOOSTER, STAR_TIMES, TILE, patternFor } from '../js/content.js';
+import { BOOSTER, MIN_BAG, STAR_TIMES, patternFor } from '../js/content.js';
+import { TILE } from '../js/tiles.js';
 
-// How much the bot likes each tile and superpower. Rough on purpose.
-const LIKES = {
-  bubblewrap: 5, megaphone: 7, cherrypop: 6, lemonpop: 3, limepop: 5, berrypop: 6, grapepop: 6, straw: 5, boomerang: 5,
-  marbles: 4, yoyo: 3, sparkler: 6, tipjar: 5, piggy: 4, detector: 4, train: 4, soda: 5, scoops: 5, pinwheel: 5, balloon: 6,
-  cat: 6, trampoline: 8, lunchbox: 6, disco: 6, roller: 7, record: 6, backpack: 6, beanstalk: 5, jackbox: 8, alarm: 7,
-  glowstick: 8, claw: 8, recycler: 4, trophy: 6, pinball: 5, wagon: 6, parachute: 5, camera: 5, wrecker: 6, comic: 5, coaster: 4,
-  spinner: 6, robot: 8, magnet: 8, champ: 8, rocket: 9, kaleido: 8, pinata: 6, popcorn: 8,
+// How much the bot likes each crown: by rarity, less for crowns whose trick it never uses (it
+// never looks at a Periscope or buys Block Packs), and more for crowns in a build it already has,
+// the way a player builds around what they hold. Rough on purpose.
+const BY_TIER = [4, 5.5, 7, 9];
+const ADJUST = {
+  periscope: -3, antfarm: -3, bulldozer: -3, cubby: -3, timemachine: -6, hermit: -3, collector: -2, garagesale: -2,
+  shredder: -1, raffle: -1, swapmeet: -1, tweezers: -1, egg: -1, wishbone: 1, puppet: -1,
 };
+export function likeOf(run, id) {
+  const def = TILE[id];
+  if (!def) return 0;
+  const others = run.tiles.filter((t) => t.id !== id && !t.lent).map((t) => TILE[t.id]);
+  const mine = new Set(others.flatMap((d) => (d.helps ? [...d.builds, d.helps] : d.builds)));
+  const every = others.some((d) => d.every);
+  const shared = (def.helps ? [...def.builds, def.helps] : def.builds).filter((b) => every || mine.has(b)).length;
+  return BY_TIER[def.tier] + (ADJUST[id] || 0) + 1.5 * Math.min(2, shared) + (def.every ? 0.5 * others.length : 0);
+}
+/** What the shops showed the bot and what it took, by crown: for the balance report. */
+export const seen = {};
+const saw = (id, took) => { const row = (seen[id] ||= { shown: 0, took: 0 }); if (took) row.took++; else row.shown++; };
 const POWER_LIKES = { extratray: 8, turbo: 9, shelf: 8, heavy: 7, allup: 8, keeper: 5, payday: 5, coupons: 4, window: 4, swapper: 5, belt: 4 };
 
 const POP = Array.from({ length: 256 }, (_, n) => n.toString(2).replace(/0/g, '').length);
@@ -194,14 +207,15 @@ export function playLevel(run, { careful = false, check = () => {} } = {}) {
     }
     useGoodBooster(run);
     if (run.phase !== 'play') { check(run); continue; }
-    const move = plan(run, careful);
+    if (tapCrowns(run)) { check(run); continue; }
+    const move = plan(run, careful) || anyFit(run);
     if (!move) {
       if (tryRescue(run)) { check(run); continue; }
       if (!E.isStuck(run)) {
         // Only the Fidget Spinner gets here: some turn of a block fits.
         const slots = run.level.tray.map((id, s) => s).filter((s) => E.canPlay(run, s));
         const slot = slots[guard % slots.length];
-        if (!E.rotate(run, slot) && run.level.swaps > 0) E.swap(run, slot);
+        if (!E.rotate(run, slot) && E.swapWay(run, slot)) E.swap(run, slot);
         check(run);
         continue;
       }
@@ -214,13 +228,44 @@ export function playLevel(run, { careful = false, check = () => {} } = {}) {
   }
 }
 
+/** A Steamroller lets big blocks go over a square, which the bit board above does not know. */
+function anyFit(run) {
+  const f = run.level;
+  const { h, w } = E.mapOf(run);
+  for (let slot = 0; slot < f.tray.length; slot++) {
+    if (!E.canPlay(run, slot)) continue;
+    const shape = SHAPES[E.pieceOf(run, f.tray[slot]).shape];
+    for (let r = 0; r + shape.h <= h; r++) for (let c = 0; c + shape.w <= w; c++) if (E.fits(run, shape, r, c)) return { slot, r, c };
+  }
+  return null;
+}
+
+const tapOf = (run, id) => run.tiles.find((t) => t.id === id && E.canTap(run, t.uid));
+
+/** The crowns the bot knows how to tap during a level. */
+function tapCrowns(run) {
+  const f = run.level;
+  const volcano = tapOf(run, 'volcano');
+  if (volcano && f.waiting >= 2) return !!E.tapTile(run, volcano.uid);
+  const brush = tapOf(run, 'brush');
+  if (brush) {
+    // Paint a block the color the bag has most of.
+    const counts = [0, 1, 2, 3, 4].map((k) => run.bag.filter((p) => p.color === k).length);
+    const color = counts.indexOf(Math.max(...counts));
+    const slot = f.tray.findIndex((id, s) => E.canPlay(run, s) && E.pieceOf(run, id).color !== color);
+    if (slot >= 0) return !!E.tapTile(run, brush.uid, { slot, color });
+  }
+  return false;
+}
+
 function tryRescue(run) {
   const f = run.level;
   const slots = f.tray.map((id, s) => s).filter((s) => E.canPlay(run, s));
-  if (f.swaps > 0 && slots.length) {
-    const size = (s) => SHAPES[E.pieceOf(run, f.tray[s]).shape].size;
-    return !!E.swap(run, slots.reduce((a, b) => (size(b) > size(a) ? b : a)));
-  }
+  const size = (s) => SHAPES[E.pieceOf(run, f.tray[s]).shape].size;
+  const big = slots.length ? slots.reduce((a, b) => (size(b) > size(a) ? b : a)) : -1;
+  if (big >= 0 && E.swapWay(run, big)) return !!E.swap(run, big);
+  const tweezers = tapOf(run, 'tweezers');
+  if (tweezers && big >= 0) return !!E.tapTile(run, tweezers.uid, big);
   const i = run.boosters.findIndex((id) => ['fresh', 'hammer', 'shrink', 'blackhole'].includes(id) && E.canUse(run, run.boosters.indexOf(id)));
   const { cells } = E.mapOf(run);
   const middle = cells[Math.floor(cells.length * 0.43)];
@@ -285,25 +330,42 @@ function useGoodBooster(run) {
 
 /** Spends coins in the shop, then leaves. */
 export function shop(run, check = () => {}) {
+  // The first shop and every Block King open with a gift to pick from.
+  if (run.pack) { takePack(run); check(run); }
+  for (const o of run.shop.offers) if (E.cardKind(o) === 'tile' && !o.held) saw(o.id);
   for (let round = 0; round < 6; round++) {
     let bought = false;
-    // Cards first: the best tile we can afford, making room by selling a weaker one. A pattern
+    // Cards first: the best crown we can afford, making room by selling a weaker one. A pattern
     // card is always worth it, an effect goes on the first block offered, a booster if it fits.
-    const like = (o) => (E.cardKind(o) === 'tile' ? LIKES[o.id] : { pattern: 7, effect: 5, booster: 3 }[E.cardKind(o)]);
+    const like = (o) => (E.cardKind(o) === 'tile' ? likeOf(run, o.id) : { pattern: 7, effect: 5, booster: 3 }[E.cardKind(o)]);
     const offers = run.shop.offers.map((o, i) => ({ ...o, i })).filter((o) => !o.sold && o.price <= run.coins).sort((a, b) => like(b) - like(a));
     for (const o of offers) {
       if (E.cardKind(o) === 'tile' && run.tiles.length >= E.shelfSize(run)) {
-        const worst = run.tiles.reduce((a, b) => (LIKES[b.id] < LIKES[a.id] ? b : a));
-        if (LIKES[worst.id] + 1 >= LIKES[o.id]) continue;
+        const worst = run.tiles.reduce((a, b) => (likeOf(run, b.id) < likeOf(run, a.id) ? b : a));
+        if (likeOf(run, worst.id) + 1 >= likeOf(run, o.id)) continue;
         E.sellTile(run, worst.uid);
       }
       if (E.buyCard(run, o.i) === 'ok') {
+        if (E.cardKind(o) === 'tile') saw(o.id, true);
         check(run);
-        if (run.pack) E.pickPack(run, 0);
+        if (run.pack) takePack(run);
         bought = true;
         check(run);
       }
     }
+    // Keep a crown we like but can't pay for yet.
+    const dream = run.shop.offers.map((o, i) => ({ ...o, i })).find((o) => !o.sold && E.cardKind(o) === 'tile' && o.price > run.coins && likeOf(run, o.id) >= 7);
+    if (dream && !run.hold && E.holdCard(run, dream.i) === 'ok') check(run);
+    // Swap Meet: trade the crown the bot likes least.
+    const meet = run.tiles.length > 1 && run.tiles.reduce((a, b) => (likeOf(run, b.id) < likeOf(run, a.id) ? b : a));
+    if (meet && E.canTrade(run, meet.uid)) { E.tradeTile(run, meet.uid); check(run); }
+    // A free smash with a Paper Shredder: the biggest block goes.
+    if (E.smashPrice(run) === 0 && run.bag.length > MIN_BAG + 4) {
+      const big = run.bag.reduce((a, b) => (SHAPES[b.shape].size > SHAPES[a.shape].size ? b : a));
+      if (E.smash(run, big.id) === 'ok') check(run);
+    }
+    const vending = tapOf(run, 'vending');
+    if (vending && run.coins >= 12) { E.tapTile(run, vending.uid); check(run); }
     // A superpower costs as much as two tiles, so first get a few of those.
     if (run.offer && !run.offer.sold && run.tiles.length >= 3 && POWER_LIKES[run.offer.id] >= 5 && E.buyPower(run) === 'ok') { bought = true; check(run); }
     run.shop.packs.forEach((pack, i) => {
@@ -318,9 +380,13 @@ export function shop(run, check = () => {}) {
     else if (!bought) break;
     check(run);
   }
-  // Multipliers work best at the right end of the shelf.
+  // Multipliers work best at the right end of the shelf, and a crown that copies goes just left
+  // of one of them.
   const isTimes = (t) => /\[x:/.test(TILE[t.id].text(t, run));
-  run.tiles.sort((a, b) => isTimes(a) - isTimes(b));
+  const copies = run.tiles.filter((t) => TILE[t.id].copies);
+  const rest = run.tiles.filter((t) => !TILE[t.id].copies).sort((a, b) => isTimes(a) - isTimes(b));
+  copies.forEach((t, k) => rest.splice(Math.max(0, rest.length - 1 - 2 * k), 0, t));
+  run.tiles.splice(0, run.tiles.length, ...rest);
   E.leaveShop(run);
   check(run);
 }
@@ -328,14 +394,20 @@ export function shop(run, check = () => {}) {
 /** Takes the best of what is in the pack, as many times as the pack allows. */
 function takePack(run) {
   const rank = {
-    ...LIKES,
     double: 5, cross: 5, triple: 6, single: 4, quad: 3, megapop: 2, glitter: 6, zap: 5, gem: 4, lucky: 3, rainbow: 2, jelly: 1,
     doubleup: 7, spare: 6, filler: 5, patch: 5, wand: 4, hammer: 3, fresh: 3, copycat: 2, paint: 0,
     gravity: 7, devil: 6, jackpot: 6, dynamite: 6, overtime: 5, midas: 5, sacrifice: 4, coinflip: 4, shrink: 3, blackhole: 3,
   };
   for (let guard = 0; run.pack && guard < 6; guard++) {
     const { kind, options } = run.pack;
-    const best = kind === 'blocks' || run.pack.effect ? 0 : options.reduce((b, x, k) => ((rank[x] ?? 0) > (rank[options[b]] ?? 0) ? k : b), 0);
+    const value = (x) => (kind === 'tiles' ? likeOf(run, x) : rank[x] ?? 0);
+    const best = kind === 'blocks' || run.pack.effect ? 0 : options.reduce((b, x, k) => (value(x) > value(options[b]) ? k : b), 0);
+    if (kind === 'tiles') options.forEach((x, k) => saw(x, k === best));
+    // A full shelf: sell the weakest crown if the best one here is clearly better.
+    if (kind === 'tiles' && !run.pack.wish && run.tiles.length >= E.shelfSize(run)) {
+      const worst = run.tiles.reduce((a, b) => (likeOf(run, b.id) < likeOf(run, a.id) ? b : a));
+      if (likeOf(run, worst.id) + 1 < value(options[best])) E.sellTile(run, worst.uid);
+    }
     if (!E.pickPack(run, best)) E.skipPack(run);
   }
 }
