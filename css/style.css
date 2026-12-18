@@ -107,7 +107,7 @@ img.art { display: block; object-fit: contain; -webkit-user-select: none; user-s
 .coins { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 13px 1px 4px; border-radius: 17px; background: var(--ink); font: 400 20px/1 var(--display); box-shadow: inset 0 2px 0 rgba(0, 0, 0, .3), 0 2px 0 rgba(255, 255, 255, .22); }
 .coins .icon { width: 28px; height: 28px; vertical-align: 0; }
 
-/* ---------------------------------------------------------------- tiles */
+/* ---------------------------------------------------------------- crowns (in the code: tiles) and boosters */
 
 .tile {
   position: relative; display: block; width: 100%; aspect-ratio: 1; border-radius: 25%;
@@ -117,6 +117,14 @@ img.art { display: block; object-fit: contain; -webkit-user-select: none; user-s
 .tile.round { border-radius: 50%; }
 .tile.t1 { --rim: #7dffd6; }
 .tile.t2 { --rim: #ffe23d; }
+/* A Monument glows */
+.tile.t3 { --rim: #ff9cf2; filter: drop-shadow(0 0 5px rgba(255, 120, 235, .75)); }
+/* A crown with no painted picture yet: a gold crown over its initials */
+.crownart text { font-family: var(--display); letter-spacing: -.02em; }
+.tile .sticker.crownart { inset: 6%; width: 88%; height: 88%; }
+/* A Genie Lamp brought this booster back once: next time it goes for good */
+.tile.worn::after { content: ""; position: absolute; right: -2px; top: -2px; width: 13px; height: 13px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #fff6b0, #ffc41c 60%); box-shadow: 0 0 0 2px var(--ink); }
+.tile.round.worn img.sticker { filter: saturate(.55) drop-shadow(0 3px 0 var(--ink)); }
 .tile .sticker { position: absolute; inset: 9%; width: 82%; height: 82%; }
 .tile img.sticker { inset: 10%; width: 80%; height: 80%; }
 .tile.round .sticker { inset: 13%; width: 74%; height: 74%; }
@@ -375,6 +383,7 @@ img.art { display: block; object-fit: contain; -webkit-user-select: none; user-s
 .card.t0 { background: linear-gradient(#fffdf6, #ffeed6); }
 .card.t1 { background: linear-gradient(135deg, #b8ffe8, #2fdcae 45%, #c9fff0 60%, #1fc79b); }
 .card.t2 { background: linear-gradient(135deg, #fff6b0, #ffc41c 42%, #fffbd6 56%, #ff9c08); }
+.card.t3 { background: linear-gradient(135deg, #ffd6f6, #ff6fd8 28%, #b48cff 48%, #7fe7ff 68%, #ffe46a); }
 /* Now and then a card is not a tile: an effect, a pattern or a booster, each in its pack's colors */
 .card.c-effect { background: linear-gradient(135deg, #ffd6ee, #ff5fb4 44%, #ffe6f4 58%, #e8318c); }
 .card.c-pattern { background: linear-gradient(135deg, #ffefb8, #ff9f1c 44%, #fff3d0 58%, #f57a12); }
@@ -436,8 +445,10 @@ img.art { display: block; object-fit: contain; -webkit-user-select: none; user-s
 .info { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; padding: 11px 13px 13px; border-radius: 20px; background: var(--panel); box-shadow: 0 0 0 3px var(--ink), 0 5px 0 3px var(--ink), inset 0 2px 0 rgba(255, 255, 255, .2); animation: rise .25s var(--bounce); }
 .info h2 { font-size: 19px; line-height: 1.05; }
 .kind { display: inline-block; margin: 5px 0 6px; padding: 3px 8px 4px; border-radius: 7px; font: 800 11px/1 var(--text); background: rgba(255, 255, 255, .16); }
+.kind.t0 { background: #ef8a5c; color: #3d1606; }
 .kind.t1 { background: #1fc79b; color: #04342b; }
 .kind.t2 { background: #ffc41c; color: #4a2600; }
+.kind.t3 { background: linear-gradient(90deg, #ff8af0, #b48cff, #7fe7ff); color: #2a0a40; }
 .kind.power { background: #ff8d1a; color: #401500; }
 .kind.fx, .kind.pk-effects { background: #ff5fb4; color: #4a0628; }
 .kind.pat, .kind.pk-patterns { background: #ffa21c; color: #4a2000; }
@@ -811,6 +822,56 @@ p.big { font-size: 17.5px; text-align: center; text-wrap: balance; }
   #sideways b { font-size: 30px; }
 }
 @keyframes upright { 0%, 22% { transform: rotate(90deg); } 48% { transform: rotate(-9deg); } 58%, 100% { transform: none; } }
+
+/* ---------------------------------------------------------------- builds, and things crowns add */
+
+/* A crown's builds as little tags in their colors */
+.builds { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; margin: 1px 0 5px; }
+.info .builds { justify-content: flex-start; margin: -1px 0 5px; }
+.bt { display: inline-block; padding: 3px 8px 4px; border-radius: 7px; background: linear-gradient(var(--a), var(--b)); color: #fff; font: 400 12px/1 var(--display); font-style: normal; letter-spacing: .02em; -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; box-shadow: 0 0 0 2px var(--ink); white-space: nowrap; }
+.bt.wild { background: linear-gradient(90deg, #ff8a9e, #ffc35a, #8ff0a0, #8fd8ff, #c79bff); }
+.bt.helps { background: rgba(255, 255, 255, .14); color: #e3e9ff; font: 800 11.5px/1 var(--text); -webkit-text-stroke: 0; box-shadow: none; }
+.foot .builds { justify-content: flex-start; margin: 3px 0 4px; }
+.book h3 .bt { font-size: 16px; padding: 4px 10px 5px; border-radius: 9px; }
+.card .what.bt { max-width: calc(100% - 8px); overflow: hidden; text-overflow: ellipsis; padding: 3px 7px 4px; background: linear-gradient(var(--a), var(--b)); font-size: 11px; box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px rgba(255, 255, 255, .85); }
+.row:is([data-n="3"], [data-n="4"]) .card .what.bt { max-width: calc(100% - 2px); padding: 3px 4px 4px; font-size: 9.5px; letter-spacing: 0; -webkit-text-stroke-width: 2.5px; }
+.card .what.bt.wild { background: linear-gradient(90deg, #ff8a9e, #ffc35a, #8ff0a0, #8fd8ff, #c79bff); }
+/* A drawn crown sits a little lower on a card, clear of its build tag */
+.card .crownart { transform: scale(.84) translateY(10%); }
+/* A card held from the last shop */
+.card .kept { position: absolute; right: -9px; top: -10px; z-index: 3; padding: 4px 7px 5px; border-radius: 8px; rotate: 10deg; background: #1eb2ff; color: #fff; font: 400 11px/1 var(--display); box-shadow: 0 0 0 2.5px var(--ink); }
+.card { position: relative; }
+.told .also { font-style: normal; color: #ffe14a; }
+/* Buy and Hold, or Sell and Trade, one over the other */
+.info .btns { display: grid; gap: 7px; }
+.info .btns .candy.small { min-height: 0; height: 36px; font-size: 16px; padding: 0 .7em 1px; }
+.info .btns .candy.small .icon { width: 19px; height: 19px; }
+.info:has(.btns > :nth-child(3)) .btns .candy:not(.small) { height: 40px; min-height: 0; font-size: 18px; }
+.info:has(.btns > :nth-child(3)) .btns { gap: 5px; }
+.info:has(.btns > :nth-child(3)) .btns .candy.small { height: 30px; font-size: 14px; }
+/* A full shelf while a Crown Pack is open: sell one to make room */
+.mine { width: min(350px, 100%); display: grid; justify-items: center; gap: 9px; padding: 9px 12px 18px; border-radius: 18px; background: rgba(12, 14, 62, .5); }
+.mine small { font: 800 13px/1.2 var(--text); text-align: center; }
+.mine .own { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 9px; }
+.mine button { position: relative; width: 42px; transition: transform .2s var(--bounce); }
+.mine button.on { transform: translateY(-5px) scale(1.14); }
+.mine button.on .tile { box-shadow: inset 0 0 0 2.5px var(--rim, #fff), 0 0 0 2px var(--ink), 0 0 0 5px #ff5f7a, 0 4px 0 5px var(--ink); }
+.mine .tag { bottom: -15px; height: 21px; gap: 2px; padding: 0 6px 1px 3px; border-radius: 8px; font-size: 13px; }
+.mine .tag .icon { width: 15px; height: 15px; }
+/* Monuments in a pack */
+.pick.t3 .flip .front { background: linear-gradient(#fff, #fff) padding-box, linear-gradient(135deg, #ff8af0, #b48cff, #7fe7ff, #ffe46a) border-box; border: 4px solid transparent; }
+/* A crown that asks for a color: big squares over the tray */
+#choice .ask { margin-top: -6px; font: 800 14px/1.25 var(--text); text-align: center; color: #5a2a00; text-wrap: balance; }
+#choice .paints { display: flex; justify-content: center; gap: 10px; }
+#choice .paints button { width: 50px; height: 50px; border-radius: 13px; transition: transform .18s var(--bounce); }
+#choice .paints button:active { transform: scale(.9); }
+#choice .paints canvas { width: 100%; height: 100%; filter: drop-shadow(0 3px 0 rgba(20, 24, 74, .4)); }
+#choice > .candy.small { align-self: center; min-height: 0; height: 38px; font-size: 16px; }
+/* A Periscope: the next tray's blocks, over the bag */
+#bag { position: relative; }
+#bag .peek { position: absolute; right: -2px; bottom: calc(100% + 5px); display: flex; align-items: center; gap: 2px; padding: 3px 5px; border-radius: 10px; background: rgba(15, 20, 84, .82); box-shadow: 0 0 0 2px rgba(255, 255, 255, .55); pointer-events: none; }
+/* The block a Cubby Hole is holding */
+p.held { display: flex; align-items: center; justify-content: center; gap: 10px; font: 800 15px/1.2 var(--text); }
 
 /* Less motion. Transitions have to go completely: even a tiny one delays every change of size, and the board would be measured too soon. */
 @media (prefers-reduced-motion: reduce) {
