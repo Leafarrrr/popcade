@@ -1,6 +1,6 @@
 # Popcade
 
-A bright, bouncy block puzzle for phones where every run is different. Pick a map, drag blocks onto the board, pop rows and columns, chain combos, and collect wild tiles that send your score through the roof. Seven stages and seven bosses stand between you and the win.
+A bright, bouncy block puzzle for phones where every run is different. Pick a map, drag blocks onto the board, pop rows and columns, chain combos, and collect crowns that send your score through the roof. Seven stages and seven bosses stand between you and the win.
 
 **[Play it](https://leafarrrr.github.io/popcade/)**. It installs from the browser, runs full screen and works offline.
 
@@ -23,28 +23,28 @@ Runs are saved on your phone. On an iPhone, the home screen app and Safari keep 
 
 - A **tray** holds three blocks from your bag. Place all three to get the next one. You usually have eight trays to reach the level's goal.
 - A full row or column pops and scores **Points × Boost**. Points come from the squares. Boost comes from how many lines you pop at once.
-- Pop again within three blocks to grow your **combo**, which adds Boost to every clear.
+- Pop again with one of your next two blocks to grow your **combo**, which adds Boost to every clear.
 - Reach the goal, then **cash in** for a coin per unused tray, or keep going. Double the goal is a **Superpop**, and it wins a free booster.
 - Every third level is a **boss** with a nasty trick.
 - Don't like a block? Tap **Swap**, then tap the block to trade it. You usually get three swaps a level.
-- **Boosters** are one-time helpers, such as a hammer that smashes a 3×3 hole. Two fit beside your tiles, and every run starts with one.
+- **Boosters** are one-time helpers, such as a hammer that smashes a 3×3 hole. Two fit beside your crowns, and every run starts with one.
 
 ### A new run
 
 Every run starts with two choices:
 
-- **A map.** Ten boards with their own shape and twist. The Tower is narrow and tall, lines on the Donut jump over a hole, and the Heart has short lines but room for only four tiles. Four are open from the start, and the rest open as you play.
+- **A map.** Ten boards with their own shape and twist. The Skyscraper is narrow and tall, lines on the Donut jump over a hole, and the Heart has short lines but room for only four crowns. Four are open from the start, and the rest open as you play.
 - **A token.** Eight levels of challenge that add up: fewer swaps, higher goals, higher prices, stones on the board, and in the end bosses with two tricks. Every map starts with only the White Token. Win a run on a map with the hardest token you have there to open the next one, for that map.
 
 ### The shop
 
 After every level there is something new on the shelves:
 
-- **Two tiles.** They sit on your shelf and change how you score, all run long. Pay a little to see two others.
+- **Two crowns.** They sit on your shelf and change how you score, all run long. Each belongs to a build, a way to play, and crowns of the same build work together. Pay a little to see two others, or a coin to hold one for the next shop.
 - **One Superpower per stage.** It lasts the whole run.
-- **Two packs.** Pick one of three cards: a new block for your bag, a special effect for a block you own, a level-up for a pattern, or a booster.
+- **Two packs.** Pick one of three cards: a new block for your bag, a special effect for a block you own, a level-up for a pattern, a booster or a crown.
 
-There are 49 tiles, 11 Superpowers, 9 boosters, 6 block effects and 16 bosses. The daily run is the same for everyone, map included.
+There are 177 crowns in 15 builds, from common Bricks to rare Monuments, plus 11 Superpowers, 19 boosters, 6 block effects and 18 bosses. The daily run is the same for everyone, map included.
 
 ## Run it on a computer
 
@@ -62,7 +62,8 @@ Installed copies keep their own files, so **change `VERSION` in `sw.js` whenever
 
 | File | What it holds |
 | --- | --- |
-| `js/content.js` | Tiles, boosters, Superpowers, bosses, tokens and all their numbers |
+| `js/tiles.js` | The crowns: their rarities, builds and what each one does |
+| `js/content.js` | Boosters, Superpowers, bosses, tokens and all their numbers |
 | `js/maps.js` | The ten boards: their shapes and twists |
 | `js/engine.js` | The rules, with no drawing in them |
 | `js/play.js` | The board, dragging and scoring animation |

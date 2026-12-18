@@ -1,7 +1,7 @@
 {
   "name": "Popcade",
   "short_name": "Popcade",
-  "description": "A bright block puzzle where every run is different. Pop lines, chain combos, collect wild tiles and beat a boss in every stage.",
+  "description": "A bright block puzzle where every run is different. Pop lines, chain combos, collect crowns that build on each other and beat a boss in every stage.",
   "lang": "en",
   "start_url": "./",
   "scope": "./",
