@@ -8,6 +8,9 @@ import {
 } from '../js/content.js';
 import { BUILDS, RARITIES, TILE, TILES, tileCost } from '../js/tiles.js';
 import { MAP, MAPS } from '../js/maps.js';
+import { FEAT, FEATS, FEAT_GROUPS, check as checkFeats, earned } from '../js/feats.js';
+import { BOSS_TALK, FINAL_BOSS } from '../js/content.js';
+import { existsSync } from 'node:fs';
 import { playRun } from './bot.mjs';
 
 const tests = [];
@@ -1528,6 +1531,144 @@ test('a saved run continues exactly like the original', () => {
     const [again, straight] = [reload, () => {}].map((check) => JSON.stringify(playRun({ seed: 'SAVE', map }, { check })));
     assert.equal(again, straight);
   }
+});
+
+// ---------------------------------------------------------------- big moments and achievements
+
+/** Records as a new player has them. */
+const freshMeta = () => ({ tiles: [], bosses: [], best: { score: 0, clear: 0, stage: 0 }, runs: 0, wins: 0, lines: 0, won: {}, daily: {} });
+
+test('the goal tells how many trays were left, for the Clutch', () => {
+  for (const last of [false, true]) {
+    const run = setup({ goal: 100 });
+    if (last) run.level.trayNo = run.level.trayMax;
+    paint(run, ['0000000.', E8, E8, E8, E8, E8, E8, '1.......']);
+    const hit = E.place(run, 0, 0, 7).find((e) => e.t === 'hit');
+    assert.equal(hit.spare, last ? 0 : run.level.trayMax - run.level.trayNo);
+    if (last) continue;
+    E.keepGoing(run);
+    run.level.trayNo = run.level.trayMax;
+    paint(run, [E8, '0000000.', E8, E8, E8, E8, E8, '1.......']);
+    assert.equal(E.place(run, 1, 1, 7).find((e) => e.t === 'superpop').spare, 0);
+  }
+});
+
+test('every boss has a line when it shows up and one when it is beaten', () => {
+  for (const b of [...BOSSES, FINAL_BOSS]) {
+    const talk = BOSS_TALK[b.id];
+    assert.ok(talk && talk.length === 2 && talk.every((s) => s.length > 3 && s.length <= 30), b.id);
+  }
+});
+
+test('every achievement has a name, a group and a picture that exists', () => {
+  const groups = new Set(FEAT_GROUPS.map(([id]) => id));
+  assert.equal(new Set(FEATS.map((f) => f.id)).size, FEATS.length);
+  const file = (path) => existsSync(new URL(`../${path}`, import.meta.url));
+  for (const f of FEATS) {
+    assert.ok(groups.has(f.group) && f.name && f.text.endsWith('.'), f.id);
+    const [kind, id] = f.pic;
+    const ok = {
+      icon: () => file(`img/icons/${id}.webp`),
+      boss: () => file(`img/bosses/${id}.webp`),
+      booster: () => file(`img/boosters/${id}.webp`),
+      power: () => file(`img/powers/${id}.webp`),
+      pack: () => file(`img/packs/${id}.webp`),
+      block: () => Number.isInteger(id) && id >= 0 && id < 5,
+      pattern: () => PATTERNS.some((p) => p.id === id),
+      token: () => id >= 1 && id <= TOKENS.length,
+    }[kind];
+    assert.ok(ok && ok(), `${f.id}: ${kind} ${id}`);
+  }
+});
+
+test('achievements come from what a move did', () => {
+  const run = setup({ goal: 100 });
+  const meta = freshMeta();
+  run.round = 2;
+  assert.deepEqual(checkFeats(meta, run, [{ t: 'lines', pattern: 'megapop', combo: 5 }]), ['firstpop', 'quad', 'megapop', 'showoff', 'fever']);
+  assert.deepEqual(checkFeats(meta, run, [{ t: 'lines', pattern: 'single', combo: 10 }]), ['onfire']);
+  assert.deepEqual(checkFeats(meta, run, [{ t: 'score', gain: 99, lines: 2, clean: false }]), []);
+  assert.equal(meta.count.lines, 2);
+  assert.deepEqual(checkFeats(meta, run, [{ t: 'score', gain: 12000, lines: 3, clean: true }]), ['clear10k', 'oneshot', 'sweep']);
+  assert.equal(meta.count.lines, 5);
+  assert.deepEqual(checkFeats(meta, run, [{ t: 'hit', spare: 3 }]), ['goal']);
+  assert.deepEqual(checkFeats(meta, run, [{ t: 'superpop', spare: 0 }]), ['superpop', 'clutch']);
+  assert.deepEqual(checkFeats(meta, run, [{ t: 'flip', heads: false }]), ['tails']);
+  assert.deepEqual(checkFeats(meta, run, [{ t: 'flip', heads: true }]), ['heads']);
+  // Each one once, and the newest are the ones not looked at yet.
+  assert.deepEqual(checkFeats(meta, run, [{ t: 'lines', pattern: 'megapop', combo: 5 }]), []);
+  assert.equal(meta.fresh.length, earned(meta));
+  assert.ok(Object.values(meta.feats).every((when) => when === true));
+  // A Megapop outside a boss level is not showing off.
+  const plain = freshMeta();
+  run.round = 0;
+  assert.ok(!checkFeats(plain, run, [{ t: 'lines', pattern: 'megapop', combo: 0 }]).includes('showoff'));
+});
+
+test('three boosters in one level, and ten packs in one run', () => {
+  const meta = freshMeta();
+  const run = setup();
+  const booster = { t: 'booster', id: 'hammer', kept: false };
+  checkFeats(meta, run, [booster, booster]);
+  run.round = 1; // the next level: the count starts again
+  assert.deepEqual(checkFeats(meta, run, [booster, booster]), []);
+  assert.deepEqual(checkFeats(meta, run, [booster]), ['powerup']);
+  for (let i = 1; i <= 10; i++) assert.deepEqual(checkFeats(meta, run, [{ t: 'opened', kind: 'tiles' }]), i < 10 ? [] : ['packrat']);
+  // The tallies go with the run, and a run saved before them has none.
+  assert.equal(run.tally.packs, 10);
+  const old = setup();
+  delete old.tally;
+  assert.deepEqual(checkFeats(freshMeta(), old, [{ t: 'opened', kind: 'blocks' }]), []);
+});
+
+test('achievements come from the run as it stands', () => {
+  const brick = TILES.filter((t) => t.tier === 0);
+  const monument = TILES.find((t) => t.tier === 3);
+  const build = brick[0].builds[0];
+  const sameBuild = TILES.filter((t) => t.builds.includes(build)).slice(0, 4);
+  // Four crowns of one build, and a Monument.
+  let run = setup({ tiles: [...sameBuild.map((t) => t.id)] });
+  assert.ok(checkFeats(freshMeta(), run).includes('build'));
+  run = setup({ tiles: [monument.id] });
+  assert.deepEqual(checkFeats(freshMeta(), run), ['monument']);
+  // Coins and Blockprints.
+  run = setup({ powers: { allup: 2, turbo: 3 } });
+  run.coins = 50;
+  assert.deepEqual(checkFeats(freshMeta(), run), ['loaded', 'plans']);
+  // Beating the Block King with Bricks only, and in a daily run.
+  run = setup({ tiles: brick.slice(0, 3).map((t) => t.id) });
+  run.phase = 'victory';
+  run.daily = '2026-12-19';
+  assert.deepEqual(checkFeats(freshMeta(), run), ['bricks', 'dailywin', 'daily']);
+  run = setup({ tiles: [brick[0].id, TILES.find((t) => t.tier === 1).id] });
+  run.phase = 'victory';
+  assert.deepEqual(checkFeats(freshMeta(), run), []);
+  run = setup();
+  run.phase = 'victory';
+  assert.deepEqual(checkFeats(freshMeta(), run), [], 'no crowns at all is not Brick by Brick');
+});
+
+test('records kept before achievements earn them, once', () => {
+  const meta = { ...freshMeta(), wins: 2, bosses: ['sticky', 'king'], best: { score: 5e4, clear: 12000, stage: 10 }, lines: 5, won: { classic: 3, smiley: 1 }, daily: { '2026-12-01': { won: false } } };
+  const got = checkFeats(meta, null, [], { when: '2026-12-19' });
+  assert.deepEqual(got.sort(), ['boss', 'clear10k', 'daily', 'endless', 'firstpop', 'goal', 'green', 'king', 'megapop', 'quad'].sort());
+  assert.ok(Object.values(meta.feats).every((when) => when === '2026-12-19'));
+  assert.deepEqual(checkFeats(meta, null, []), []);
+  // A save from before achievements has no room for them yet, and gets it.
+  const old = freshMeta();
+  assert.deepEqual(checkFeats(old, null, []), []);
+  assert.deepEqual([old.feats, old.fresh, old.count], [{}, [], {}]);
+  // Every map open.
+  assert.ok(checkFeats(freshMeta(), null, [], { open: () => true }).includes('explorer'));
+});
+
+test('bots earn achievements without anything going wrong', () => {
+  const meta = freshMeta();
+  for (const seed of ['FEAT1', 'FEAT2', 'FEAT3']) {
+    playRun({ seed }, { check: (run) => { checkFeats(meta, run, []); } });
+  }
+  assert.ok(earned(meta) > 0 && earned(meta) <= FEATS.length);
+  assert.ok(FEATS.every((f) => !meta.feats[f.id] || FEAT[f.id]));
 });
 
 // ----------------------------------------------------------------
