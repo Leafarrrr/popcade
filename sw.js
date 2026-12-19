@@ -2,7 +2,7 @@
 //
 // When any file changes, change VERSION too. The new files are then downloaded in the
 // background, and the game offers a restart once all of them have arrived.
-const VERSION = '2.6.0';
+const VERSION = '2.6.1';
 const CACHE = `popcade-${VERSION}`;
 
 // The painted pictures the game shows, by folder in img/. A picture the game shows must be named
@@ -16,7 +16,7 @@ const PICTURES = {
   powers: 'allup belt coupons extratray heavy keeper payday shelf swapper turbo window',
   scenery: 'flag island1 island2 island3 note1 note2',
   titles: '0 1 2 3 4 5 6 7 8 9 bossbattle combo complete logo perfect record runover settings shop stage sweep youwin',
-  tiles: 'alarm backpack balloon beanstalk berrypop boomerang bubblewrap camera cat champ cherrypop claw coaster comic detector disco glowstick grapepop jackbox kaleido lemonpop limepop lunchbox magnet marbles megaphone parachute piggy pinata pinball pinwheel popcorn record recycler robot rocket roller scoops soda sparkler spinner straw tipjar train trampoline trophy wagon wrecker yoyo',
+  tiles: 'abacus alarm album antfarm anvil avalanche backpack balloon baton battery beachball beadjar beanstalk bell bento berrypop boomerang bowling bracelet brush bubblewrap bulldozer buzzer camera capsule cart cassette cat chameleon champ checkerboard chemistry cherrypop chest claw clover coaster coinslot collector colorbomb comic compass confetti cooker copier crayons crystalball cubby cuckoo dartboard detector disco domino drumpad drumroll duck duster dye earthquake easel egg emergency encyclopedia fannypack fireworks flashcards forklift garagesale genie glitterbomb glowstick gong grabbag grapepop gumball gumdrop hermit hulahoop hummingbird jackbox jellybeans jellymold jumprope kaleido lemonade lemonpop licorice limepop lunchbox magichat magnet magnifier marbles matryoshka megaphone meteor metronome mirror moneytree mousetrap nightlight papercrown parachute pawnshop peashooter pencilcase periscope piggy piledriver pinata pinball pins pinwheel polish popcorn prism puppet purse pushpin racecar raffle record recycler reportcard rhinestones robot rocket roller safetynet sardines scoops sequins shredder shuffler skates slingshot slinky snooze snowglobe socks soda sparkler spinner spraycan sprinkles stainedglass stamp starstickers steamroller stopwatch straw swapmeet swiss tally teddy telescope tightrope timemachine tipjar tradingcards train trampoline treasuremap trophy tweezers unicorn vault vending volcano wagon walkie waterpistol windup wishbone wishingstar wrecker yoyo',
 };
 
 const FILES = [
