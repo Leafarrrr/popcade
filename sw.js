@@ -2,7 +2,7 @@
 //
 // When any file changes, change VERSION too. The new files are then downloaded in the
 // background, and the game offers a restart once all of them have arrived.
-const VERSION = '2.6.2';
+const VERSION = '2.7.0';
 const CACHE = `popcade-${VERSION}`;
 
 // The painted pictures the game shows, by folder in img/. A picture the game shows must be named
@@ -10,7 +10,7 @@ const CACHE = `popcade-${VERSION}`;
 const PICTURES = {
   boosters: 'copycat doubleup empty filler fresh hammer paint patch spare wand blackhole coinflip devil dynamite gravity jackpot midas overtime sacrifice shrink',
   bosses: 'bigshot blockhead dizzy double frame giant judge king leaky peekaboo pooper slimeball snatcher speedy sticky thief',
-  icons: 'backpack bolt book checklist coin cog copy daily dice feather gear levelup lines mystery shake sound sparkles stargold starsilver trayplus trophy vibrate x2',
+  icons: 'backpack blocksup bolt book broom checklist coin cog combo copy crown daily dice feather finish gear levelup lines map medal mystery shake sound sparkles stargold starsilver stopwatch target trayplus trophy vibrate x2',
   mascot: 'over settings win',
   packs: ['blocks', 'boosters', 'chaos', 'effects', 'patterns', 'tiles'].flatMap((kind) => [kind, `${kind}-chunk`, `${kind}-cluster`]).join(' '),
   powers: 'allup belt coupons extratray heavy keeper payday shelf swapper turbo window',
@@ -34,6 +34,7 @@ const FILES = [
   'js/art.js',
   'js/content.js',
   'js/engine.js',
+  'js/feats.js',
   'js/fx.js',
   'js/icons.js',
   'js/looks.js',
