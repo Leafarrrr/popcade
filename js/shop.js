@@ -461,7 +461,7 @@ export class Shop {
     const { id } = this.run.shop.packs[i];
     const result = E.openPack(this.run, i);
     if (result !== 'ok') { this.refuse(result, id === 'tiles' ? 'tiles' : 'pockets'); return; }
-    this.app.save();
+    this.app.save([{ t: 'opened', kind: id }]); // an event of its own, for the achievements
     this.spend(node);
     this.picked = null;
     this.ceremony(node);

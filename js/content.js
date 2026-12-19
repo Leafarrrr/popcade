@@ -211,6 +211,28 @@ export const FINAL_PAIRS = [
   ['peekaboo', 'thief'], ['dizzy', 'bigshot'], ['pooper', 'blockhead'], ['giant', 'dizzy'],
 ];
 
+// What each boss says when it shows up, and when it is beaten.
+export const BOSS_TALK = {
+  sticky: ['You’re stuck with me now!', 'Ugh, I came unstuck!'],
+  slimeball: ['Hope you like slime!', 'Blorp… I’m all dried up!'],
+  speedy: ['Better be quick, slowpoke!', 'Too fast for me?!'],
+  thief: ['Ooh, I’ll take that color!', 'Fine, have your colors back!'],
+  blockhead: ['Try breaking these rocks!', 'My poor rocks!'],
+  peekaboo: ['Peekaboo! Guess what’s next!', 'You peeked, didn’t you?'],
+  dizzy: ['Round and round we go!', 'Whoa… the room is spinning…'],
+  bigshot: ['Singles? How cute.', 'Okay, that was a big shot.'],
+  frame: ['Nobody touches my edges!', 'Hey! You framed me!'],
+  double: ['Two blocks. Good luck!', 'Double trouble? No trouble.'],
+  leaky: ['Oops, was that your score?', 'Drip… drip… done.'],
+  giant: ['Think bigger, tiny!', 'The bigger they are…'],
+  taxman: ['Every pop costs a coin!', 'Keep the change!'],
+  judge: ['Order on the board!', 'Case dismissed!'],
+  pooper: ['No fun allowed!', 'Fine… party on.'],
+  snatcher: ['Ooh, shiny crown. Mine!', 'Here, have it back!'],
+  lock: ['No boosters for you!', 'How did you get the key?!'],
+  king: ['Bow before the Block King!', 'My crown! My beautiful crown!'],
+};
+
 // ---------------------------------------------------------------- tokens
 //
 // The token you play with sets how hard a run is. Each one has a rule of its own, on top of the

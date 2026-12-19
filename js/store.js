@@ -31,6 +31,9 @@ const FRESH = {
   won: {},                                     // map -> the hardest token it was won with, which opens the next
   daily: {},                                   // date -> result
   seen: {},                                    // hints already shown
+  feats: {},                                   // achievement -> the date it was earned
+  fresh: [],                                   // achievements not looked at yet
+  count: {},                                   // totals across runs, such as lines cleared
   // Volume and shake in percent, speed as how many times faster scoring plays.
   settings: { volume: 80, shake: 100, speed: 1, calm: false, buzz: true, symbols: false },
 };

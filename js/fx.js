@@ -81,6 +81,15 @@ const drawnCoin = () => kept('coin', () => canvasOf(64, 68, (g) => {
   star(g, 32, 33, 15); g.lineJoin = 'round'; g.lineWidth = 3; g.fillStyle = g.strokeStyle = '#f09400'; g.stroke(); g.fill();
 }));
 
+/** A soft ball of fire, from white-hot (0) to dull red (2). */
+const ember = (heat) => kept(`ember${heat}`, () => canvasOf(64, 64, (g) => {
+  const [core, mid, rim] = [['#fffbe6', '#ffe36a', 'rgba(255,160,40,0)'], ['#ffe14a', '#ff8a1a', 'rgba(255,70,20,0)'], ['#ff8a1a', '#f02e1e', 'rgba(140,10,20,0)']][heat];
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, core); grad.addColorStop(0.42, mid); grad.addColorStop(1, rim);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+}));
+
 // ---------------------------------------------------------------- the canvas
 
 export class FX {
@@ -208,6 +217,43 @@ export class FX {
     }
   }
 
+  /**
+   * Flames licking up from a strip `w` wide whose bottom edge is at (x, y), for `life` seconds:
+   * the score on fire. They burn hardest at first and die down.
+   */
+  fire(x, y, w, { life = 2.2, rate = 80, size = 30, wait = 0 } = {}) {
+    if (calm()) return;
+    const fx = this;
+    let made = 0;
+    this.add({
+      life, wait,
+      draw(g, t, p) {
+        const want = Math.floor(t * rate * (1.25 - p * 0.6));
+        for (; made < want; made++) fx.flame(x + rnd(0, w), y + rnd(-3, 4), size * (1.1 - p * 0.55));
+      },
+    }, true);
+  }
+
+  flame(x, y, size) {
+    const s = size * rnd(0.7, 1.25);
+    const rise = rnd(70, 150);
+    const sway = rnd(-1, 1);
+    const phase = rnd(0, TAU);
+    this.add({
+      life: rnd(0.42, 0.78),
+      draw(g, t, p) {
+        const k = s * (p < 0.15 ? 0.55 + p * 3 : 1 - (p - 0.15) * 0.95);
+        const heat = p < 0.28 ? 0 : p < 0.62 ? 1 : 2;
+        g.globalCompositeOperation = 'lighter';
+        g.globalAlpha = Math.min(1, (1 - p) * 1.35);
+        g.translate(x + Math.sin(phase + t * 9) * 4 + sway * 16 * t, y - rise * t - 30 * t * t);
+        g.scale(0.82, 1.18); // a flame is taller than it is wide
+        g.drawImage(ember(heat), -k / 2, -k / 2, k, k);
+        g.globalCompositeOperation = 'source-over';
+      },
+    }, true);
+  }
+
   ring(x, y, r0, r1, { color = '#fff', width = 8, life = 0.38, wait = 0 } = {}) {
     this.add({
       life, wait,
@@ -287,6 +333,8 @@ export class FX {
     const rx = w / 2 + size * 0.62;
     const ry = size * (sub ? 1.36 : 1.08);
     const keep = clamp(x, Math.min(rx, this.w / 2), Math.max(this.w - rx, this.w / 2));
+    // A long line under the words shrinks to stay on the screen.
+    const fit = small ? Math.min(1, (2 * Math.min(keep, this.w - keep) - 14) / (small.width / dpr)) : 1;
     const spin = rnd(0, 1);
     this.add({
       life, wait,
@@ -305,7 +353,7 @@ export class FX {
         burst(g, 0, 0, rx * 0.72, ry * 0.7, 15, 0.8, -turn); g.fillStyle = lite; g.globalAlpha = 0.55; g.fill(); g.globalAlpha = 1;
         g.drawImage(art, -w / 2, -h / 2 - (sub ? size * 0.2 : 0), w, h);
         if (small) {
-          const [sw, sh] = [small.width / dpr, small.height / dpr];
+          const [sw, sh] = [(small.width / dpr) * fit, (small.height / dpr) * fit];
           const s = spring((t - 0.13) / 0.34);
           if (s > 0) g.drawImage(small, (-sw * s) / 2, size * 0.28, sw * s, sh * s);
         }
