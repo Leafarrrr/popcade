@@ -695,7 +695,7 @@ function checkGoal(run, ev) {
   if (f.score >= f.goal * 2) {
     f.hit = true;
     f.superpop = true;
-    ev.push({ t: 'superpop' });
+    ev.push({ t: 'superpop', spare: f.trayMax - f.trayNo });
     finish(run, ev);
     return true;
   }

@@ -2,11 +2,12 @@
 import * as E from './engine.js';
 import { PAINT, blockCanvas, mapCanvas, patternCanvas, square } from './art.js';
 import {
-  BOOSTER, BOSSES, COLORS, EFFECT, FINAL_BOSS, LAST_STAGE, PATTERNS, POWER, POWERS, TOKENS, levelName, tokenRules,
+  BOOSTER, BOSSES, BOSS_TALK, COLORS, EFFECT, FINAL_BOSS, LAST_STAGE, PATTERNS, POWER, POWERS, TOKENS, levelName, tokenRules,
 } from './content.js';
+import { FEAT, FEATS, FEAT_GROUPS, earned } from './feats.js';
 import { calm } from './fx.js';
 import { icon, packArt, sticker, tokenArt } from './icons.js';
-import { art, bigStar, boardPreview, cloud, hands, island, mapBadge, mascot, note, padlock, paintTitles, paintedHead, pointer, sparkles, title, titlePic } from './looks.js';
+import { art, bigStar, boardPreview, cloud, hands, iconPic, island, mapBadge, mascot, note, padlock, paintTitles, paintedHead, pointer, sparkles, title, titlePic } from './looks.js';
 import { MAP, MAPS } from './maps.js';
 import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
@@ -218,8 +219,9 @@ export function stageIntro(app) {
 
 export function bossIntro(app) {
   const { run } = app;
+  const talk = BOSS_TALK[run.boss.id]?.[0] || '';
   const cover = openCover('sour', `
-    ${paintedHead('bossbattle', `Boss battle! Level ${when(run)}`)}<p class="say lvlname">Level ${when(run)}</p><span class="boss">${sticker(run.boss.id)}</span>
+    ${paintedHead('bossbattle', `Boss battle! Level ${when(run)}`)}<p class="say lvlname">Level ${when(run)}</p><span class="boss">${sticker(run.boss.id)}${talk ? `<q class="speech">${talk}</q>` : ''}</span>
     <h2 class="fat bossname">${E.bossName(run.boss)}</h2><p class="say">${E.bossLines(run).join(' ')}</p><p class="say">Goal: <b>${fmt(run.level.goal)}</b></p>
     <button class="candy red big" data-do="go"><span>Let’s go!</span></button>`, { go: () => app.begin() }, 0.14);
   sound.boss();
@@ -233,6 +235,13 @@ export function bossIntro(app) {
     sound.land();
     buzz.go([50, 30, 30]);
   }, 660);
+  // Once it has landed, the boss has its say.
+  setTimeout(() => {
+    const bubble = $('.boss .speech', cover);
+    if (!coverOpen() || !bubble?.isConnected) return;
+    bubble.classList.add('on');
+    sound.babble(talk.split(' ').length);
+  }, calm() ? 0 : 1050);
 }
 
 // ================================================================ after a level
@@ -672,7 +681,7 @@ function gameData() {
     <button class="link" data-do="erase">${icon('trash')}Erase everything</button>`, {
     onDismiss: () => {},
     actions: {
-      erase: () => confirm('Erase all?', 'This deletes your runs, records, maps, tokens and stickers from this phone. It can’t be undone.', 'Erase', () => { eraseAll(); location.reload(); }, gameData),
+      erase: () => confirm('Erase all?', 'This deletes your runs, records, maps, tokens, stickers and achievements from this phone. It can’t be undone.', 'Erase', () => { eraseAll(); location.reload(); }, gameData),
     },
   });
 }
@@ -714,6 +723,76 @@ export function book() {
   };
   paper.addEventListener('click', (e) => { if (!e.target.closest('.foot')) choose(e.target.closest('.wall button')); });
   choose(null);
+}
+
+// ================================================================ achievements
+
+/** An achievement's badge picture. Patterns and blocks are drawn once the badge is on the page: see fillBadges. */
+const FOLDER = { power: 'powers', pack: 'packs' };
+function featArt([kind, id]) {
+  if (kind === 'icon') return iconPic(id);
+  if (kind === 'boss') return sticker(id);
+  if (kind === 'token') return tokenArt(id);
+  if (kind === 'booster') return chip(id, 'round');
+  if (kind === 'pattern') return `<span class="patpic" data-pat="${id}"></span>`;
+  if (kind === 'block') return `<span class="blockpic" data-block="${id}"></span>`;
+  return `<img class="pic" src="img/${FOLDER[kind]}/${id}.webp" alt="" draggable="false">`;
+}
+
+const badge = (f) => `<span class="award">${featArt(f.pic)}${f.tag ? `<i class="num">${f.tag}</i>` : ''}</span>`;
+
+function fillBadges(box) {
+  for (const node of $$('[data-pat]', box)) node.append(patternCanvas(node.dataset.pat, 44));
+  for (const node of $$('[data-block]', box)) node.append(blockCanvas({ shape: 'dot', color: Number(node.dataset.block) }, 30, 1));
+}
+
+/** The medal on the title lights up while there are achievements the player hasn't looked at yet. */
+export function markFeats() {
+  $('#title [data-do="feats"]')?.classList.toggle('fresh', (meta.fresh || []).length > 0);
+}
+
+/** Every achievement: earned ones in color, the rest grey, with how far along the long ones are. */
+export function achievements(back = () => {}) {
+  const fresh = new Set(meta.fresh || []);
+  const has = (f) => !!meta.feats?.[f.id];
+  const row = (f, i) => {
+    const got = has(f);
+    const [n, need] = got ? [] : f.count?.(meta, isOpen) || [];
+    const bar = need ? `<span class="bar" role="img" aria-label="${fmt(Math.min(n, need))} of ${fmt(need)}"><i style="--p:${Math.min(1, n / need).toFixed(3)}"></i><em>${fmt(Math.min(n, need))} / ${fmt(need)}</em></span>` : '';
+    return `<li class="${got ? 'got' : ''} ${fresh.has(f.id) ? 'new' : ''}" style="--i:${i}">${badge(f)}<span class="what"><b>${f.name}</b><small>${f.text}</small>${bar}</span><span class="mark">${got ? art('tick') : padlock()}</span></li>`;
+  };
+  const paper = openSheet('Achievements', `<p class="lead feathead"><b>${earned(meta)}</b> of ${FEATS.length} earned</p><div class="scroll feats">
+    ${FEAT_GROUPS.map(([id, name]) => {
+    const list = FEATS.filter((f) => f.group === id);
+    return `<h3>${name}<small>${list.filter(has).length} of ${list.length}</small></h3><ul>${list.map(row).join('')}</ul>`;
+  }).join('')}</div>`, { onDismiss: back, cls: 'tall' });
+  fillBadges(paper);
+  // Looked at: the medal on the title goes quiet, and next time nothing is marked new.
+  if (fresh.size) { meta.fresh = []; saveMeta(); markFeats(); }
+}
+
+/** A banner from the top for an achievement just earned. `done` runs once it has gone. */
+export function featBanner(id, done = () => {}) {
+  const f = FEAT[id];
+  if (!f) { done(); return; }
+  const node = document.createElement('button');
+  node.className = 'featpop';
+  node.type = 'button';
+  node.setAttribute('aria-live', 'polite');
+  node.innerHTML = `${badge(f)}<span class="what"><small>Achievement!</small><b>${f.name}</b><em>${f.text}</em></span>`;
+  fillBadges(node);
+  document.body.append(node);
+  sound.achieve();
+  buzz.go([12, 40, 18]);
+  let gone = false;
+  const close = () => {
+    if (gone) return;
+    gone = true;
+    node.classList.add('out');
+    setTimeout(() => { node.remove(); done(); }, calm() ? 0 : 320);
+  };
+  node.addEventListener('click', close);
+  setTimeout(close, 3300);
 }
 
 export function help(back = () => {}) {

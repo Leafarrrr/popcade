@@ -9,7 +9,8 @@ import { hash } from './rng.js';
 import * as S from './screens.js';
 import { Shop } from './shop.js';
 import { buzz, sound } from './sound.js';
-import { dropRun, finishDaily, loadRun, meta, record, saveMeta, saveRun } from './store.js';
+import { check as checkFeats } from './feats.js';
+import { dropRun, finishDaily, isOpen, loadRun, meta, record, saveMeta, saveRun, today } from './store.js';
 import { Title } from './title.js';
 import { $, $$, closeCover, closeSheet, coverOpen, dismissSheet, paintRays, sheetOpen, toast, wire } from './ui.js';
 
@@ -50,15 +51,33 @@ const app = {
     this.wipe(() => this.open());
   },
 
-  save() {
+  /** Keeps the run and the records. `events`: what the move just made returned, for achievements. */
+  save(events = []) {
     const { run } = this;
     const opened = record(run);
+    const got = checkFeats(meta, run, events, { open: isOpen, when: today() });
+    if (got.length || events.length) saveMeta();
     if (run.phase === 'over') {
       if (run.daily) finishDaily(run);
       dropRun(this.slot);
     } else saveRun(this.slot, run);
     // At the end of a run its own banner says so.
     if (opened.length && run.phase !== 'over') setTimeout(() => toast(`<b>New map!</b>${opened[0].name} is ready to play.`, 3400), 1500);
+    // A move is saved before the board starts showing it: wait a moment, so the banner waits for the show.
+    if (got.length) setTimeout(() => this.cheer(got));
+  },
+
+  // ---------------------------------------------------------------- achievements
+
+  cheering: [],
+  /** Shows achievements one at a time, once the board has finished showing the move that earned them. */
+  cheer(ids = []) {
+    this.cheering.push(...ids);
+    S.markFeats();
+    if (this.cheerBusy || !this.cheering.length) return;
+    if (play.seq.busy || this.fx.wipe) { clearTimeout(this.cheerWait); this.cheerWait = setTimeout(() => this.cheer(), 300); return; }
+    this.cheerBusy = true;
+    S.featBanner(this.cheering.shift(), () => { this.cheerBusy = false; this.cheer(); });
   },
 
   /** Back to the title. With `then`, something else opens over it right away. */
@@ -215,7 +234,7 @@ Object.assign(app, { title, play, shop });
 
 // ================================================================ buttons
 
-for (const [id, file] of Object.entries({ book: 'book', help: 'checklist', settings: 'gear' })) $(`#title [data-do="${id}"]`).innerHTML = iconPic(file);
+for (const [id, file] of Object.entries({ book: 'book', feats: 'medal', help: 'checklist', settings: 'gear' })) $(`#title [data-do="${id}"]`).innerHTML = iconPic(file);
 
 wire($('#title'), {
   play: () => S.setup(app),
@@ -223,6 +242,7 @@ wire($('#title'), {
   daily: () => app.daily(),
   install: () => S.install(app),
   book: () => S.book(),
+  feats: () => S.achievements(),
   help: () => S.help(),
   settings: () => S.settings(app),
 });
@@ -384,6 +404,9 @@ async function boot() {
   const reveal = await warmUp();
   app.show('title');
   title.enter();
+  // Records kept before there were achievements earn theirs now, quietly: the medal on the title lights up.
+  if (checkFeats(meta, null, [], { open: isOpen, when: today() }).length) saveMeta();
+  S.markFeats();
   reveal();
   wireOffline();
   if (LOCAL) window.popcade = { app, play, shop, title, E, S, meta, saveMeta }; // for testing

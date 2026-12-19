@@ -76,7 +76,7 @@ const climb = (n) => (n < 12 ? n : 7 + ((n - 7) % 5));
 /** A bubble popping: the pitch jumps up in a blink. */
 const bloop = (f, { wait = 0, v = 0.2, decay = 0.07 } = {}) => { tone({ f: f * 0.55, to: f * 1.25, glide: 0.035, wait, decay, v }); hiss({ f: 4200, q: 1.5, wait, decay: 0.014, v: v * 0.45 }); };
 /** One bar of a toy xylophone. */
-const bell = (f, { wait = 0, v = 0.15, decay = 0.28 } = {}) => { tone({ f, wait, decay, v }); tone({ f: f * 3.98, wait, decay: decay * 0.28, v: v * 0.3 }); tone({ f: f * 9.1, wait, decay: 0.03, v: v * 0.12 }); };
+const bell = (f, { wait = 0, v = 0.15, decay = 0.28 } = {}) => { tone({ f, wait, decay, v }); tone({ f: f * 3.98, wait, decay: decay * 0.28, v: v * 0.3 }); tone({ f: Math.min(f * 9.1, 16000), wait, decay: 0.03, v: v * 0.12 }); }; // the click stays where speakers can play it
 const kick = (v = 0.5, wait = 0) => tone({ f: 190, to: 46, glide: 0.09, wait, decay: 0.2, v });
 const clap = (v = 0.3, wait = 0) => { for (const d of [0, 0.012, 0.026]) hiss({ f: 1500, q: 0.9, wait: wait + d, decay: 0.07, v }); };
 const chord = (notes, { wait = 0, v = 0.09, decay = 0.5, gap = 0, base = 523.25 } = {}) => notes.forEach((n, i) => bell(note(n, base), { wait: wait + i * gap, v, decay }));
@@ -112,7 +112,8 @@ export const sound = {
     hiss({ f: 600, to: 5200, q: 0.8, attack: 0.03, decay: 0.2, v: 0.12 });
     chord([0, 2, 4, 5, 7].slice(0, Math.min(5, n + 1)), { v: 0.08, decay: 0.45, base: 261.6 });
   },
-  square(step) { const f = note(climb(step)); bloop(f, { v: 0.15 }); bell(f, { v: 0.085, decay: 0.16 }); },
+  /** `lift`: in a combo fever every pop sits a step higher. */
+  square(step, lift = 0) { const f = note(climb(step) + lift); bloop(f, { v: 0.15 }); bell(f, { v: 0.085, decay: 0.16 }); },
   tile(kind, step) {
     if (kind === 'times') { kick(0.28); bell(note(step + 3), { v: 0.14 }); bell(note(step + 5), { wait: 0.055, v: 0.14, decay: 0.34 }); hiss({ f: 1800, to: 6400, q: 0.8, attack: 0.03, decay: 0.14, v: 0.06 }); } else if (kind === 'coin') this.coin();
     else if (kind === 'points') { bell(note(step), { v: 0.15 }); bloop(note(step, 261.6), { v: 0.1 }); } else { bell(note(step + 2), { v: 0.14 }); tone({ f: note(step + 2, 261.6), decay: 0.12, v: 0.06, type: 'square' }); }
@@ -147,6 +148,43 @@ export const sound = {
   flip(i) { hiss({ f: 3000, q: 1.4, decay: 0.05, v: 0.2 }); bell(note(4 + i * 2), { wait: 0.06, v: 0.12 }); },
   level(step = 0) { [4, 5, 7, 9].forEach((n, i) => bell(note(n + step), { wait: i * 0.06, v: 0.13, decay: 0.3 })); },
   boss() { [[0, 130], [0.16, 130], [0.32, 155], [0.52, 98]].forEach(([wait, f]) => { tone({ f, wait, decay: 0.2, v: 0.16, type: 'square' }); kick(0.4, wait); }); },
+  /** One clear beat the whole goal: the score catches fire. */
+  fire() {
+    hiss({ type: 'lowpass', f: 300, to: 2600, q: 0.6, attack: 0.12, decay: 0.5, v: 0.34 });
+    for (let i = 0; i < 9; i++) hiss({ f: 1800 + Math.random() * 3200, q: 3, wait: 0.05 + i * 0.06 + Math.random() * 0.04, decay: 0.02, v: 0.09 });
+    kick(0.45, 0.04);
+    chord([0, 4, 7, 9], { wait: 0.1, v: 0.07, gap: 0.04, decay: 0.5, base: 392 });
+  },
+  /** The goal on the very last tray: a heartbeat, the fanfare, and a whistle on top. */
+  clutch() {
+    kick(0.7); kick(0.5, 0.13);
+    setTimeout(() => this.goal(), 190);
+    hiss({ f: 800, to: 7000, q: 1.2, attack: 0.2, wait: 0.2, decay: 0.2, v: 0.12 });
+    chord([7, 9, 12, 14], { wait: 1, v: 0.09, gap: 0.05, decay: 0.7 });
+  },
+  /** A combo of 5 starts a fever. */
+  fever() {
+    hiss({ f: 500, to: 6000, q: 0.7, attack: 0.18, decay: 0.24, v: 0.16 });
+    chord([0, 2, 4, 7, 9, 12], { wait: 0.1, v: 0.07, gap: 0.035, decay: 0.35, base: 659.25 });
+  },
+  /** A boss talking: a few quick blips, one per word. */
+  babble(words = 4) {
+    for (let i = 0; i < Math.min(words, 7); i++) {
+      const f = 150 + Math.random() * 120;
+      tone({ f, to: f * (0.8 + Math.random() * 0.5), glide: 0.06, wait: i * 0.085, decay: 0.06, v: 0.1, type: 'square' });
+    }
+  },
+  /** A beaten boss bursts. */
+  bossPop() {
+    bloop(240, { v: 0.3 }); hiss({ f: 2400, q: 0.9, decay: 0.12, v: 0.3 }); kick(0.5);
+    tone({ f: 620, to: 180, glide: 0.4, wait: 0.08, decay: 0.42, v: 0.11, type: 'triangle' });
+  },
+  /** An achievement. */
+  achieve() {
+    [0, 2, 4, 7, 9].forEach((n, i) => bell(note(n + 5), { wait: i * 0.055, v: 0.11, decay: 0.32 }));
+    bell(note(12), { wait: 0.3, v: 0.12, decay: 0.8 });
+    hiss({ f: 5200, q: 2, wait: 0.28, decay: 0.3, v: 0.05 });
+  },
   lose() { [5, 4, 2, 0].forEach((n, i) => { bell(note(n, 261.6), { wait: i * 0.17, v: 0.16, decay: 0.4 }); tone({ f: note(n, 130.8), wait: i * 0.17, decay: 0.18, v: 0.08, type: 'triangle' }); }); },
 };
 

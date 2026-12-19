@@ -5,7 +5,7 @@
 // for an animation and an animation can always be skipped.
 import * as E from './engine.js';
 import { FONT, INK, PAINT, PIC, blockCanvas, bulbSpots, paintCabinet, paintEyes, paintOf, square, star, target } from './art.js';
-import { ALL_COLORS, BOOSTER, COLORS, EFFECT, PATTERN, levelName } from './content.js';
+import { ALL_COLORS, BOOSTER, BOSS_TALK, COLORS, EFFECT, PATTERN, levelName } from './content.js';
 import { calm, clamp, coinArt, out, rnd, spring } from './fx.js';
 import { icon, sticker, stickerImage } from './icons.js';
 import { SHAPES } from './shapes.js';
@@ -17,6 +17,8 @@ import { $, bump, fillShelf, fmt, fmtBoost, middle, move, toast, wireShelf } fro
 const FRAME = 14;           // the strip of bulbs around the board, in CSS pixels
 const LIFT = 58;            // gap between a finger and the block above it
 const REACH = 0.24;         // the block travels this much further than the finger, going up
+const FEVER = 5;            // from this combo on the board glows and the pops climb
+const HALO = 22;            // how far the fever glow reaches past the board, in CSS pixels
 
 const SHOUT = {             // the colors of the burst behind each pattern's name
   single: ['#1eb2ff', '#a8ecff'], double: ['#2fc94d', '#b8ff9a'], cross: ['#ff8d1a', '#ffe08a'],
@@ -65,6 +67,11 @@ export class Play {
     this.g = this.node.board.getContext('2d');
     this.tg = this.node.tray.getContext('2d');
     this.plate = document.createElement('canvas');
+    // The fever glow: the board's outline, blurred, behind the board. Drawn when the fever starts.
+    this.halo = document.createElement('canvas');
+    this.halo.id = 'halo';
+    this.halo.setAttribute('aria-hidden', 'true');
+    this.node.wrap.prepend(this.halo);
     this.seq = new Sequence(() => this.settled());
     this.base = 1;            // how fast scoring plays; the settings can raise it
     this.shake = 1;           // how hard big pops shake the board, from 0 to 1
@@ -114,9 +121,12 @@ export class Play {
     this.node.hint.hidden = true;
     this.picking = null;
     this.view.born = [];
+    this.popped = this.lit = false;
+    this.burn(false);
     this.node.level.textContent = levelName(run.stage, run.round);
     const boss = run.level.quirks.length > 0;
     this.node.bossbar.hidden = !boss;
+    this.node.bossbar.classList.remove('bested');
     if (boss) this.node.bossbar.innerHTML = `${sticker(run.boss.id)}<span><b>${E.bossName(run.boss)}</b>${E.bossLines(run).join(' ')}</span>`;
     this.setScore(run.level.score);
     this.sync();
@@ -131,6 +141,7 @@ export class Play {
     this.fx.held = null;
     cancelAnimationFrame(this.counting);
     clearTimeout(this.blink);
+    this.burn(false);
     this.hint('');
   }
 
@@ -154,6 +165,7 @@ export class Play {
     this.paintHud();
     this.idleCall();
     this.paintShelf();
+    this.paintFever();
     this.wake();
   }
 
@@ -260,7 +272,7 @@ export class Play {
     const { view: v, run } = this;
     const lamps = `<span class="lamps">${Array.from({ length: E.graceSize(run) }, (_, i) => `<i class="${v.combo && i < v.grace ? 'on' : ''}"></i>`).join('')}</span>`;
     this.node.call.innerHTML = v.combo
-      ? `<span class="fat" style="color:#ffe14a">Combo ${v.combo}</span><small>${lamps} +${fmt(v.combo * E.comboStep(run))} Boost next</small>`
+      ? `<span class="fat${v.combo >= FEVER ? ' hot' : ''}" style="color:#ffe14a">Combo ${v.combo}</span><small>${lamps} +${fmt(v.combo * E.comboStep(run))} Boost next</small>`
       : `<span class="fat">No combo</span><small>${lamps} Clear a line</small>`;
     this.node.eq.classList.add('rest');
     this.setEq(0, 0);
@@ -344,7 +356,98 @@ export class Play {
     this.paintPlate();
     this.box = null;
     this.fitted = this.room();
+    this.paintFever();
     this.wake();
+  }
+
+  // ============================================================ big moments
+
+  /** From a combo of 5 the board glows, hotter as the combo grows, until the combo breaks. */
+  paintFever() {
+    const { halo, view: v, node } = this;
+    const on = v.combo >= FEVER && this.run?.phase !== 'over' && !!this.cell;
+    // Gold, then orange, then every color in turn: colors that stand out against the sky.
+    const heat = !on ? -1 : v.combo >= 12 ? 2 : v.combo >= 8 ? 1 : 0;
+    halo.classList.toggle('on', on);
+    halo.classList.toggle('rainbow', heat === 2);
+    node.wrap.classList.toggle('fever', on);
+    if (!on) return;
+    const key = `${this.fitted}|${heat}|${this.plate.width}x${this.plate.height}`;
+    if (this.haloKey === key) return;
+    this.haloKey = key;
+    const { plate, dpr } = this;
+    const m = Math.round(HALO * dpr);
+    const color = ['#ffd23a', '#ff7a1a', '#ff3d9a'][heat];
+    halo.width = plate.width + m * 2;
+    halo.height = plate.height + m * 2;
+    halo.style.width = `${halo.width / dpr}px`;
+    halo.style.height = `${halo.height / dpr}px`;
+    // The board's outline in the glow's color, whatever the map's shape.
+    const ink = (this.haloInk ||= document.createElement('canvas'));
+    ink.width = plate.width;
+    ink.height = plate.height;
+    const s = ink.getContext('2d');
+    s.drawImage(plate, 0, 0);
+    s.globalCompositeOperation = 'source-in';
+    s.fillStyle = color;
+    s.fillRect(0, 0, ink.width, ink.height);
+    const g = halo.getContext('2d');
+    g.clearRect(0, 0, halo.width, halo.height);
+    g.shadowColor = color;
+    // A wide soft glow, each pass brighter...
+    g.shadowBlur = m * 0.9;
+    for (let i = 0; i < 3; i++) g.drawImage(ink, m, m);
+    // ...and a bright rim hugging the frame.
+    g.shadowBlur = m * 0.3;
+    const rim = Math.max(2, Math.round(3.5 * dpr));
+    for (let a = 0; a < 8; a++) g.drawImage(ink, m + Math.round(Math.cos(a * Math.PI / 4) * rim), m + Math.round(Math.sin(a * Math.PI / 4) * rim));
+  }
+
+  /** The score on fire. `on` false puts it out at once. */
+  burn(on = true) {
+    const { goalbar, score } = this.node;
+    clearTimeout(this.burning);
+    for (const node of [goalbar, score]) node.classList.remove('fire');
+    if (!on) return;
+    void goalbar.offsetWidth; // start the flicker again
+    for (const node of [goalbar, score]) node.classList.add('fire');
+    this.burning = setTimeout(() => this.burn(false), 2500);
+  }
+
+  /** One clear beat the whole goal: the score bar catches fire, as a hand does in Balatro. */
+  ignite() {
+    const box = this.node.goalbar.getBoundingClientRect();
+    this.fx.fire(box.left + 8, box.top + box.height * 0.55, box.width - 16, { life: 2.3 });
+    this.burn();
+    sound.fire();
+    buzz.go([20, 30, 50]);
+    if (this.lit) return;
+    this.lit = true; // the words once a level; the fire every time
+    this.fx.label(innerWidth / 2, box.bottom + 24, 'One shot!', { size: 32, colors: ['#fff3b0', '#ff8a1a'], life: 1.3, rise: 16, tilt: -0.06, wait: 90 });
+  }
+
+  /** The boss is beaten: its sticker bursts, and it has a last word. */
+  bossPop(fast) {
+    const bar = this.node.bossbar;
+    if (bar.hidden || this.popped) return;
+    this.popped = true;
+    const pic = $('.sticker', bar);
+    const words = $('span', bar);
+    const line = BOSS_TALK[this.run.boss.id]?.[1];
+    if (line && words) words.innerHTML = `<b>${E.bossName(this.run.boss)}</b><q>${line}</q>`;
+    bar.classList.add('bested');
+    if (fast || !pic) return;
+    if (calm()) { pic.style.opacity = 0; return; }
+    move(pic, [{ transform: 'none' }, { transform: 'scale(1.4) rotate(-14deg)', offset: 0.4 }, { transform: 'scale(1.55) rotate(10deg)', offset: 0.72 }, { transform: 'scale(0)', opacity: 0 }], { duration: 560, easing: 'ease-in', fill: 'forwards' });
+    setTimeout(() => {
+      if (this.root.hidden) return;
+      const [x, y] = middle(pic);
+      this.fx.cubes(x, y, 44, 4, 12, 1.1);
+      this.fx.stars(x, y, 14, { power: 1.3, size: 20, five: true });
+      this.fx.ring(x, y, 10, 80, { width: 10, color: '#fff' });
+      sound.bossPop();
+      buzz.go([30, 20, 40]);
+    }, 500);
   }
 
   /** Middle of a square, in page coordinates. */
@@ -986,7 +1089,7 @@ export class Play {
     this.seq.flush();
     const events = make();
     if (!events) return false;
-    this.app.save();
+    this.app.save(events);
     this.seq.speed = this.base;
     this.notice('');
     this.node.choice.hidden = true;
@@ -1277,7 +1380,8 @@ export class Play {
       this.view.combo = e.combo;
       this.view.grace = e.grace;
       this.idleCall();
-      if (!fast && had > 1) { const [x, y] = middle(this.node.call); this.fx.label(x, y, 'Combo lost', { size: 22, colors: ['#d7deff', '#9fb0ea'], rise: -18 }); sound.back(); }
+      this.paintFever();
+      if (!fast && had > 1) { const [x, y] = middle(this.node.call); this.fx.label(x, y, had >= FEVER && e.combo < FEVER ? 'Fever over' : 'Combo lost', { size: 22, colors: ['#d7deff', '#9fb0ea'], rise: -18 }); sound.back(); }
     });
   }
 
@@ -1285,12 +1389,22 @@ export class Play {
     const n = e.rows.length + e.cols.length;
     this.step(n >= 3 ? 190 : 130, (fast) => {
       const { view: v, css, fx, map } = this;
+      const had = v.combo;
       v.combo = e.combo;
       v.grace = e.grace;
       this.beat = this.chain = 0;
       this.setCall(PATTERN[e.pattern].name, `Level ${e.level}${e.comboBoost ? ` · combo +${fmt(e.comboBoost)}` : ''}`);
       this.setEq(e.points, e.boost);
+      this.paintFever();
       if (fast) return;
+      if (e.combo >= FEVER && had < FEVER) {
+        // The fever starts: the words go by the combo, away from the pattern's name on the board.
+        const [cx, cy] = middle(this.node.call);
+        fx.label(cx, cy - 4, 'Fever!', { size: 34, colors: ['#fff6b0', '#ff7a1a'], life: 1.2, rise: 24, tilt: -0.08, wait: 160 });
+        fx.stars(cx, cy, 10, { power: 1.1, size: 16, five: true, colors: PAINT.map((p) => p.lite) });
+        sound.fever();
+        buzz.go([14, 24, 14]);
+      }
       this.box = this.node.board.getBoundingClientRect();
       this.goals = { points: middle(this.node.points), boost: middle(this.node.boost) };
       const { left, top } = this.box;
@@ -1351,7 +1465,7 @@ export class Play {
         fx.cubes(x, y, css, cell.c, many ? 3 : 4, 1 + Math.min(0.5, clear.last.size * 0.015));
         fx.stars(x, y, many ? 1 : 2, { size: 15, power: 1.1 });
       }
-      if (clear.ms > 24 || beat % 2 === 0) sound.square(beat);
+      if (clear.ms > 24 || beat % 2 === 0) sound.square(beat, v.combo >= FEVER ? Math.min(3, v.combo - FEVER + 1) : 0); // fever: up to 3 steps higher
       const land = () => this.setEq(e.points, e.boost, no, 0.1);
       const { points, boost } = this.goals;
       fx.orb(x, y, ...points, { color: cell ? paintOf(cell.c).lite : '#fff', size: 17, done: land });
@@ -1419,6 +1533,7 @@ export class Play {
       move(this.node.boost, [{ transform: 'none' }, { transform: 'translateX(12px) rotate(3deg)' }], { duration: 110, easing: 'ease-out' });
     });
     const share = e.gain / this.run.level.goal;
+    const oneShot = e.gain > 0 && share >= 1; // this clear alone is worth the whole goal
     this.step(470, (fast) => {
       const { view: v, fx } = this;
       this.box = null;
@@ -1438,7 +1553,11 @@ export class Play {
       fx.stars(x, y, 12 + Math.round(share * 16), { power: 1.5 + share, size: 20, five: share > 0.2 });
       const size = clamp(36 + Math.log10(1 + share * 12) * 28, 36, 66);
       const [tx, ty] = middle(this.node.score);
-      fx.number(clamp(x, 0, innerWidth), y + 4, `+${fmt(e.gain)}`, tx, ty, { size, wait: 0.34, fly: 0.2, done: () => { fx.ring(tx, ty, 20, 110, { color: '#ffe14a', width: 10 }); fx.stars(tx, ty, 10, { power: 1.4 }); } });
+      fx.number(clamp(x, 0, innerWidth), y + 4, `+${fmt(e.gain)}`, tx, ty, { size, wait: 0.34, fly: 0.2, done: () => {
+        fx.ring(tx, ty, 20, 110, { color: oneShot ? '#ff8a1a' : '#ffe14a', width: 10 });
+        fx.stars(tx, ty, 10, { power: 1.4 });
+        if (oneShot && !this.root.hidden) this.ignite();
+      } });
       setTimeout(() => sound.fly(), 300);
       sound.slam(share * 1.5);
       this.punch(2 + share * 9);
@@ -1850,25 +1969,39 @@ export class Play {
     });
   }
 
-  on_hit() {
-    this.step(1150, (fast) => {
+  /** The goal is reached. On the very last tray that is a Clutch, with its own words and sound. */
+  on_hit(e) {
+    const clutch = e.spare === 0;
+    this.step(clutch ? 1400 : 1150, (fast) => {
+      this.bossPop(fast);
       if (fast) return;
       const now = performance.now();
-      this.party = now + 2600;
+      this.party = now + (clutch ? 3000 : 2600);
       this.view.board.forEach((cell, i) => { if (cell) this.start('hop', i, 520, { wait: (this.map.h - 1 - E.rowOf(i) + E.colOf(i)) * 42 }); });
-      this.fx.boom(...this.center(), 'Goal!', { color: '#ffb31a', lite: '#fff6a8', size: 72, life: 1.35 });
-      this.fx.confetti(110);
-      this.fx.flash(0.35);
-      this.punch(9);
+      if (clutch) {
+        this.fx.boom(...this.center(), 'Clutch!', { sub: 'Goal on your last tray', color: '#ff3d7f', lite: '#ffd0e2', size: Math.min(70, innerWidth / 5.6), life: 1.7 });
+        this.fx.confetti(150);
+        this.fx.flash(0.45);
+        this.punch(10);
+        sound.clutch();
+        buzz.go([50, 60, 50, 120, 30, 40, 80]);
+      } else {
+        this.fx.boom(...this.center(), 'Goal!', { color: '#ffb31a', lite: '#fff6a8', size: 72, life: 1.35 });
+        this.fx.confetti(110);
+        this.fx.flash(0.35);
+        this.punch(9);
+        sound.goal();
+        buzz.go([30, 40, 30, 40, 80]);
+      }
       bump(this.node.goalbar, 1.06, 380);
-      sound.goal();
-      buzz.go([30, 40, 30, 40, 80]);
     });
   }
 
   /** Twice the goal: the biggest moment in the game. */
-  on_superpop() {
+  on_superpop(e) {
+    const clutch = e.spare === 0;
     this.step(1750, (fast) => {
+      this.bossPop(fast);
       if (fast) return;
       const now = performance.now();
       const { fx, node: n } = this;
@@ -1876,7 +2009,7 @@ export class Play {
       this.view.board.forEach((cell, i) => { if (cell) this.start('hop', i, 560, { wait: Math.hypot(E.rowOf(i) - (this.map.h - 1) / 2, E.colOf(i) - (this.map.w - 1) / 2) * 75 }); });
       const [x, y] = this.center();
       for (let k = 0; k < 5; k++) fx.ring(x, y, 20, 210 + k * 40, { width: 20, life: 0.6, wait: k * 110, color: PAINT[k].lite });
-      fx.boom(x, y, 'Superpop!', { sub: 'Goal doubled', color: '#a34ffc', lite: '#ff9ad2', size: Math.min(58, innerWidth / 6.6), life: 1.9 });
+      fx.boom(x, y, 'Superpop!', { sub: clutch ? 'Clutch! On your last tray' : 'Goal doubled', color: '#a34ffc', lite: '#ff9ad2', size: Math.min(58, innerWidth / 6.6), life: 1.9 });
       for (let k = 0; k < 3; k++) {
         setTimeout(() => {
           if (this.root.hidden) return;

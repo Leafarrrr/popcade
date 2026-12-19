@@ -46,6 +46,14 @@ After every level there is something new on the shelves:
 
 There are 177 crowns in 15 builds, from common Bricks to rare Monuments, plus 11 Blockprints, 19 boosters, 6 block effects and 18 bosses. The daily run is the same for everyone, map included.
 
+### Big moments and achievements
+
+- A clear that beats the whole goal by itself sets the score on fire: a **One shot**.
+- Reaching the goal on your last tray is a **Clutch**.
+- From a 5 combo the board glows and the pops climb higher: that's a **Fever**, and it lasts until the combo breaks.
+- Every boss has something to say when it shows up, and pops when you beat it.
+- 38 **achievements**, from your first pop to winning with the Gold Token. The medal on the title screen lists them. They change nothing in the game: they're there to chase.
+
 ## Run it on a computer
 
 There is no build step. With [Node](https://nodejs.org) installed:
