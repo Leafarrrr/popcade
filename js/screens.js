@@ -11,7 +11,7 @@ import { MAP, MAPS } from './maps.js';
 import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
 import { SPEEDS, dailyText, eraseAll, isOpen, loadRun, meta, saveMeta, today, topToken } from './store.js';
-import { BUILDS, TIERS, TILE, TILES } from './tiles.js';
+import { BUILDS, TILE, TILES } from './tiles.js';
 import { $, $$, bump, buildTags, chip, closeCover, closeSheet, coverOpen, fmt, fmtBoost, middle, move, openCover, openSheet, plural, toast, words } from './ui.js';
 
 const when = (run) => levelName(run.stage, run.round);
@@ -387,10 +387,10 @@ export function victory(app) {
 const byKind = (a, b) => SHAPES[a.shape].size - SHAPES[b.shape].size || a.shape.localeCompare(b.shape) || a.color - b.color;
 const nameOf = (p) => `${COLORS[p.color]} ${SHAPES[p.shape].name.toLowerCase()}`;
 
-/** Your blocks, patterns and Superpowers. In the shop this is also where a block can be removed. */
+/** Your blocks, patterns and Blockprints. In the shop this is also where a block can be removed. */
 export function bag(app, { back = () => app.refresh(), tab = 'blocks', again = false } = {}) {
   const { run } = app;
-  const tabs = [['blocks', 'Blocks'], ['patterns', 'Patterns'], ['powers', 'Powers']];
+  const tabs = [['blocks', 'Blocks'], ['patterns', 'Patterns'], ['powers', 'Blockprints']];
   const body = { blocks: bagBlocks, patterns: bagPatterns, powers: bagPowers }[tab];
   const paper = openSheet('Your bag', `<div class="tabs">${tabs.map(([id, name]) => `<button data-do="tab" data-arg="${id}" aria-pressed="${id === tab}">${name}</button>`).join('')}</div><div class="body"></div>`, {
     onDismiss: back, cls: `tall ${again ? 'still' : ''}`,
@@ -459,8 +459,8 @@ function bagPowers(app, box) {
   const { run } = app;
   const mine = POWERS.filter((p) => run.powers[p.id]);
   box.innerHTML = mine.length
-    ? `<p class="lead">Superpowers last the whole run.</p><div class="scroll">${mine.map((p) => `<div class="pat power"><span class="pic">${sticker(p.id)}</span><span><b>${p.name}${run.powers[p.id] > 1 ? ` ×${run.powers[p.id]}` : ''}</b><small>${words(POWER[p.id].text)}</small></span></div>`).join('')}</div>`
-    : `<div class="empty"><span class="pic">${sticker('turbo')}</span><p>No Superpowers yet.<br>The shop has a new one in every stage.</p></div>`;
+    ? `<p class="lead">Blockprints last the whole run.</p><div class="scroll">${mine.map((p) => `<div class="pat power"><span class="pic">${sticker(p.id)}</span><span><b>${p.name}${run.powers[p.id] > 1 ? ` ×${run.powers[p.id]}` : ''}</b><small>${words(POWER[p.id].text)}</small></span></div>`).join('')}</div>`
+    : `<div class="empty"><span class="pic">${sticker('turbo')}</span><p>No Blockprints yet.<br>The shop has a new one in every stage.</p></div>`;
 }
 
 /** Why a crown you tap can't go right now. */
@@ -493,7 +493,7 @@ export function tileSheet(app, uid, again = false) {
     closeSheet();
     app.play.tapCrown(uid);
   };
-  const paper = openSheet(def.name, `<div class="hero">${chip(tile.id, `t${def.tier}`)}<span class="kind t${def.tier}">${TIERS[def.tier]} crown</span>${buildTags(def)}</div><p class="big">${words(E.tileText(tile, run))}</p>
+  const paper = openSheet(def.name, `<div class="hero">${chip(tile.id, `t${def.tier}`)}${buildTags(def, true, true)}</div><p class="big">${words(E.tileText(tile, run))}</p>
     ${held ? `<p class="held"><span class="pic"></span>Holding: ${nameOf(held)}</p>` : ''}
     ${def.tap && !tile.lent ? `<button class="candy go ${how ? '' : 'off'}" data-do="tap" data-quiet><span>${(how || def.tap).word}</span></button>` : ''}
     ${tile.lent ? '<p class="lead">Snatcher has it. You get it back after this level.</p>' : ''}
@@ -710,7 +710,7 @@ export function book() {
     sound.tap();
     const { tile, boss } = chosen.dataset;
     const d = tile ? TILE[tile] : bosses.find((b) => b.id === boss);
-    $('.foot', paper).innerHTML = `<p><b>${d.name}<span class="kind ${tile ? `t${d.tier}` : ''}">${tile ? TIERS[d.tier] : 'Boss'}</span></b>${tile ? buildTags(d) : ''}${words(tile ? d.text({ n: d.n ?? 0 }) : d.book || d.text)}</p>`;
+    $('.foot', paper).innerHTML = `<p><b>${d.name}${tile ? '' : '<span class="kind">Boss</span>'}</b>${tile ? buildTags(d, true, true) : ''}${words(tile ? d.text({ n: d.n ?? 0 }) : d.book || d.text)}</p>`;
   };
   paper.addEventListener('click', (e) => { if (!e.target.closest('.foot')) choose(e.target.closest('.wall button')); });
   choose(null);
@@ -726,7 +726,7 @@ export function help(back = () => {}) {
     ['coinflip', 'Chaos', 'Chaos Packs hold wilder boosters, and some of them have a catch: a Coin Flip can halve your score, and a Jackpot costs a tray. Read the card before you take one.'],
     ['doubleup', 'Goals', 'Reach the goal before your trays run out. Then cash in, with 1 coin for every unused tray, or keep going: double the goal is a Superpop and wins a booster. Your run is safe either way.'],
     ['trophy', 'Crowns', 'Crowns do something on every pop, from left to right along your shelf. Each one belongs to a build, a way to play, and crowns of the same build work together. They come as Bricks, Stacks, Towers and, once in a while, a Monument. Some you tap to use: tap a crown to read about it.'],
-    ['magnet', 'The shop', 'The two cards on top are mostly crowns, now and then an effect, a pattern or a booster. Can’t afford one yet? Hold it for 1 coin and it waits for you in the next shop. The Superpower lasts the whole run.'],
+    ['magnet', 'The shop', 'The two cards on top are mostly crowns, now and then an effect, a pattern or a booster. Can’t afford one yet? Hold it for 1 coin and it waits for you in the next shop. The Blockprint lasts the whole run.'],
     ['pack', 'Packs', 'A pack lets you pick a block, an effect, a pattern to level up, a booster, a crown or a chaos booster. A Chunk pack shows 5 to pick from, and a Cluster pack lets you take 2 of its 5. A Crown Pack opens even with a full shelf: sell a crown to make room.'],
     ['slimeball', 'Bosses', 'The third level of every stage is a boss with a trick up its sleeve. Beat the Block King in stage 7 to win the run.'],
     ['token', 'Maps and tokens', 'Every run starts with a map and a token. Maps are boards with their own shape and rules, and more of them open as you get further. Each token makes the game harder. Every map starts with only the White Token: win a run with the hardest token you have on a map to open the next one there.'],

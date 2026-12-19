@@ -161,7 +161,7 @@ export const SHOP_LEAN = 1 / 3;        // how often a crown card comes from a bu
 export const MONUMENT_CHANCE = 1 / 40; // each crown in a Crown Pack; the shop's cards never show one
 export const HOLD_PRICE = 1;           // to keep a shop card for the next shop
 
-// ---------------------------------------------------------------- superpowers (last the whole run)
+// ---------------------------------------------------------------- blockprints (last the whole run)
 
 export const POWERS = [
   { id: 'extratray', name: 'Extra Tray', max: 2, w: 8, text: '[k:+1 tray] every level.' },
