@@ -142,7 +142,7 @@ export const STICKERS = {
     <path d="M19 38.5h26c-1 8-7 11.5-13 11.5s-12-3.5-13-11.5z" fill="#2f4d00"/><path d="M23 38.5h6l-3 5zM35 38.5h6l-3 5z" fill="${W}"/><path d="M26 47.5c3-3 9-3 12 0-3.5 2.6-8.5 2.6-12 0z" fill="#ff7a9a"/>
     ${shine('M15 20c2-3 4-5 7-6', 3)}`,
 
-  // ---------------------------------------------------------- superpowers
+  // ---------------------------------------------------------- blockprints
   extratray: `${[[6, R, Rd], [24, Y, Yd], [42, G, Gd]].map(([x, c, d]) => `<rect x="${x}" y="11" width="16" height="17" rx="4" fill="${d}"/><rect x="${x}" y="11" width="16" height="14.5" rx="4" fill="${c}"/>`).join('')}
     <path d="M4 31h56l-5 10H9z" fill="${P}"/>${line('M32 46v12M26 52h12', Gd, 5.5)}`,
   swapper: ARROWS.replace('%a', B).replace('%b', R),
@@ -296,7 +296,7 @@ export const STICKERS = {
     ${fringe(9, 40, 41, 9, B)}${fringe(9, 34, 41, 9, G)}${fringe(9, 28, 41, 9, Y)}${fringe(10, 23, 38, 8, R)}
     <path d="M39 12L35-1l9 5 4 8z" fill="${P}"/>${fringe(37, 18, 14, 9, P)}${fringe(37, 13, 24, 9, PK)}${fringe(37, 7, 21, 9, O)}${dot(47.5, 13, 2.4, K)}${dot(48.2, 12.2, 0.8, W)}<rect x="55" y="12" width="7.5" height="9" rx="3" fill="${PKl}"/>${dot(60, 15.5, 1.1, PKd)}`,
 
-  // ---------------------------------------------------------- one more superpower
+  // ---------------------------------------------------------- one more blockprint
   belt: `<path d="M0 26c20 5 44 5 64 0v13c-20 5-44 5-64 0z" fill="${Od}"/><path d="M0 26c20 5 44 5 64 0v8c-20 5-44 5-64 0z" fill="${O}"/>
     <rect x="5" y="24" width="15" height="27" rx="5" fill="${Bd}"/><rect x="5" y="24" width="15" height="24" rx="5" fill="${B}"/><rect x="3" y="22" width="19" height="11" rx="4" fill="${Bl}"/>${dot(12.5, 33, 2.3, Y)}
     <rect x="44" y="24" width="15" height="27" rx="5" fill="${Gd}"/><rect x="44" y="24" width="15" height="24" rx="5" fill="${G}"/><rect x="42" y="22" width="19" height="11" rx="4" fill="${Gl}"/>${dot(51.5, 33, 2.3, Y)}

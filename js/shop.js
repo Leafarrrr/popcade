@@ -1,4 +1,4 @@
-// The shop: two cards, one superpower, two packs. Also the pack-opening show.
+// The shop: two cards, one blockprint, two packs. Also the pack-opening show.
 import * as E from './engine.js';
 import { PAINT, blockCanvas, patternCanvas, squareCanvas } from './art.js';
 import { BOOSTER, CHAOS_IDS, COLORS, EFFECT, HOLD_PRICE, PATTERN, POWER, levelName, packName, packText } from './content.js';
@@ -8,7 +8,7 @@ import { art, paintTitles, sparkles } from './looks.js';
 import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
 import { BUILD, TIERS, TILE } from './tiles.js';
-import { $, $$, bump, buildTags, chip, closeCover, colorsOf, fillShelf, fmt, middle, move, openCover, tag, toast, wire, wireShelf, words } from './ui.js';
+import { $, $$, bump, buildTags, chip, closeCover, closeSheet, colorsOf, fillShelf, fmt, middle, move, openCover, openSheet, tag, toast, wire, wireShelf, words } from './ui.js';
 
 /** What the little label on a card says, and the colors behind its picture. */
 const CARD = {
@@ -26,6 +26,42 @@ const buildTag = (def) => {
   const [a, b = a] = def.builds.map((k) => BUILD[k].colors);
   return `<i class="what bt" style="--a:${a[0]};--b:${b[1]}">${buildOf(def)}</i>`;
 };
+/**
+ * A rounded box set `inset` in from a W by H box, with corner radius `r`, and a round notch in each
+ * side: a circle of radius `n` around a point 1.4px in from the outer edge, at `cy` down. The
+ * notch is more than half a circle where that point is inside the box.
+ */
+function notched(W, H, inset, r, n, cy) {
+  const f = (v) => +v.toFixed(2);
+  const [x0, y0, x1, y1] = [inset, inset, f(W - inset), f(H - inset)];
+  const d = f(Math.sqrt(n * n - (inset - 1.4) ** 2));
+  const big = inset < 1.4 ? 1 : 0;
+  return `M${f(x0 + r)} ${y0}H${f(x1 - r)}A${r} ${r} 0 0 1 ${x1} ${f(y0 + r)}V${f(cy - d)}A${n} ${n} 0 ${big} 0 ${x1} ${f(cy + d)}V${f(y1 - r)}A${r} ${r} 0 0 1 ${f(x1 - r)} ${y1}H${f(x0 + r)}A${r} ${r} 0 0 1 ${x0} ${f(y1 - r)}V${f(cy + d)}A${n} ${n} 0 ${big} 0 ${x0} ${f(cy - d)}V${f(y0 + r)}A${r} ${r} 0 0 1 ${f(x0 + r)} ${y0}Z`;
+}
+
+/**
+ * The blockprint ticket's frame, drawn to its size with the mockup's numbers: a navy rim 2.6px
+ * wide round a notched box, a lip under it with a thin brown edge, and a dashed line inside that
+ * bends round the notches. The yellow face is cut to the shape inside the rim. A long name shrinks to fit.
+ */
+function drawTicket(node) {
+  const W = node.offsetWidth;
+  const H = node.offsetHeight;
+  if (!W || !H) return;
+  const cy = H / 2 + 0.4;
+  const rim = notched(W, H, 0, 15, 11.8, cy);
+  const ink = '#14184a';
+  $('.frame', node).innerHTML = `<path d="${rim}" transform="translate(0 5.6)" fill="${ink}"/><path d="${rim}" transform="translate(0 1)" fill="#a8744c"/><path d="${rim}" fill="${ink}"/>`;
+  const face = $('.face', node);
+  const clip = `path('${notched(W, H, 2.6, 12.4, 14.4, cy)}')`;
+  face.style.clipPath = clip;
+  face.style.webkitClipPath = clip;
+  $('.dash', node).innerHTML = `<path d="${notched(W, H, 7.2, 7.5, 17, cy)}" fill="none" stroke="#c4842a" stroke-width="1.9" stroke-linecap="round" stroke-dasharray="4.1 5.7"/>`;
+  const name = $('b', node);
+  const room = W - 26;
+  if (name.offsetWidth > room) name.style.fontSize = `${(parseFloat(getComputedStyle(name).fontSize) * room) / name.offsetWidth}px`;
+}
+
 /** The pack's headline, and what it says under the cards before one is chosen. */
 function packWords(pack) {
   if (pack.wish) return ['Make a wish!', 'Your Wishbone turns into the crown you pick.'];
@@ -101,7 +137,7 @@ export class Shop {
 
     const cost = E.rerollPrice(run);
     n.tiles.dataset.n = run.shop.offers.length;
-    n.tiles.innerHTML = run.shop.offers.map((o, i) => this.offer(o, i, poor(o.price))).join('') + `<div class="reroll"><button class="candy ${poor(cost) ? 'off' : ''}" data-do="reroll" data-quiet aria-label="New cards for ${cost} coins">${art('sync')}<small>Reroll</small></button>${tag(cost, poor(cost))}</div>`;
+    n.tiles.innerHTML = run.shop.offers.map((o, i) => this.offer(o, i, poor(o.price))).join('') + `<div class="reroll"><button class="candy ${poor(cost) ? 'off' : ''}" data-do="reroll" data-quiet aria-label="New cards for ${cost} coins">${art('reroll')}<small>Reroll</small></button>${tag(cost, poor(cost))}</div>`;
     // Effects and patterns are drawn on canvases, which go in once the card is there.
     run.shop.offers.forEach((o, i) => {
       const kind = E.cardKind(o);
@@ -110,8 +146,10 @@ export class Shop {
 
     const offer = run.offer;
     const price = offer ? E.powerPrice(run) : 0;
-    const power = !offer || offer.sold ? `<div class="gone">${offer ? 'New Superpower<br>next stage' : 'You have every<br>Superpower!'}</div>` : `<button class="item" data-do="look" data-arg="power" aria-label="Superpower: ${POWER[offer.id].name}, ${price} coins"><span class="ticket"><span class="face"><small>Superpower</small><span class="art">${sticker(offer.id)}</span><b>${POWER[offer.id].name}</b><i class="sheen"></i></span></span>${tag(price, poor(price))}</button>`;
+    const power = !offer || offer.sold ? `<div class="gone">${offer ? 'New Blockprint<br>next stage' : 'You have every<br>Blockprint!'}</div>` : `<button class="item" data-do="look" data-arg="power" aria-label="Blockprint: ${POWER[offer.id].name}, ${price} coins"><span class="ticket"><svg class="frame" aria-hidden="true"></svg><span class="face"><svg class="dash" aria-hidden="true"></svg><small>Blockprint</small><span class="art">${sticker(offer.id)}</span><b>${POWER[offer.id].name}</b><i class="tw s1"></i><i class="tw s2"></i><i class="tw s3"></i><i class="sheen"></i></span></span>${tag(price, poor(price))}</button>`;
     n.extras.innerHTML = power + run.shop.packs.map((p, i) => `<button class="item ${p.sold ? 'sold' : ''}" data-do="look" data-arg="pack:${i}" aria-label="${packName(p.id, p.size)}, ${p.price} coins"><span class="sway" style="--d:${-0.5 - i * 0.9}s"><span class="pack">${packArt(p.id, p.size)}</span></span>${tag(p.price, poor(p.price))}</button>`).join('');
+    const ticket = $('.ticket', n.extras);
+    if (ticket) drawTicket(ticket);
     this.paintDeck();
   }
 
@@ -146,7 +184,7 @@ export class Shop {
       uid && TILE[run.tiles.find((t) => t.uid === uid)?.id]?.tap?.when === 'any' && `<button class="candy blue small ${E.canTap(run, uid) ? '' : 'off'}" data-do="tap" data-quiet><span>${(E.canTap(run, uid) || TILE[run.tiles.find((t) => t.uid === uid).id].tap).word}</span></button>`,
     ].filter(Boolean).join('');
     const button = `<button class="candy ${sell ? 'red' : short ? 'off' : 'go'}" data-do="${sell ? 'sell' : 'buy'}" data-quiet><span>${sell ? 'Sell' : 'Buy'}</span><span>${it.price}</span>${icon('coin')}</button>`;
-    deck.innerHTML = `<div class="info"><div><h2 class="fat">${it.name}</h2><span class="kind ${it.cls}">${it.kind}</span>${it.tags || ''}<p>${words(it.text)}</p></div><div class="btns">${button}${more}</div></div>`;
+    deck.innerHTML = `<div class="info"><div><h2 class="fat">${it.name}</h2>${it.kind ? `<span class="kind ${it.cls}">${it.kind}</span>` : ''}${it.tags || ''}<p>${words(it.text)}</p></div><div class="btns">${button}${more}</div></div>`;
   }
 
   describe(what) {
@@ -160,9 +198,9 @@ export class Shop {
       if (card === 'pattern') { const lv = run.patterns[o.id]; return { name: PATTERN[o.id].name, kind: `Pattern: level ${lv} to ${lv + 1}`, cls: 'pat', text: this.tell('patterns', o.id), price: o.price }; }
       if (card === 'booster') return { name: BOOSTER[o.id].name, kind: 'Booster: one use', cls: 'boo', text: BOOSTER[o.id].text, price: o.price };
       const d = TILE[o.id];
-      return { name: d.name, kind: `${TIERS[d.tier]} crown${o.held ? ', held for you' : ''}`, cls: `t${d.tier}`, tags: buildTags(d), text: d.text({ n: d.n }), price: o.price };
+      return { name: d.name, kind: o.held ? 'Held for you' : '', cls: `t${d.tier}`, tags: buildTags(d, true, true), text: d.text({ n: d.n }), price: o.price };
     }
-    if (kind === 'power') { const d = POWER[run.offer.id]; return { name: d.name, kind: 'Superpower: lasts the whole run', cls: 'power', text: d.text, price: E.powerPrice(run) }; }
+    if (kind === 'power') { const d = POWER[run.offer.id]; return { name: d.name, kind: 'Blockprint: lasts the whole run', cls: 'power', text: d.text, price: E.powerPrice(run) }; }
     if (kind === 'pack') {
       const p = run.shop.packs[arg];
       const { take } = E.sizeOf(p);
@@ -174,7 +212,7 @@ export class Shop {
       return d && { name: d.name, kind: CHAOS_IDS.has(id) ? 'Yours. Chaos! Use it in a level.' : 'Yours. Use it in a level.', cls: CHAOS_IDS.has(id) ? 'pk-chaos' : '', text: d.text, price: 1 };
     }
     const t = run.tiles.find((x) => x.uid === Number(arg));
-    return t && { name: TILE[t.id].name, kind: `Your ${TIERS[TILE[t.id].tier]}. Drag to change the order.`, cls: `t${TILE[t.id].tier}`, tags: buildTags(TILE[t.id]), text: TILE[t.id].text(t, run), price: E.sellPrice(t, run) };
+    return t && { name: TILE[t.id].name, kind: '', cls: `t${TILE[t.id].tier}`, tags: buildTags(TILE[t.id], true, true), text: TILE[t.id].text(t, run), price: E.sellPrice(t, run) };
   }
 
   look(what) {
@@ -358,7 +396,7 @@ export class Shop {
     buzz.go(22);
   }
 
-  /** A superpower: it fills the screen, then bursts. */
+  /** A blockprint: it fills the screen, then bursts. */
   async unleash(node, id) {
     const ticket = $('.ticket', node);
     const from = ticket.getBoundingClientRect();
@@ -508,8 +546,9 @@ export class Shop {
     const many = pack.options.length > 3;
     const cards = pack.options.map((o, k) => this.card(pack.kind, o, k, many));
     const [head, first] = packWords(pack);
-    const crowns = pack.kind === 'tiles' && !pack.wish;
-    const cover = this.stage(`<h2 class="fat headline">${head}</h2><div class="fan${many ? ' many' : ''}" data-n="${cards.length}" style="--a:${a};--b:${b}"></div><div class="told">${first}</div><div class="acts"><button class="candy go off" data-do="take" data-quiet disabled><span>Take it</span></button>${pack.size === 'card' ? '' : '<button class="candy blue small" data-do="skip"><span>Skip</span></button>'}</div>${crowns ? '<div class="mine" hidden></div>' : ''}`);
+    // What needs room: a crown on the shelf, or a booster in a slot. A Wishbone's pick takes its place.
+    const sells = pack.wish ? null : pack.kind === 'tiles' ? 'tiles' : pack.kind === 'boosters' || pack.kind === 'chaos' ? 'boosters' : null;
+    const cover = this.stage(`<h2 class="fat headline">${head}</h2><div class="fan${many ? ' many' : ''}" data-n="${cards.length}" style="--a:${a};--b:${b}"></div><div class="told">${first}</div><div class="acts"><button class="candy go off" data-do="take" data-quiet disabled><span>Take it</span></button>${pack.size === 'card' ? '' : '<button class="candy blue small" data-do="skip"><span>Skip</span></button>'}</div>${sells ? '<div class="mine" hidden></div>' : ''}`);
     if (left) cover.append(left);
     const fan = $('.fan', cover);
     fan.append(...cards);
@@ -523,40 +562,58 @@ export class Shop {
     });
     for (const extra of $$('.told, .acts', cover)) move(extra, [{ transform: 'translateY(50px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 320, delay: 1150, fill: 'backwards' });
     let picked = -1;
-    let armed = null;
-    // A full shelf: the crowns you have sit under the cards, to sell one and make room.
+    // No room: your crowns or boosters sit under the cards. Tap one to see what it does, and sell it to make room.
     const mine = () => {
-      const box = crowns && $('.mine', cover);
+      const box = sells && $('.mine', cover);
       if (!box) return;
-      box.hidden = E.roomFor(this.run, 'tiles') > 0;
+      const { run } = this;
+      box.hidden = E.roomFor(run, pack.kind) > 0;
       if (box.hidden) return;
-      box.innerHTML = `<small>Your shelf is full. Tap a crown to sell it.</small><div class="own">${this.run.tiles.map((t) => `<button data-do="own" data-arg="${t.uid}" aria-label="Sell ${TILE[t.id].name}">${chip(t.id, `t${TILE[t.id].tier}`)}<span class="tag">${icon('coin')}${E.sellPrice(t, this.run)}</span></button>`).join('')}</div>`;
+      const own = (arg, what, name, pic, price) => `<button data-do="${what}" data-arg="${arg}" aria-label="${name}, sells for ${price}">${pic}<span class="tag">${icon('coin')}${price}</span></button>`;
+      box.innerHTML = sells === 'tiles'
+        ? `<small>Your shelf is full. Tap a crown to see it, or sell it.</small><div class="own">${run.tiles.map((t) => own(t.uid, 'own', TILE[t.id].name, chip(t.id, `t${TILE[t.id].tier}`), E.sellPrice(t, run))).join('')}</div>`
+        : `<small>Your booster slots are full. Tap a booster to see it, or sell it.</small><div class="own">${run.boosters.map((id, i) => own(i, 'slot', BOOSTER[id].name, chip(id, 'round'), 1)).join('')}</div>`;
     };
     mine();
+    // One of yours on a sheet over the cards: what it does, and a button to sell it.
+    const offer = (node, title, html, price, sell) => {
+      bump(node, 1.15);
+      openSheet(title, `${html}<button class="candy red" data-do="sell" data-quiet><span>Sell</span><span>${price}</span>${icon('coin')}</button>`, {
+        cls: 'sell',
+        onDismiss: () => {},
+        actions: {
+          sell: () => {
+            closeSheet();
+            const [x, y] = middle(node);
+            if (!sell()) { sound.deny(); return; }
+            this.app.save();
+            fx.cubes(x, y, 44, 1, 8);
+            fx.ring(x, y, 10, 60);
+            sound.splat();
+            sound.coin();
+            buzz.go([15, 20, 30]);
+            mine();
+          },
+        },
+      });
+    };
     this.act = {
       own: (uid, node) => {
         const tile = this.run.tiles.find((t) => t.uid === uid);
         if (!tile) return;
-        if (armed !== uid) {
-          armed = uid;
-          for (const b of $$('.mine button', cover)) b.classList.toggle('on', b === node);
-          $('.mine small', cover).innerHTML = `Tap again to sell your <b>${TILE[tile.id].name}</b>.`;
-          bump(node, 1.15);
-          return;
-        }
-        const held = this.run.boosters.length;
-        const price = E.sellTile(this.run, uid);
-        if (!price) { sound.deny(); return; }
-        this.app.save();
-        this.lostSlot(held);
-        const [x, y] = middle(node);
-        fx.cubes(x, y, 44, 1, 8);
-        fx.ring(x, y, 10, 60);
-        sound.splat();
-        sound.coin();
-        buzz.go([15, 20, 30]);
-        armed = null;
-        mine();
+        const def = TILE[tile.id];
+        offer(node, def.name, `<div class="hero">${chip(tile.id, `t${def.tier}`)}${buildTags(def, true, true)}</div><p class="big">${words(E.tileText(tile, this.run))}</p>`, E.sellPrice(tile, this.run), () => {
+          const held = this.run.boosters.length;
+          const price = E.sellTile(this.run, uid);
+          if (price) this.lostSlot(held);
+          return price;
+        });
+      },
+      slot: (i, node) => {
+        const id = this.run.boosters[i];
+        if (!BOOSTER[id]) return;
+        const chaos = CHAOS_IDS.has(id);
+        offer(node, BOOSTER[id].name, `<div class="hero">${chip(id, 'round')}<span class="kind ${chaos ? 'pk-chaos' : 'boo'}">${chaos ? 'Chaos booster, one use' : 'Booster, one use'}</span></div><p class="big">${words(BOOSTER[id].text)}</p>`, 1, () => E.sellBooster(this.run, i));
       },
       pick: (k) => {
         picked = k;
@@ -571,7 +628,7 @@ export class Shop {
       skip: () => { E.skipPack(this.run); this.app.save(); this.close(); },
       take: () => {
         if (picked < 0) return;
-        if (crowns && E.roomFor(this.run, 'tiles') <= 0) {
+        if (sells && E.roomFor(this.run, pack.kind) <= 0) {
           sound.deny();
           const box = $('.mine', cover);
           move(box, [0, -9, 8, -6, 4, 0].map((x) => ({ transform: `translateX(${x}px)` })), { duration: 320, easing: 'linear' });

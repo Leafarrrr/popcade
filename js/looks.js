@@ -165,6 +165,8 @@ const ICONS = {
   arrowback: `${stroke('M39 19L25 32l14 13', K, 19)}${stroke('M39 19L25 32l14 13', '#fff', 10)}`,
   // Two arrows chasing each other round, for Reroll
   sync: `${stroke('M15.9 36.5A17 17 0 0 1 45 21', K, 7)}<path d="M51.5 27.6L49.8 13.4 37.6 23.9z" fill="${K}" stroke="${K}" stroke-width="2.5" stroke-linejoin="round"/>${stroke('M48.1 23.5A17 17 0 0 1 19 39', K, 7)}<path d="M12.5 32.4L14.2 46.6 26.4 36.1z" fill="${K}" stroke="${K}" stroke-width="2.5" stroke-linejoin="round"/>`,
+  // The Reroll button's arrows, traced from the shop mockup: two thick arcs round one middle, each ending in a square-cornered arrowhead
+  reroll: `<path d="M6.35 27.02A26.13 26.13 0 0 1 48.8 11.98M57.65 36.98A26.13 26.13 0 0 1 15.2 52.02" fill="none" stroke="${K}" stroke-width="9.6" stroke-linecap="round"/><path d="M54.04 20.36V4.55L37 20.36zM9.96 43.64V59.45L27 43.64z" fill="${K}" stroke="${K}" stroke-width="4.27" stroke-linejoin="round"/>`,
   // The little stars either side of the shop sign
   pip: `<path d="${starPath(32, 34, 26, 0.5)}" fill="#fff4c2" stroke="#b86a00" stroke-width="6" stroke-linejoin="round"/>`,
   tick: `${stroke('M11 33l14 14 28-30', K, 15)}${stroke('M11 33l14 14 28-30', '#fff', 8)}`,

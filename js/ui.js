@@ -4,7 +4,7 @@ import { BOOSTER } from './content.js';
 import { SLOT_MOVE, isWorn, moveTile, pocketSize, shelfSize } from './engine.js';
 import { BACK, icon, painted, sticker } from './icons.js';
 import { buzz, sound } from './sound.js';
-import { BUILD, TILE } from './tiles.js';
+import { BUILD, TIERS, TILE } from './tiles.js';
 
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -47,11 +47,15 @@ export const tag = (n, poor = false) => `<span class="tag ${poor ? 'poor' : ''}"
 export const roundCls = (id) => (painted(id) ? 'round' : 'round drawn');
 export const chip = (id, cls) => `<span class="tile ${cls === 'round' ? roundCls(id) : cls}" style="${colorsOf(id)}">${sticker(id)}</span>`;
 
-/** A crown's builds as little tags in their colors, then the build it also helps. A wild crown fits any build. */
-export function buildTags(def, helps = true) {
+/**
+ * A crown's builds as little tags in their colors, then the build it also helps. A wild crown fits
+ * any build. With `rarity`, a tag of the same kind says its rarity first.
+ */
+export function buildTags(def, helps = true, rarity = false) {
   const tag = (k) => `<i class="bt" style="--a:${BUILD[k].colors[0]};--b:${BUILD[k].colors[1]}">${BUILD[k].name}</i>`;
   const list = def.builds?.length ? def.builds.map(tag).join('') : '<i class="bt wild">Wild</i>';
-  return `<span class="builds">${list}${helps && def.helps ? `<i class="bt helps">also helps ${BUILD[def.helps].name}</i>` : ''}</span>`;
+  const tier = rarity ? `<i class="bt rar t${def.tier}">Rarity: ${TIERS[def.tier]}</i>` : '';
+  return `<span class="builds">${tier}${list}${helps && def.helps ? `<i class="bt helps">also helps ${BUILD[def.helps].name}</i>` : ''}</span>`;
 }
 
 // ---------------------------------------------------------------- moving things

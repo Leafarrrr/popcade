@@ -363,8 +363,9 @@ img.art { display: block; object-fit: contain; -webkit-user-select: none; user-s
   box-shadow: 0 0 0 2.5px #0b4f49, 0 5px 0 2.5px rgba(4, 60, 54, .45);
 }
 .row > * { position: relative; z-index: 1; }
-.tag { position: absolute; left: 50%; bottom: -24px; z-index: 3; display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 12px 1px 5px; border-radius: 10px; transform: translateX(-50%); background: linear-gradient(#fff 60%, #e6ecff); color: var(--ink); font: 400 19px/1 var(--display); box-shadow: 0 0 0 2.5px var(--ink), 0 3.5px 0 2.5px var(--ink); }
-.tag .icon { width: 22px; height: 22px; vertical-align: 0; }
+/* A price tag, as in the shop mockup: white over pale blue, a coin, and the price in big letters */
+.tag { position: absolute; left: 50%; bottom: -22px; z-index: 3; display: inline-flex; align-items: center; gap: 5px; min-width: 53px; height: 28px; padding: 0 7px 0 3.1px; border-radius: 10px; transform: translateX(-50%); background: linear-gradient(#fcffff 63%, #d2ebf8 69%, #cce6f7); color: var(--ink); font: 400 22px/1 "Lilita One", var(--display); box-shadow: 0 0 0 2.35px var(--ink), 0 3.2px 0 2.35px var(--ink); }
+.tag .icon { width: 24.4px; height: 24.4px; margin-top: .7px; vertical-align: 0; }
 .tag.poor { background: #ffc9cf; color: #b3123a; }
 
 .item { display: block; flex: none; transition: transform .22s var(--bounce), filter .2s; transform-origin: 50% 100%; }
@@ -402,21 +403,49 @@ img.art { display: block; object-fit: contain; -webkit-user-select: none; user-s
 .row:is([data-n="3"], [data-n="4"]) .card b { font-size: 12.5px; }
 .row[data-n="4"] .card b { font-size: 11px; }
 .row:is([data-n="3"], [data-n="4"]) .reroll .candy { width: 52px; font-size: 25px; }
+.row:is([data-n="3"], [data-n="4"]) .reroll .candy > .art { width: 34px; height: 34px; margin-bottom: 3.85px; }
 
-.reroll { align-self: center; display: grid; justify-items: center; gap: 4px; margin-left: 2px; }
-.reroll .candy { flex-direction: column; gap: 1px; width: 74px; height: 78px; min-height: 0; padding: 0 0 2px; border-radius: 20px; color: var(--ink); }
-.reroll .candy > .art { width: 42px; height: 42px; margin: -3px 0 -4px; animation: sync 4.4s cubic-bezier(.5, 0, .3, 1) 2.4s infinite; }
-.reroll .candy > small { font: 900 14.5px/1 var(--text); letter-spacing: -.01em; color: var(--ink); }
+/* The Reroll button, as in the mockup: a yellow candy square with a glassy top and an orange lip, its price tag hanging under it */
+.reroll { position: relative; align-self: center; display: grid; justify-items: center; margin-left: 2px; }
+.reroll::before { content: ""; position: absolute; left: calc(50% + 4.35px); top: -12.25px; width: 10px; height: 10px; background: var(--twink) center / contain no-repeat; animation: tw-peak 2.4s ease-in-out .5s infinite; pointer-events: none; }
+.reroll .candy {
+  --lid: inset 0 2.5px 0 #fefdd0, inset 0 -2px 0 #ffcb82, inset 2px 0 0 rgba(255, 246, 190, .7), inset -2px 0 0 rgba(255, 246, 190, .55);
+  flex-direction: column; justify-content: flex-start; gap: 0; width: 69px; height: 76px; min-height: 0; padding: 10.5px 0 0; border-radius: 18.5px; color: var(--ink);
+  background: linear-gradient(#fffbc8, #fdf598 7.9%, #fef075 10.5%, #ffed71 13.2%, #ffe865 21%, #ffe656 29%, #ffe046 36.8%, #ffd839 44.7%, #fec626 46.6%, #fec124 52.6%, #fbb41f 65.8%, #faa71d 78.9%, #f79c19 89.5%, #f59818);
+  box-shadow: 0 0 0 2.9px var(--ink), 0 5.3px 0 #d0651a, 0 5.3px 0 2.35px var(--ink), var(--lid);
+}
+.reroll .candy:active { transform: translateY(4px); box-shadow: 0 0 0 2.9px var(--ink), 0 1.3px 0 #d0651a, 0 1.3px 0 2.35px var(--ink), var(--lid); }
+/* the shine: a white streak round the top left corner, and a dot */
+.reroll .candy::before { content: ""; position: absolute; left: 0; top: 0; width: 69px; height: 76px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 69 76'%3E%3Cpath d='M33.5 3.05H11.5C7.5 3.05 5 5.6 5 9.6v4.15' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' opacity='.95'/%3E%3Ccircle cx='41.95' cy='3.3' r='1.25' fill='%23fff'/%3E%3C/svg%3E") 0 0 / 69px 76px no-repeat; pointer-events: none; }
+.reroll .candy.off { background: rgba(255, 255, 255, .2); box-shadow: inset 0 0 0 3px rgba(255, 255, 255, .34); }
+.reroll .candy.off::before { display: none; }
+.reroll .candy > .art { width: 36px; height: 36px; margin: 0 0 1.85px; animation: sync 4.4s cubic-bezier(.5, 0, .3, 1) 2.4s infinite; }
+.reroll .candy > small { font: 400 17px/1 "Lilita One", var(--text); color: var(--ink); }
 @keyframes sync { 0%, 72% { rotate: 0deg; } 100% { rotate: 180deg; } }
+/* a sparkle that grows and turns, and is square to the page at its brightest, as in the mockup */
+@keyframes tw-peak { 0%, 100% { opacity: .12; scale: .35; rotate: -45deg; } 50% { opacity: 1; scale: 1; rotate: 0deg; } }
 .reroll .candy > .icon { filter: none; }
-.reroll .tag { position: static; transform: none; margin-top: 10px; height: 27px; font-size: 17px; }
+.reroll .tag { position: static; transform: rotate(1.8deg); margin-top: 7.65px; }
 
-.ticket { display: block; width: var(--tw); height: var(--th); filter: drop-shadow(0 0 0 var(--ink)) drop-shadow(0 4px 0 var(--ink)); }
-.ticket .face { position: relative; display: grid; grid-template-rows: auto 1fr auto; justify-items: center; height: 100%; padding: 8px 8px 9px; border-radius: 16px; overflow: hidden; background: repeating-conic-gradient(from 0deg at 50% 50%, rgba(255, 255, 255, .24) 0 7deg, rgba(255, 255, 255, 0) 7deg 18deg), radial-gradient(circle at 50% 50%, #fffbd8 0 12%, rgba(255, 251, 216, 0) 62%), linear-gradient(160deg, #ffe46b, #ffc63c 55%, #ffa92a); -webkit-mask: radial-gradient(circle at 0 50%, transparent 10px, #000 10.5px) 0 0 / 51% 100% no-repeat, radial-gradient(circle at 100% 50%, transparent 10px, #000 10.5px) 100% 0 / 51% 100% no-repeat; mask: radial-gradient(circle at 0 50%, transparent 10px, #000 10.5px) 0 0 / 51% 100% no-repeat, radial-gradient(circle at 100% 50%, transparent 10px, #000 10.5px) 100% 0 / 51% 100% no-repeat; }
-.ticket .face::before { content: ""; position: absolute; inset: 5px; border: 2.5px dashed rgba(160, 70, 0, .5); border-radius: 12px; }
-.ticket small { margin-top: 3px; padding: 4px 9px 4px; border-radius: 7px; background: #8c3a12; box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .2); font: 400 10.5px/1 var(--display); letter-spacing: .03em; color: #ffe6b0; }
-.ticket .art { width: calc(var(--th) * .49); height: calc(var(--th) * .49); align-self: center; }
-.ticket b { font-size: 15px; line-height: 1; -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; }
+/* The blockprint ticket, as in the mockup. shop.js draws its frame to its size: the notched rim with its lip, and the dashed line. */
+.ticket { position: relative; display: block; width: var(--tw); height: var(--th); }
+.ticket > .frame, .ticket .dash { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.ticket > .face { position: absolute; inset: 0; display: grid; grid-template-rows: auto 1fr auto; justify-items: center; padding: 12px 6px 18px; background: repeating-conic-gradient(from 2deg at 50% 48%, rgba(255, 255, 255, .18) 0 6deg, rgba(255, 255, 255, 0) 6deg 13deg), radial-gradient(31.5% 31.1% at 50% 45.2%, rgba(255, 248, 225, .72), rgba(255, 248, 225, .66) 50%, rgba(255, 248, 225, .33) 75%, rgba(255, 248, 225, .08) 100%, rgba(255, 248, 225, 0) 115%), linear-gradient(#fffdbe, #fcf3a7 8.9%, #fff6a8 14.8%, #fff29a 20.7%, #ffef94 26.7%, #ffeb86 29.6%, #ffe983 32.6%, #ffe87d 35.6%, #ffe679 38.5%, #fee36f 44.4%, #ffdf67 50.4%, #fedb5e 53.3%, #feda5f 56.3%, #fed657 59.3%, #ffd354 62.2%, #ffcf4e 65.2%, #fecc4b 68.1%, #fdca53 74.1%, #fbbe45 80%, #febc46 85.9%, #feba3c 88.9%, #feb738 91.9%, #feb232); }
+.ticket small { position: relative; display: grid; place-items: center; width: 92px; height: 18px; padding-top: 2px; border-radius: 6px; background: #833f2d; font: 400 11.8px/1 var(--display); color: #fff0c2; }
+.ticket .art { position: relative; align-self: center; width: 78px; height: 54px; }
+.ticket b { position: relative; font-size: 15.5px; line-height: 1; white-space: nowrap; scale: 1 1.13; translate: 0 1.4px; -webkit-text-stroke: 3.5px #5b1f1b; paint-order: stroke fill; text-shadow: 0 2.7px 0 #5b1f1b; }
+.ticket .tw { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; background: var(--twink) center / contain no-repeat; animation: tw-peak 2.2s ease-in-out infinite; }
+.ticket .tw.s1 { left: 21%; top: 37%; }
+.ticket .tw.s2 { left: 75%; top: 27.7%; width: 7px; height: 7px; animation-delay: .7s; }
+.ticket .tw.s3 { left: 77%; top: 64%; width: 8px; height: 8px; animation-delay: 1.4s; }
+/* The mockup tilts each price tag a little, this way and that, as if stuck on by hand */
+#offers > .item:nth-child(1) .tag { transform: translateX(-50%) rotate(-3deg); }
+#offers > .item:nth-child(2) .tag { transform: translateX(-50%) rotate(2.6deg); }
+#offers > .item:nth-child(3) .tag { transform: translateX(-50%) rotate(-2deg); }
+#offers > .item:nth-child(4) .tag { transform: translateX(-50%) rotate(2deg); }
+#extras > .item:nth-child(2) .tag { transform: translateX(-50%) rotate(1.9deg); }
+#extras > .item:nth-child(3) .tag { transform: translateX(-50%) rotate(-1.9deg); }
+.ticket + .tag { bottom: -24.4px; transform: translateX(-50%) rotate(-3.3deg); background: linear-gradient(#f9ffff 73%, #cfeafa 77%, #c9e4f6); }
 .sheen { position: absolute; inset: -20% auto -20% -60%; width: 34%; transform: skewX(-18deg); background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .75), transparent); animation: sheen 3.6s ease-in-out var(--d, 0s) infinite; pointer-events: none; }
 @keyframes sheen { 0%, 55% { left: -60%; } 90%, 100% { left: 130%; } }
 .gone { display: grid; place-items: center; width: var(--tw); height: calc(var(--th) - 14px); margin-bottom: 6px; border: 3px dashed rgba(255, 255, 255, .5); border-radius: 18px; font-size: 13.5px; text-align: center; color: rgba(255, 255, 255, .92); }
@@ -726,12 +755,21 @@ p.big { font-size: 17.5px; text-align: center; text-wrap: balance; }
 
 /* Tall phones have room for bigger cards */
 @media (min-height: 790px) {
-  #shop { --cw: min(130px, 33vw); --ch: 166px; --tw: min(146px, 37.5vw); --th: 136px; --pw: min(92px, 23.5vw); --ph: 136px; }
+  #shop { --cw: min(130px, 33vw); --ch: 166px; --tw: min(146px, 37.5vw); --th: 135px; --pw: min(92px, 23.5vw); --ph: 136px; }
+  /* the mockup's own sizes */
+  .ticket > .face { padding: 13.4px 6px 21px; }
+  .ticket small { width: 96px; height: 18.75px; border-radius: 6.25px; font-size: 12.3px; }
+  .ticket .art { width: 80.7px; height: 59.6px; margin-top: 1px; filter: drop-shadow(0 -1.5px 0 #fff) drop-shadow(0 1.5px 0 #fff) drop-shadow(-1.2px 0 0 #fff) drop-shadow(1.2px 0 0 #fff); }
+  .ticket b { font-size: 16px; }
 }
 
 @media (max-height: 700px) {
   #cover.final { padding-top: 98px; }  /* room for a message at the top */
   #shop { gap: 5px; --cw: 108px; --ch: 126px; --tw: 138px; --th: 108px; --pw: 77px; --ph: 110px; }
+  .ticket > .face { padding: 11px 6px 15px; }
+  .ticket small { width: 88px; height: 17px; font-size: 11.2px; }
+  .ticket .art { width: 70px; height: 46px; }
+  .ticket b { font-size: 14.5px; }
   #shop .shelf { --tile: 42px; }
   #shop .shelf > div { padding-block: 4px 7px; }
   .card b { font-size: 13.5px; }
@@ -755,12 +793,12 @@ p.big { font-size: 17.5px; text-align: center; text-wrap: balance; }
   #shop .shelf { --tile: 36px; }
   .card { padding: 5px; }
   .card b { font-size: 12.5px; }
-  .reroll .candy { width: 58px; height: 58px; }
-  .ticket .face { padding: 6px 6px 7px; }
-  .ticket small { margin-top: 1px; padding: 3px 6px; font-size: 9px; }
-  .ticket .art { width: calc(var(--th) * .4); height: calc(var(--th) * .4); }
+  .reroll .candy { width: 58px; height: 58px; padding-top: 6px; border-radius: 16px; }
+  .ticket > .face { padding: 9px 6px 13px; }
+  .ticket small { width: 76px; height: 15px; font-size: 9.8px; border-radius: 5px; }
+  .ticket .art { width: 58px; height: 40px; }
   .ticket b { font-size: 13px; }
-  .reroll .candy > .art { width: 26px; height: 26px; }
+  .reroll .candy > .art { width: 28px; height: 28px; margin: 0 0 2px; }
   .reroll .candy > small { font-size: 12.5px; }
   .deck { height: 96px; }
   .nav .big { font-size: 27px; }
@@ -830,6 +868,11 @@ p.big { font-size: 17.5px; text-align: center; text-wrap: balance; }
 .info .builds { justify-content: flex-start; margin: -1px 0 5px; }
 .bt { display: inline-block; padding: 3px 8px 4px; border-radius: 7px; background: linear-gradient(var(--a), var(--b)); color: #fff; font: 400 12px/1 var(--display); font-style: normal; letter-spacing: .02em; -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; box-shadow: 0 0 0 2px var(--ink); white-space: nowrap; }
 .bt.wild { background: linear-gradient(90deg, #ff8a9e, #ffc35a, #8ff0a0, #8fd8ff, #c79bff); }
+/* A crown's rarity, as a tag like its builds' */
+.bt.rar.t0 { --a: #ffab80; --b: #e05c2a; }
+.bt.rar.t1 { --a: #6ff2cc; --b: #0fa07c; }
+.bt.rar.t2 { --a: #ffe466; --b: #f09400; }
+.bt.rar.t3 { background: linear-gradient(90deg, #ff8af0, #b48cff, #7fe7ff); }
 .bt.helps { background: rgba(255, 255, 255, .14); color: #e3e9ff; font: 800 11.5px/1 var(--text); -webkit-text-stroke: 0; box-shadow: none; }
 .foot .builds { justify-content: flex-start; margin: 3px 0 4px; }
 .book h3 .bt { font-size: 16px; padding: 4px 10px 5px; border-radius: 9px; }
@@ -856,8 +899,8 @@ p.big { font-size: 17.5px; text-align: center; text-wrap: balance; }
 .mine button { position: relative; width: 42px; transition: transform .2s var(--bounce); }
 .mine button.on { transform: translateY(-5px) scale(1.14); }
 .mine button.on .tile { box-shadow: inset 0 0 0 2.5px var(--rim, #fff), 0 0 0 2px var(--ink), 0 0 0 5px #ff5f7a, 0 4px 0 5px var(--ink); }
-.mine .tag { bottom: -15px; height: 21px; gap: 2px; padding: 0 6px 1px 3px; border-radius: 8px; font-size: 13px; }
-.mine .tag .icon { width: 15px; height: 15px; }
+.mine .tag { bottom: -15px; min-width: 0; height: 21px; gap: 2px; padding: 0 6px 1px 3px; border-radius: 8px; font-size: 13px; }
+.mine .tag .icon { width: 15px; height: 15px; margin-top: 0; }
 /* Monuments in a pack */
 .pick.t3 .flip .front { background: linear-gradient(#fff, #fff) padding-box, linear-gradient(135deg, #ff8af0, #b48cff, #7fe7ff, #ffe46a) border-box; border: 4px solid transparent; }
 /* A crown that asks for a color: big squares over the tray */

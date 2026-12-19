@@ -41,10 +41,10 @@ Every run starts with two choices:
 After every level there is something new on the shelves:
 
 - **Two crowns.** They sit on your shelf and change how you score, all run long. Each belongs to a build, a way to play, and crowns of the same build work together. Pay a little to see two others, or a coin to hold one for the next shop.
-- **One Superpower per stage.** It lasts the whole run.
+- **One Blockprint per stage.** It lasts the whole run.
 - **Two packs.** Pick one of three cards: a new block for your bag, a special effect for a block you own, a level-up for a pattern, a booster or a crown.
 
-There are 177 crowns in 15 builds, from common Bricks to rare Monuments, plus 11 Superpowers, 19 boosters, 6 block effects and 18 bosses. The daily run is the same for everyone, map included.
+There are 177 crowns in 15 builds, from common Bricks to rare Monuments, plus 11 Blockprints, 19 boosters, 6 block effects and 18 bosses. The daily run is the same for everyone, map included.
 
 ## Run it on a computer
 
@@ -63,7 +63,7 @@ Installed copies keep their own files, so **change `VERSION` in `sw.js` whenever
 | File | What it holds |
 | --- | --- |
 | `js/tiles.js` | The crowns: their rarities, builds and what each one does |
-| `js/content.js` | Boosters, Superpowers, bosses, tokens and all their numbers |
+| `js/content.js` | Boosters, Blockprints, bosses, tokens and all their numbers |
 | `js/maps.js` | The ten boards: their shapes and twists |
 | `js/engine.js` | The rules, with no drawing in them |
 | `js/play.js` | The board, dragging and scoring animation |

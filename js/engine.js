@@ -1238,7 +1238,7 @@ export function goEndless(run) {
 // ================================================================ the shop
 //
 // Two cards, which can be swapped for new ones: mostly crowns, sometimes an effect, now and then a
-// pattern or a booster. One superpower, the same for a whole stage until it is bought. Two packs
+// pattern or a booster. One blockprint, the same for a whole stage until it is bought. Two packs
 // of blocks, effects, patterns, boosters, crowns or chaos boosters, in three sizes: a normal pack
 // shows 3 things and you pick 1, a Chunk shows 5 and you pick 1, a Cluster shows 5 and you pick 2.
 // The first shop of a run gives a free Brick, and every Block King a free Monument.
@@ -1563,21 +1563,18 @@ export const sizeOf = (pack) => PACK_SIZE[pack.size] || PACK_SIZE.normal;
 
 /**
  * Open a pack. `run.pack` holds what is in it until the picks are used up or skipped: `left` is
- * how many picks remain, never more than there is room for. A Crown Pack opens with a full shelf
- * too: crowns can be sold while it is open, to make room.
+ * how many picks remain. A pack opens with a full shelf or full booster slots too: crowns or
+ * boosters can be sold while it is open, to make room, or the pack can be skipped.
  */
 export function openPack(run, i) {
   const pack = run.shop?.packs[i];
   if (run.phase !== 'shop' || !pack || pack.sold || run.pack) return 'no';
   if (run.coins < pack.price) return 'poor';
-  const room = roomFor(run, pack.id);
-  const crowns = pack.id === 'tiles';
-  if (room <= 0 && !crowns) return 'full';
   const size = sizeOf(pack);
   run.coins -= pack.price;
   pack.sold = true;
   spent(run, pack.price);
-  run.pack = { kind: pack.id, size: size.id, options: packOptions(run, pack.id, size.show), left: crowns ? size.take : Math.min(size.take, room), took: 0 };
+  run.pack = { kind: pack.id, size: size.id, options: packOptions(run, pack.id, size.show), left: size.take, took: 0 };
   return 'ok';
 }
 
@@ -1610,7 +1607,7 @@ function packOptions(run, kind, n) {
 /**
  * Choose from an open pack. An effect needs a second step: which block gets it. Returns what was
  * taken, and `done` once the pack is used up. A Wishbone's pick needs no room, as it takes the
- * Wishbone's place. Other crowns do: they can be sold while the pack is open, to make some.
+ * Wishbone's place. Other crowns and boosters do: they can be sold while the pack is open, to make some.
  */
 export function pickPack(run, i) {
   const { pack } = run;
@@ -1652,7 +1649,7 @@ export function pickPack(run, i) {
     delete pack.effect;
     delete pack.rest;
   } else pack.options = pack.options.filter((_, k) => k !== i);
-  if (pack.left <= 0 || !pack.options.length || (pack.kind !== 'tiles' && roomFor(run, pack.kind) <= 0)) run.pack = null;
+  if (pack.left <= 0 || !pack.options.length) run.pack = null;
   out.done = !run.pack;
   return out;
 }
