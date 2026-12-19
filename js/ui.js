@@ -1,7 +1,7 @@
 // Small helpers shared by every screen, and the two things that can lie over one:
 // a sheet (a panel with a sign on top) and a cover (the whole screen in one color).
 import { BOOSTER } from './content.js';
-import { isWorn, moveTile, pocketSize, shelfSize } from './engine.js';
+import { SLOT_MOVE, isWorn, moveTile, pocketSize, shelfSize } from './engine.js';
 import { BACK, icon, painted, sticker } from './icons.js';
 import { buzz, sound } from './sound.js';
 import { BUILD, TILE } from './tiles.js';
@@ -141,8 +141,14 @@ export function wireShelf(node, host) {
     if (far[to] < far[i] - d.node.offsetWidth * 0.2) {
       // Take that place, and let the others slide over.
       const dir = Math.sign(to - i);
-      for (let k = i; k !== to; k += dir) moveTile(run, d.uid, dir);
-      if (dir > 0) all[to].after(d.node); else all[to].before(d.node);
+      let k = i;
+      while (k !== to && moveTile(run, d.uid, dir) === 'ok') k += dir;
+      if (k === i) {
+        // A Mirror can't leave the crown that gives it a booster slot while every slot is full.
+        if (!d.told) { d.told = true; sound.deny(); toast(SLOT_MOVE, 2800); }
+        return;
+      }
+      if (dir > 0) all[k].after(d.node); else all[k].before(d.node);
       all.forEach((other, k) => {
         const now = home(other);
         if (other === d.node || (now[0] === was[k][0] && now[1] === was[k][1])) return;
