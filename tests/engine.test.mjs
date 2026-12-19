@@ -1402,6 +1402,33 @@ test('a Wishbone turns into one of three crowns from your builds', () => {
   assert.equal(run.tiles[2].paid, 6);
 });
 
+test('a booster slot never holds two boosters: crowns that gave one take it with them, and never mid-level', () => {
+  // Selling the Pencil Case with every slot full sells the last booster for 1 coin.
+  const run = inShop({ coins: 0 });
+  run.tiles = [{ uid: 1, id: 'pencilcase', paid: 4 }];
+  run.boosters = ['hammer', 'spare', 'filler'];
+  assert.equal(E.pocketSize(run), 3);
+  const price = E.sellTile(run, 1);
+  assert.deepEqual(run.boosters, ['hammer', 'spare']);
+  assert.equal(run.coins, price + 1);
+  // A Mirror copying it gives a slot too, so it can't be moved away while that slot is in use.
+  const mirror = inShop();
+  mirror.tiles = [{ uid: 1, id: 'mirror', paid: 8 }, { uid: 2, id: 'pencilcase', paid: 4 }, { uid: 3, id: 'duck', paid: 4 }];
+  mirror.boosters = ['hammer', 'spare', 'filler', 'wand'];
+  assert.equal(E.pocketSize(mirror), 4);
+  assert.equal(E.moveTile(mirror, 2, 1), 'slots');
+  assert.deepEqual(mirror.tiles.map((t) => t.uid), [1, 2, 3], 'the shelf is as it was');
+  assert.equal(E.moveTile(mirror, 1, -1), 'end');
+  mirror.boosters.pop();
+  assert.equal(E.moveTile(mirror, 2, 1), 'ok');
+  // The Snatcher borrows the crown for the level, but its slot stays.
+  const boss = setup({ tiles: ['pencilcase'], quirks: ['snatcher'] });
+  boss.boosters = ['hammer', 'spare', 'filler'];
+  assert.ok(boss.tiles[0].lent, 'borrowed');
+  assert.equal(E.pocketSize(boss), 3);
+  assert.equal(boss.boosters.length, 3);
+});
+
 test('crowns sell for half what you paid, all of it with a Pawn Shop, more with a Collector’s Album', () => {
   const run = inShop();
   run.tiles = [{ uid: 1, id: 'rocket', paid: 9 }, { uid: 2, id: 'duck', paid: 4, up: 2 }];
