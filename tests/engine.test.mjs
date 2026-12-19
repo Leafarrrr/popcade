@@ -707,7 +707,7 @@ test('Dynamite blows up a row and a column as a Cross, after the combo resets', 
 
 // ---------------------------------------------------------------- the shop
 
-test('the shop shows two cards, one superpower and two different packs', () => {
+test('the shop shows two cards, one blockprint and two different packs', () => {
   const kinds = {};
   const sizes = {};
   for (let i = 0; i < 300; i++) {
@@ -786,7 +786,7 @@ test('new tiles cost one coin more each time', () => {
   assert.deepEqual(prices, [2, 3, 4]);
 });
 
-test('a superpower waits for a whole stage, and can be bought once', () => {
+test('a blockprint waits for a whole stage, and can be bought once', () => {
   const run = inShop();
   const { id } = run.offer;
   E.leaveShop(run);
@@ -802,7 +802,7 @@ test('a superpower waits for a whole stage, and can be bought once', () => {
   assert.ok(!run.offer.sold, 'after a boss there is a new one');
 });
 
-test('every superpower does what it says', () => {
+test('every blockprint does what it says', () => {
   const buy = (id) => {
     const run = inShop();
     run.offer = { id };
@@ -843,10 +843,10 @@ test('every superpower does what it says', () => {
   payday.level.hit = true;
   E.cashIn(payday);
   assert.equal(payday.payout.lines.find((l) => l.label === 'Payday').n, 2);
-  assert.equal(new Set(POWERS.map((p) => p.id)).size, 11, 'a superpower is not tested here');
+  assert.equal(new Set(POWERS.map((p) => p.id)).size, 11, 'a blockprint is not tested here');
 });
 
-test('a Booster Pack fills a slot, and stays shut while both are full', () => {
+test('a Booster Pack fills a slot, and opens when both are full too, to sell one or skip', () => {
   for (let i = 0; i < 20; i++) assert.ok(inShop({ seed: `first${i}` }).shop.packs.some((p) => p.id === 'boosters'), 'the first shop has one');
   const run = inShop({ coins: 10 });
   run.shop.packs = [{ id: 'boosters', price: 3 }, { id: 'boosters', price: 3 }];
@@ -855,13 +855,20 @@ test('a Booster Pack fills a slot, and stays shut while both are full', () => {
   assert.equal(new Set(run.pack.options).size, 3);
   const { booster } = E.pickPack(run, 2);
   assert.deepEqual(run.boosters, ['hammer', booster]);
-  assert.equal(E.openPack(run, 1), 'full');
-  assert.equal(run.coins, 7, 'a pack that stays shut is free');
+  assert.equal(E.openPack(run, 1), 'ok', 'both slots are full, and it opens anyway');
+  assert.equal(run.coins, 4);
+  const next = run.pack.options[0];
+  assert.equal(E.pickPack(run, 0), null, 'no room until a booster is sold');
+  assert.ok(run.pack, 'the pack waits');
   assert.equal(E.sellBooster(run, 5), 0);
   assert.equal(E.sellBooster(run, 0), 1);
-  assert.deepEqual([run.boosters, run.coins], [[booster], 8]);
-  assert.equal(E.openPack(run, 1), 'ok');
-  E.skipPack(run);
+  assert.deepEqual([run.boosters, run.coins], [[booster], 5]);
+  assert.equal(E.pickPack(run, 0).done, true);
+  assert.deepEqual(run.boosters, [booster, next]);
+  run.shop.packs.push({ id: 'chaos', price: 4 });
+  assert.equal(E.openPack(run, 2), 'ok');
+  assert.ok(E.skipPack(run), 'or skip it');
+  assert.deepEqual(run.boosters, [booster, next]);
   E.leaveShop(run);
   assert.equal(E.sellBooster(run, 0), 0, 'only in the shop');
 });
@@ -944,13 +951,16 @@ test('a pack never gives more than there is room for', () => {
   const run = inShop({ coins: 99 });
   run.shop.packs = [{ id: 'chaos', size: 'cluster', price: 7 }, { id: 'tiles', size: 'cluster', price: 10 }];
   run.boosters = ['hammer', 'fresh'];
-  assert.equal(E.openPack(run, 0), 'full', 'no free booster slot');
-  run.boosters = ['hammer'];
-  assert.equal(E.openPack(run, 0), 'ok');
-  assert.equal(run.pack.left, 1, 'only one slot is free, so only one pick');
+  assert.equal(E.openPack(run, 0), 'ok', 'it opens with no free booster slot too');
+  assert.equal(run.pack.left, 2);
+  assert.equal(E.pickPack(run, 1), null, 'no room: a booster has to be sold first');
+  assert.equal(E.sellBooster(run, 1), 1);
   const { booster, done } = E.pickPack(run, 1);
-  assert.ok(done);
+  assert.equal(done, false, 'one more pick, if another booster is sold');
   assert.ok(CHAOS.some((c) => c.id === booster));
+  assert.deepEqual(run.boosters, ['hammer', booster]);
+  assert.equal(E.pickPack(run, 0), null);
+  assert.ok(E.skipPack(run));
   while (run.tiles.length < E.shelfSize(run) - 1) run.tiles.push({ uid: run.nextId++, id: TILES.find((t) => !run.tiles.some((x) => x.id === t.id)).id });
   assert.equal(E.openPack(run, 1), 'ok');
   assert.equal(run.pack.left, 2, 'a Crown Pack opens anyway: crowns can be sold while it is open');

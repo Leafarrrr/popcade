@@ -370,10 +370,12 @@ export function shop(run, check = () => {}) {
     }
     const vending = tapOf(run, 'vending');
     if (vending && run.coins >= 12) { E.tapTile(run, vending.uid); check(run); }
-    // A superpower costs as much as two tiles, so first get a few of those.
+    // A blockprint costs as much as two tiles, so first get a few of those.
     if (run.offer && !run.offer.sold && run.tiles.length >= 3 && POWER_LIKES[run.offer.id] >= 5 && E.buyPower(run) === 'ok') { bought = true; check(run); }
     run.shop.packs.forEach((pack, i) => {
       if (pack.sold || run.coins - pack.price < (run.tiles.length < 4 ? 4 : 0) || pack.id === 'blocks' || (!style.crowns && pack.id === 'tiles')) return;
+      // A booster pack opens with full slots too, but the bot only buys one it has room for.
+      if ((pack.id === 'boosters' || pack.id === 'chaos') && E.roomFor(run, pack.id) <= 0) return;
       if (E.openPack(run, i) !== 'ok') return;
       check(run);
       takePack(run);
