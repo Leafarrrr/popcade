@@ -484,7 +484,10 @@ export function tileSheet(app, uid, again = false) {
   const at = run.tiles.indexOf(tile);
   const how = E.canTap(run, uid);
   const held = tile.id === 'cubby' && tile.held != null && E.pieceOf(run, tile.held);
-  const shift = (dir) => { if (E.moveTile(run, uid, Number(dir))) { app.save(); app.play.paintShelf(); tileSheet(app, uid, true); } };
+  const shift = (dir) => {
+    const done = E.moveTile(run, uid, Number(dir));
+    if (done === 'ok') { app.save(); app.play.paintShelf(); tileSheet(app, uid, true); } else if (done === 'slots') { sound.deny(); toast(E.SLOT_MOVE, 2800); }
+  };
   const tap = () => {
     if (!how) { sound.deny(); toast(notNow(run, tile)); return; }
     closeSheet();

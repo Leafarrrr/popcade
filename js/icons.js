@@ -3,12 +3,24 @@ import { BOOSTERS, BOSSES, CHAOS, FINAL_BOSS, POWERS } from './content.js';
 import { K, R, STICKERS, W, Y, Yd, Yl, dot, line, starPath } from './stickers.js';
 import { TILE, TILES } from './tiles.js';
 
-// The painted crowns, in img/tiles. The others wear a badge with their initials until they are painted.
+// The painted crowns, in img/tiles: every one of them. A crown left off this list wears a badge with its initials.
 const PAINTED = new Set(`
-  alarm backpack balloon beanstalk berrypop boomerang bubblewrap camera cat champ cherrypop claw
-  coaster comic detector disco glowstick grapepop jackbox kaleido lemonpop limepop lunchbox magnet
-  marbles megaphone parachute piggy pinata pinball pinwheel popcorn record recycler robot rocket
-  roller scoops soda sparkler spinner straw tipjar train trampoline trophy wagon wrecker yoyo
+  abacus alarm album antfarm anvil avalanche backpack balloon baton battery beachball beadjar
+  beanstalk bell bento berrypop boomerang bowling bracelet brush bubblewrap bulldozer buzzer camera
+  capsule cart cassette cat chameleon champ checkerboard chemistry cherrypop chest claw clover
+  coaster coinslot collector colorbomb comic compass confetti cooker copier crayons crystalball
+  cubby cuckoo dartboard detector disco domino drumpad drumroll duck duster dye earthquake easel egg
+  emergency encyclopedia fannypack fireworks flashcards forklift garagesale genie glitterbomb
+  glowstick gong grabbag grapepop gumball gumdrop hermit hulahoop hummingbird jackbox jellybeans
+  jellymold jumprope kaleido lemonade lemonpop licorice limepop lunchbox magichat magnet magnifier
+  marbles matryoshka megaphone meteor metronome mirror moneytree mousetrap nightlight papercrown
+  parachute pawnshop peashooter pencilcase periscope piggy piledriver pinata pinball pins pinwheel
+  polish popcorn prism puppet purse pushpin racecar raffle record recycler reportcard rhinestones
+  robot rocket roller safetynet sardines scoops sequins shredder shuffler skates slingshot slinky
+  snooze snowglobe socks soda sparkler spinner spraycan sprinkles stainedglass stamp starstickers
+  steamroller stopwatch straw swapmeet swiss tally teddy telescope tightrope timemachine tipjar
+  tradingcards train trampoline treasuremap trophy tweezers unicorn vault vending volcano wagon
+  walkie waterpistol windup wishbone wishingstar wrecker yoyo
 `.trim().split(/\s+/));
 
 // The painted pictures, one file each. What has none keeps its drawing from stickers.js.
@@ -160,6 +172,26 @@ export const BACK = {
   cat: SKY, trampoline: LEAF, lunchbox: TEAL, disco: NIGHT, roller: SUN, record: SKY, backpack: ORANGE, beanstalk: SKY, jackbox: CORAL, alarm: SKY, glowstick: NIGHT,
   claw: VIOLET, recycler: SKY, trophy: CORAL, pinball: SEA, wagon: LEAF, parachute: SKY, camera: TEAL, wrecker: ROSE, comic: CORAL, coaster: SKY,
   spinner: VIOLET, robot: SUN, magnet: SKY, champ: CORAL, rocket: SEA, kaleido: TEAL, pinata: SKY, popcorn: SUN,
+  // The crowns painted for 2.6.1: each one's color is the one furthest from the colors of its picture.
+  peashooter: ROSE, jumprope: TEAL, metronome: LEAF, tally: LEAF, waterpistol: VIOLET, slinky: LEAF, bell: NIGHT,
+  duster: SEA, bowling: LEAF, volcano: SKY, cooker: TEAL, tightrope: NIGHT, sardines: CORAL, slingshot: VIOLET,
+  safetynet: LEAF, brush: SEA, dye: SUN, chameleon: VIOLET, spraycan: LEAF, licorice: SKY, easel: NIGHT,
+  gumball: LEAF, crayons: TEAL, confetti: VIOLET, beachball: VIOLET, sprinkles: LEAF, stainedglass: CORAL,
+  prism: ROSE, unicorn: LEAF, jellybeans: LEAF, antfarm: SEA, gumdrop: SKY, tweezers: TEAL, mousetrap: TEAL,
+  abacus: TEAL, matryoshka: VIOLET, anvil: ROSE, bulldozer: NIGHT, stamp: SEA, bento: SKY, piledriver: SKY,
+  steamroller: NIGHT, meteor: SEA, gong: NIGHT, treasuremap: VIOLET, dartboard: VIOLET, starstickers: LEAF,
+  telescope: VIOLET, hulahoop: SUN, compass: SEA, magnifier: ROSE, snowglobe: LEAF, polish: ROSE, battery: ROSE,
+  sequins: SKY, beadjar: LEAF, jellymold: NIGHT, clover: CORAL, rhinestones: TEAL, bracelet: SKY, glitterbomb: TEAL,
+  chest: NIGHT, periscope: ROSE, shredder: ORANGE, cubby: VIOLET, pins: LEAF, fannypack: TEAL, shuffler: SEA,
+  crystalball: TEAL, raffle: SEA, purse: NIGHT, cart: TEAL, lemonade: SKY, vault: ROSE, moneytree: SEA,
+  pencilcase: ROSE, grabbag: SKY, windup: VIOLET, capsule: LEAF, magichat: TEAL, album: TEAL, chemistry: ORANGE,
+  copier: CORAL, fireworks: LEAF, genie: ROSE, skates: SEA, nightlight: SKY, snooze: LEAF, stopwatch: CORAL,
+  racecar: VIOLET, cuckoo: NIGHT, timemachine: SKY, walkie: VIOLET, flashcards: SUN, reportcard: NIGHT,
+  drumpad: VIOLET, cassette: CORAL, tradingcards: LEAF, encyclopedia: ROSE, papercrown: NIGHT, egg: SEA,
+  collector: NIGHT, swapmeet: VIOLET, garagesale: SEA, socks: SUN, hermit: NIGHT, mirror: ROSE, baton: LEAF,
+  puppet: SKY, domino: ORANGE, avalanche: ORANGE, colorbomb: TEAL, earthquake: VIOLET, buzzer: SEA, checkerboard: SKY,
+  hummingbird: ORANGE, drumroll: LEAF, pushpin: SKY, wishingstar: SEA, vending: LEAF, emergency: CORAL,
+  coinslot: TEAL, pawnshop: NIGHT, forklift: VIOLET, duck: SEA, teddy: SKY, swiss: TEAL, wishbone: NIGHT,
   hammer: SKY, fresh: SUN, doubleup: VIOLET, patch: ROSE, spare: SEA, filler: SUN, paint: ORANGE, copycat: TEAL, wand: SEA,
   coinflip: SKY, blackhole: SKY, gravity: ORANGE, jackpot: VIOLET, devil: SUN, shrink: CORAL, sacrifice: TEAL, overtime: SUN, midas: VIOLET, dynamite: ROSE,
 };

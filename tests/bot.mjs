@@ -18,11 +18,13 @@ const ADJUST = {
 export function likeOf(run, id) {
   const def = TILE[id];
   if (!def) return 0;
+  // A player who buys on a whim: each run likes each crown a random amount.
+  if (style.random) return 1 + ([...`${run.seed}:${id}`].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 800) / 100;
   const others = run.tiles.filter((t) => t.id !== id && !t.lent).map((t) => TILE[t.id]);
   const mine = new Set(others.flatMap((d) => (d.helps ? [...d.builds, d.helps] : d.builds)));
   const every = others.some((d) => d.every);
   const shared = (def.helps ? [...def.builds, def.helps] : def.builds).filter((b) => every || mine.has(b)).length;
-  return BY_TIER[def.tier] + (ADJUST[id] || 0) + 1.5 * Math.min(2, shared) + (def.every ? 0.5 * others.length : 0);
+  return BY_TIER[def.tier] + (ADJUST[id] || 0) + style.focus * Math.min(2, shared) + (def.every ? 0.5 * others.length : 0);
 }
 /** What the shops showed the bot and what it took, by crown: for the balance report. */
 export const seen = {};
@@ -97,7 +99,9 @@ function drop(rows, id, r, c) {
 }
 
 /** How hard the bot works to line up several lines at once. */
-export const style = { setup: 1, greed: 3 };
+// `focus`: how much a crown in a build the bot already has is worth over its rarity. `crowns`: false
+// for a bot that never keeps one, to see how far plain good play gets. `random`: picks crowns on a whim.
+export const style = { setup: 1, greed: 3, focus: 1.5, crowns: true, random: false };
 
 /** Lower is tidier: filled squares, ragged edges and trapped gaps all cost. */
 function mess(rows) {
@@ -338,7 +342,7 @@ export function shop(run, check = () => {}) {
     // Cards first: the best crown we can afford, making room by selling a weaker one. A pattern
     // card is always worth it, an effect goes on the first block offered, a booster if it fits.
     const like = (o) => (E.cardKind(o) === 'tile' ? likeOf(run, o.id) : { pattern: 7, effect: 5, booster: 3 }[E.cardKind(o)]);
-    const offers = run.shop.offers.map((o, i) => ({ ...o, i })).filter((o) => !o.sold && o.price <= run.coins).sort((a, b) => like(b) - like(a));
+    const offers = run.shop.offers.map((o, i) => ({ ...o, i })).filter((o) => !o.sold && o.price <= run.coins && (style.crowns || E.cardKind(o) !== 'tile')).sort((a, b) => like(b) - like(a));
     for (const o of offers) {
       if (E.cardKind(o) === 'tile' && run.tiles.length >= E.shelfSize(run)) {
         const worst = run.tiles.reduce((a, b) => (likeOf(run, b.id) < likeOf(run, a.id) ? b : a));
@@ -355,7 +359,7 @@ export function shop(run, check = () => {}) {
     }
     // Keep a crown we like but can't pay for yet.
     const dream = run.shop.offers.map((o, i) => ({ ...o, i })).find((o) => !o.sold && E.cardKind(o) === 'tile' && o.price > run.coins && likeOf(run, o.id) >= 7);
-    if (dream && !run.hold && E.holdCard(run, dream.i) === 'ok') check(run);
+    if (style.crowns && dream && !run.hold && E.holdCard(run, dream.i) === 'ok') check(run);
     // Swap Meet: trade the crown the bot likes least.
     const meet = run.tiles.length > 1 && run.tiles.reduce((a, b) => (likeOf(run, b.id) < likeOf(run, a.id) ? b : a));
     if (meet && E.canTrade(run, meet.uid)) { E.tradeTile(run, meet.uid); check(run); }
@@ -369,7 +373,7 @@ export function shop(run, check = () => {}) {
     // A superpower costs as much as two tiles, so first get a few of those.
     if (run.offer && !run.offer.sold && run.tiles.length >= 3 && POWER_LIKES[run.offer.id] >= 5 && E.buyPower(run) === 'ok') { bought = true; check(run); }
     run.shop.packs.forEach((pack, i) => {
-      if (pack.sold || run.coins - pack.price < (run.tiles.length < 4 ? 4 : 0) || pack.id === 'blocks') return;
+      if (pack.sold || run.coins - pack.price < (run.tiles.length < 4 ? 4 : 0) || pack.id === 'blocks' || (!style.crowns && pack.id === 'tiles')) return;
       if (E.openPack(run, i) !== 'ok') return;
       check(run);
       takePack(run);
@@ -400,6 +404,12 @@ function takePack(run) {
   };
   for (let guard = 0; run.pack && guard < 6; guard++) {
     const { kind, options } = run.pack;
+    if (kind === 'tiles' && !style.crowns) {
+      // A bot that keeps no crowns sells any it must take.
+      if (!E.skipPack(run)) E.pickPack(run, 0);
+      if (!run.pack) for (const t of [...run.tiles]) E.sellTile(run, t.uid);
+      continue;
+    }
     const value = (x) => (kind === 'tiles' ? likeOf(run, x) : rank[x] ?? 0);
     const best = kind === 'blocks' || run.pack.effect ? 0 : options.reduce((b, x, k) => (value(x) > value(options[b]) ? k : b), 0);
     if (kind === 'tiles') options.forEach((x, k) => saw(x, k === best));

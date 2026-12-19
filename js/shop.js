@@ -286,13 +286,21 @@ export class Shop {
     setTimeout(() => { if (token !== this.token) return; this.busy = false; this.paint(); }, 580);
   }
 
+  /** Says so when a crown took a booster slot with it, and a booster had to be sold. */
+  lostSlot(held) {
+    const n = held - this.run.boosters.length;
+    if (n > 0) toast(`That crown gave a booster slot, so ${n > 1 ? `${n} boosters` : 'a booster'} sold for 1 coin${n > 1 ? ' each' : ''}.`, 3200);
+  }
+
   /** Swap Meet: once a shop, a crown spins into another of the same rarity. */
   trade() {
     const [kind, arg] = (this.picked || '').split(':');
     if (kind !== 'own' || this.busy) return;
+    const held = this.run.boosters.length;
     const fresh = E.tradeTile(this.run, Number(arg));
     if (!fresh) { sound.deny(); return; }
     this.app.save();
+    this.lostSlot(held);
     this.picked = `own:${fresh.uid}`;
     this.paint();
     const node = $(`[data-tile="${fresh.uid}"]`, this.node.shelf);
@@ -394,9 +402,11 @@ export class Shop {
   sell() {
     const [kind, arg] = (this.picked || '').split(':');
     const node = $(`[data-${kind === 'own' ? 'tile' : 'booster'}="${arg}"]`, this.node.shelf);
+    const held = this.run.boosters.length;
     const price = kind === 'own' ? E.sellTile(this.run, Number(arg)) : E.sellBooster(this.run, Number(arg));
     if (!price) return;
     this.app.save();
+    if (kind === 'own') this.lostSlot(held);
     const [x, y] = middle(node);
     this.fx.cubes(x, y, 44, 1, 8);
     this.fx.ring(x, y, 10, 60);
@@ -534,9 +544,11 @@ export class Shop {
           bump(node, 1.15);
           return;
         }
+        const held = this.run.boosters.length;
         const price = E.sellTile(this.run, uid);
         if (!price) { sound.deny(); return; }
         this.app.save();
+        this.lostSlot(held);
         const [x, y] = middle(node);
         fx.cubes(x, y, 44, 1, 8);
         fx.ring(x, y, 10, 60);

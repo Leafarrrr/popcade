@@ -201,8 +201,7 @@ export const pieceOf = (run, id) => run.bag.find((p) => p.id === id) || null;
  * right and a Puppet Theatre for the crowns on both sides, each copy with a counter of its own. A
  * Conductor's Baton makes the crown to its right work a second time, with the same counter.
  */
-export function acting(run) {
-  const mine = activeTiles(run);
+export function acting(run, mine = activeTiles(run)) {
   const out = [];
   mine.forEach((me, k) => {
     const def = TILE[me.id];
@@ -236,8 +235,8 @@ export const hasTile = (run, id) => acting(run).some(([def]) => def.id === id);
 /** The shelf id of the crown doing this, or of the Mirror or Puppet Theatre copying it. */
 const uidOf = (run, id) => acting(run).find(([def]) => def.id === id)?.[1].uid;
 
-function sumMods(run, key) {
-  return acting(run).reduce((sum, [def]) => sum + (def.mods?.[key] || 0), 0);
+function sumMods(run, key, mine) {
+  return acting(run, mine).reduce((sum, [def]) => sum + (def.mods?.[key] || 0), 0);
 }
 
 /** Runs a hook that can change a crown's counter, and tells the screen which crowns changed. */
@@ -251,7 +250,8 @@ function each(run, ev, hook, ...args) {
 }
 
 export const shelfSize = (run) => BASE_SHELF + (mapOf(run).shelf || 0) + power(run, 'shelf');
-export const pocketSize = (run) => BASE_POCKETS + power(run, 'belt') + sumMods(run, 'pockets');
+// Booster slots count every crown, borrowed ones too: the Snatcher can't take a slot with a booster in it.
+export const pocketSize = (run) => BASE_POCKETS + power(run, 'belt') + sumMods(run, 'pockets', run.tiles);
 export const graceSize = (run) => COMBO_GRACE + power(run, 'keeper') + sumMods(run, 'grace');
 export const comboStep = (run) => 1 + sumMods(run, 'comboBoost');
 
@@ -1081,6 +1081,7 @@ function chameleon(run, ev, squares, removed) {
 
 function loseTile(run, ev, me, why) {
   run.tiles = run.tiles.filter((t) => t.uid !== me.uid);
+  fitPockets(run);
   ev.push({ t: 'gone', uid: me.uid, id: me.id, why });
 }
 
@@ -1486,8 +1487,17 @@ export function sellTile(run, uid) {
   const price = sellPrice(tile, run);
   run.tiles = run.tiles.filter((t) => t !== tile);
   run.coins += price;
+  fitPockets(run);
   each(run, null, 'sold', tile);
   return price;
+}
+
+/** A crown that gave a booster slot is gone: boosters past the slots left sell for 1 coin each, the last first. */
+function fitPockets(run) {
+  let sold = 0;
+  while (run.boosters.length > pocketSize(run)) { run.boosters.pop(); run.coins++; sold++; }
+  if (sold) trimWorn(run);
+  return sold;
 }
 
 /** A booster sells for 1 coin, to make room for another. */
@@ -1499,13 +1509,22 @@ export function sellBooster(run, i) {
   return 1;
 }
 
+/**
+ * Move a crown one place along the shelf: 'ok', 'end' at either end, or 'slots' when the move would
+ * leave a booster without a slot (a Mirror stops copying a crown that gave one), so it is not made.
+ */
 export function moveTile(run, uid, dir) {
   const from = run.tiles.findIndex((t) => t.uid === uid);
   const to = from + dir;
-  if (from < 0 || to < 0 || to >= run.tiles.length) return false;
-  [run.tiles[from], run.tiles[to]] = [run.tiles[to], run.tiles[from]];
-  return true;
+  if (from < 0 || to < 0 || to >= run.tiles.length) return 'end';
+  const swap = () => { [run.tiles[from], run.tiles[to]] = [run.tiles[to], run.tiles[from]]; };
+  swap();
+  if (run.boosters.length > pocketSize(run)) { swap(); return 'slots'; }
+  return 'ok';
 }
+
+/** What the shelf says when a move would leave a booster without a slot. */
+export const SLOT_MOVE = 'That move would lose a booster slot. Use or sell a booster first.';
 
 /** Swap Meet: once a shop, trade a crown for a random one of the same rarity. */
 export const canTrade = (run, uid) => run.phase === 'shop' && !run.pack && !run.shop.traded && hasTile(run, 'swapmeet')
@@ -1519,6 +1538,7 @@ export function tradeTile(run, uid) {
   tile.paid = old.paid;
   run.tiles.splice(run.tiles.indexOf(old), 1, tile);
   run.shop.traded = true;
+  fitPockets(run);
   return tile;
 }
 
@@ -1892,6 +1912,7 @@ export function useBooster(run, i, target) {
       const victim = pick(run, 'luck', activeTiles(run));
       const tile = newTile(run, pick(run, 'luck', rares(run)).id);
       run.tiles.splice(run.tiles.indexOf(victim), 1, tile);
+      fitPockets(run);
       ev.push({ t: 'sacrifice', gone: victim.id, uid: victim.uid, id: tile.id, fresh: tile.uid });
       break;
     }
