@@ -279,7 +279,7 @@ img.art { display: block; object-fit: contain; -webkit-user-select: none; user-s
 
 #title { align-items: center; overflow: hidden; }
 .tools { position: relative; z-index: 3; flex: none; display: flex; gap: 12px; width: 100%; padding: calc(var(--safe-top) + 12px) 14px 0; }
-.tools .knob:first-child { margin-right: auto; }
+.tools .knob:nth-child(2) { margin-right: auto; }
 #logo { position: relative; z-index: 1; flex: none; width: 100%; height: 38%; pointer-events: none; }
 #logo canvas { position: absolute; animation: wave 2.4s ease-in-out calc(var(--i) * .13s) infinite alternate; }
 @keyframes wave { from { translate: 0 -4px; } to { translate: 0 5px; } }
@@ -921,3 +921,78 @@ p.held { display: flex; align-items: center; justify-content: center; gap: 10px;
   *, *::before, *::after { animation-duration: .01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition: none !important; }
 }
 .calm *, .calm *::before, .calm *::after { animation-duration: .01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition: none !important; }
+
+/* ---------------------------------------------------------------- big moments */
+
+/* Combo fever: the board's outline glows behind it, hotter as the combo grows. */
+/* Out of the grid, so it never moves the board: the board is the only thing in #wrap's flow, so its middle is #wrap's. */
+#halo { position: absolute; left: 50%; top: 50%; translate: -50% -50%; pointer-events: none; opacity: 0; transition: opacity .35s; }
+#board { position: relative; } /* painted after the glow, which comes first in #wrap; the hint, added later, stays on top */
+#halo.on { opacity: 1; animation: fever .5s ease-in-out infinite alternate; }
+@keyframes fever { from { opacity: .66; scale: .996; } to { opacity: 1; scale: 1.012; } }
+#halo.rainbow { animation: fever .5s ease-in-out infinite alternate, rainbow .8s linear infinite alternate; }
+/* Pink, red, orange, yellow, green and back: never the blues of the sky. */
+@keyframes rainbow { from { filter: hue-rotate(0deg); } to { filter: hue-rotate(150deg); } }
+#call .fat.hot { animation: hot .5s steps(1) infinite; }
+@keyframes hot { 0% { color: #ffe14a; } 33% { color: #ff9a3c; } 66% { color: #ff7ac0; } }
+
+/* One shot: the score bar on fire. */
+.goal.fire { box-shadow: 0 0 0 3px var(--ink), 0 0 16px 5px rgba(255, 110, 30, .8), 0 0 34px 10px rgba(255, 60, 20, .45); animation: scorch .16s steps(2) infinite; }
+.goal.fire #fill { background: linear-gradient(90deg, #ff3b1f, #ff8a1a 25%, #ffe14a 50%, #ff8a1a 75%, #ff3b1f) 0 0 / 200% 100%; animation: blaze .7s linear infinite; }
+@keyframes blaze { to { background-position: -200% 0; } }
+@keyframes scorch { 50% { box-shadow: 0 0 0 3px var(--ink), 0 0 21px 7px rgba(255, 150, 40, .9), 0 0 42px 14px rgba(255, 60, 20, .5); } }
+#score.fire { color: #fff1b8; text-shadow: 0 0 10px rgba(255, 140, 30, .95), 0 0 26px rgba(255, 60, 20, .75); }
+
+/* A beaten boss has a last word, in place of its rules. */
+#bossbar q { display: block; margin-top: 1px; font: 400 15px/1.15 var(--display); color: #ffe14a; }
+#bossbar.bested { background: rgba(60, 4, 34, .38); }
+
+/* Before a boss level the boss has its say, in a bubble at its top right, clear of the level line above. */
+.boss { position: relative; }
+.speech { position: absolute; right: -36%; top: -2%; z-index: 2; width: max-content; max-width: 200px; padding: 8px 13px 9px; border-radius: 17px; background: #fff; color: var(--ink); font: 400 15px/1.12 var(--display); text-align: center; text-wrap: balance; quotes: none; box-shadow: 0 0 0 3px var(--ink), 0 5px 0 3px rgba(20, 24, 74, .3); transform-origin: 14px 100%; transform: scale(0); opacity: 0; }
+.speech::before, .speech::after { content: ""; position: absolute; top: 100%; width: 0; height: 0; border-style: solid; border-color: transparent; }
+.speech::before { left: 11px; margin-top: 1px; border-width: 16px 15px 0 0; border-top-color: var(--ink); }
+.speech::after { left: 15px; margin-top: -2px; border-width: 11px 10px 0 0; border-top-color: #fff; }
+.speech.on { animation: speech .46s cubic-bezier(.3, 1.6, .5, 1) both; }
+@keyframes speech { from { transform: scale(0) rotate(-10deg); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* ---------------------------------------------------------------- achievements */
+
+.tools .knob { position: relative; }
+.knob.fresh::after { content: ""; position: absolute; right: -3px; top: -3px; width: 16px; height: 16px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #ffb0ba, #fb3b50 62%); box-shadow: 0 0 0 2.5px var(--ink); animation: ready .9s ease-in-out infinite alternate; }
+
+.award { position: relative; flex: none; display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; background: radial-gradient(circle at 50% 28%, #fffbe0, #ffd23a 52%, #f29a12); box-shadow: 0 0 0 3px var(--ink), inset 0 -4px 0 rgba(170, 80, 0, .35), inset 0 3px 0 rgba(255, 255, 255, .6); }
+.award > :not(.num) { width: 74%; height: 74%; object-fit: contain; }
+.award > .tile { width: 70%; height: 70%; }
+.award > .patpic, .award > .blockpic { display: grid; place-items: center; }
+.award > .patpic > canvas { width: 100%; height: auto; }
+.award .num { position: absolute; right: -7px; bottom: -5px; min-width: 22px; padding: 3px 5px 2px; border-radius: 9px; background: #fb3b50; color: #fff; font: 400 12px/1 var(--display); font-style: normal; text-align: center; box-shadow: 0 0 0 2.5px var(--ink); }
+
+.feathead { margin: -2px 0 -2px; }
+.feathead b { font: 400 21px/1 var(--display); color: #ffe14a; }
+.feats h3 { display: flex; justify-content: space-between; align-items: baseline; margin: 17px 3px 10px; font-size: 19px; line-height: 1; }
+.feats h3:first-child { margin-top: 4px; }
+.feats h3 small { font: 800 13px/1 var(--text); color: #dbe4ff; }
+.feats ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.feats li { display: grid; grid-template-columns: 54px 1fr 24px; align-items: center; gap: 13px; padding: 10px 12px 11px 11px; border-radius: 19px; background: var(--well); }
+.feats li b { display: block; font: 400 18px/1.1 var(--display); }
+.feats li small { display: block; margin-top: 3px; font-size: 13.5px; line-height: 1.3; color: #e2e9ff; }
+.feats li:not(.got) .award { filter: grayscale(1); opacity: .5; }
+.feats li:not(.got) b { color: #c9d3f7; }
+.feats .mark { display: grid; place-items: center; width: 24px; height: 24px; }
+.feats .mark > * { width: 100%; height: 100%; }
+.feats li:not(.got) .mark { opacity: .5; }
+.feats li.new { box-shadow: inset 0 0 0 2.5px #ffe14a; }
+.feats li.new b::after { content: "New!"; display: inline-block; margin-left: 7px; padding: 3px 6px 2px; border-radius: 8px; background: #fb3b50; color: #fff; font: 800 10.5px/1 var(--text); letter-spacing: .04em; vertical-align: 3px; }
+.feats .bar { position: relative; display: block; height: 17px; margin-top: 7px; border-radius: 9px; background: rgba(8, 10, 50, .5); overflow: hidden; }
+.feats .bar i { position: absolute; inset: 0; width: calc(var(--p) * 100%); border-radius: 9px; background: linear-gradient(#ffef86, #ffc41c 48%, #ff9c08); }
+.feats .bar em { position: absolute; inset: 0; display: grid; place-items: center; font: 400 11.5px/1 var(--display); font-style: normal; color: #fff; -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; }
+
+/* An achievement just earned drops in from the top, over everything. Tap it to send it away. */
+.featpop { position: fixed; z-index: 58; left: 50%; top: calc(var(--safe-top) + 10px); display: grid; grid-template-columns: 54px 1fr; align-items: center; gap: 13px; width: min(360px, calc(100vw - 24px)); padding: 10px 15px 11px 11px; border: 0; border-radius: 21px; background: linear-gradient(#5183ff, #3048dc); color: #fff; text-align: left; box-shadow: 0 0 0 3px #ffd23a, 0 0 0 6px var(--ink), 0 9px 0 5px rgba(20, 24, 74, .35); transform: translateX(-50%); animation: featin .6s cubic-bezier(.3, 1.45, .5, 1) both; cursor: pointer; }
+.featpop.out { animation: featout .3s ease-in both; }
+@keyframes featin { from { transform: translate(-50%, -150%) scale(.9); } to { transform: translate(-50%, 0); } }
+@keyframes featout { from { transform: translate(-50%, 0); } to { transform: translate(-50%, -150%); opacity: 0; } }
+.featpop .what small { display: block; font: 800 11px/1 var(--text); letter-spacing: .1em; text-transform: uppercase; color: #ffe14a; }
+.featpop .what b { display: block; margin-top: 4px; font: 400 21px/1.05 var(--display); }
+.featpop .what em { display: block; margin-top: 3px; font: 600 13px/1.25 var(--text); font-style: normal; color: #e3eaff; }
