@@ -1,4 +1,5 @@
 // Turns the art into things a page can show: stickers, buttons' icons and foil packs.
+import { CHAMPS } from './champs.js';
 import { BOOSTERS, BOSSES, CHAOS, FINAL_BOSS, POWERS } from './content.js';
 import { K, R, STICKERS, W, Y, Yd, Yl, dot, line, starPath } from './stickers.js';
 import { TILE, TILES } from './tiles.js';
@@ -24,9 +25,10 @@ const PAINTED = new Set(`
 `.trim().split(/\s+/));
 
 // The painted pictures, one file each. What has none keeps its drawing from stickers.js.
+// The map champions are all painted too (sheet 60); their drawings stay in stickers.js only as a fallback.
 const PICS = {};
 const DRAWN_BOSSES = new Set(['lock', 'taxman']); // no painted picture yet
-for (const [list, folder] of [[TILES.filter((t) => PAINTED.has(t.id)), 'tiles'], [BOOSTERS, 'boosters'], [CHAOS, 'boosters'], [POWERS, 'powers'], [[...BOSSES, FINAL_BOSS].filter((b) => !DRAWN_BOSSES.has(b.id)), 'bosses']]) {
+for (const [list, folder] of [[TILES.filter((t) => PAINTED.has(t.id)), 'tiles'], [BOOSTERS, 'boosters'], [CHAOS, 'boosters'], [POWERS, 'powers'], [[...BOSSES, FINAL_BOSS].filter((b) => !DRAWN_BOSSES.has(b.id)), 'bosses'], [CHAMPS, 'bosses']]) {
   for (const { id } of list) PICS[id] = `img/${folder}/${id}.webp`;
 }
 

@@ -2,14 +2,14 @@
 //
 // When any file changes, change VERSION too. The new files are then downloaded in the
 // background, and the game offers a restart once all of them have arrived.
-const VERSION = '2.9.0';
+const VERSION = '2.9.1';
 const CACHE = `popcade-${VERSION}`;
 
 // The painted pictures the game shows, by folder in img/. A picture the game shows must be named
 // here too. The board and the blocks are drawn in code, so img/blocks is not shown and not listed.
 const PICTURES = {
   boosters: 'copycat doubleup empty filler fresh hammer paint patch spare wand blackhole coinflip devil dynamite gravity jackpot midas overtime sacrifice shrink',
-  bosses: 'bigshot blockhead dizzy double frame giant judge king kingdazed leaky peekaboo pooper slimeball snatcher speedy sticky thief',
+  bosses: 'bandit banditdazed bigshot blockhead dizzy double frame giant judge king kingdazed leaky mochi mochidazed mouse mousedazed peekaboo pooper rivet rivetdazed slimeball snatcher speedy sticky stoplight stoplightdazed sweetheart sweetheartdazed thief twins twinsdazed',
   icons: 'backpack blocksup bolt book broom checklist coin cog combo copy crown daily dice feather finish gear knock levelup lines map medal mystery shake sound sparkles stargold starsilver stopwatch target trayplus trophy vibrate x2',
   mascot: 'over settings win',
   packs: ['blocks', 'boosters', 'chaos', 'effects', 'patterns', 'tiles'].flatMap((kind) => [kind, `${kind}-chunk`, `${kind}-cluster`]).join(' '),
