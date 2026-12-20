@@ -268,6 +268,16 @@
 /* ---------------------------------------------------------------- settings */
 
 #cover.settings { justify-content: center; background: linear-gradient(#4abcfe, #55acf8 22%, #6592f0 46%, #5d7be2 66%, #4f66d3 84%, #4659cc); }
+/* The faint version number sits in the column right under Done, so the two never meet: not on a phone with
+   a home bar, and not when an iPhone brings the app back shorter than the screen. Everything else shrinks a
+   little to leave room for its line. */
+#cover.settings {
+  --ver: 30px;
+  --u: min(1px, calc((100vh - var(--safe-top) - var(--safe-bottom) - var(--ver)) / 790), calc(100vw / 390));
+}
+@supports (height: 100dvh) {
+  #cover.settings { --u: min(1px, calc((100dvh - var(--safe-top) - var(--safe-bottom) - var(--ver)) / 790), calc(100vw / 390)); }
+}
 #cover.settings .rays { top: 4%; opacity: .2; }
 .settings .puffs .cloud { position: absolute; color: rgba(255, 255, 255, .13); }
 .settings .puffs .p1 { left: -14%; top: 20%; width: 58%; animation: s-cloud-drift 34s ease-in-out infinite alternate; }
@@ -475,10 +485,15 @@
   .tally .unlock { margin-top: calc(18 * var(--u)); }
   .settings .puffs { display: none; }
 }
-/* Very short phones: the minimum sizes of rows and buttons take more of the screen, so close up the gaps */
+/* Short phones: the minimum sizes of rows and buttons take more of the screen, so close up the gaps */
+@media (max-height: 700px) {
+  .settings .peek { height: calc(62 * var(--u)); }
+  .settings .rowbtn { margin-top: calc(19 * var(--u)); }
+  .settings .done { margin-top: calc(22 * var(--u)); }
+}
 @media (max-height: 600px) {
-  .settings .peek { height: calc(60 * var(--u)); }
-  .settings .rowbtn { margin-top: calc(16 * var(--u)); }
-  .settings .done { margin-top: calc(18 * var(--u)); }
-  .knobs hr { margin-block: calc(9 * var(--u)); }
+  .settings .peek { height: calc(54 * var(--u)); }
+  .settings .rowbtn { margin-top: calc(14 * var(--u)); }
+  .settings .done { margin-top: calc(16 * var(--u)); }
+  .knobs hr { margin-block: calc(7 * var(--u)); }
 }
