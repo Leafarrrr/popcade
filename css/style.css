@@ -1056,3 +1056,88 @@ body.dim #sky::after { opacity: 1; }
 #testbtn { display: none; position: fixed; z-index: 45; left: 0; top: 46%; padding: 9px 8px 9px 6px; border: 0; border-radius: 0 9px 9px 0; background: #ffd23a; box-shadow: 0 0 0 2.5px var(--ink), 0 4px 0 2.5px rgba(20, 24, 74, .35); cursor: pointer; }
 body.testing #testbtn { display: block; }
 #testbtn canvas { display: block; image-rendering: pixelated; }
+
+/* ---------------------------------------------------------------- the champions */
+
+/* The arena: in a champion's fight the sky is the champion's own place, drawn and moving on a canvas. */
+#arena { position: absolute; inset: 0; width: 100%; height: 100%; animation: arena-in .9s ease-out both; }
+@keyframes arena-in { from { opacity: 0; } }
+body[data-arena] #sky .spin, body[data-arena] #sky .drift { display: none; }
+body[data-arena="king"] { --s1: #a77bff; --s2: #6a3df0; --s3: #2c1785; }
+body[data-arena="rivet"] { --s1: #ffc43d; --s2: #ff9520; --s3: #d9561a; }
+body[data-arena="mouse"] { --s1: #ff9fd0; --s2: #ffd9b8; --s3: #a8673a; }
+body[data-arena="sweetheart"] { --s1: #ffb6dc; --s2: #ff5fae; --s3: #b3196c; }
+body[data-arena="stoplight"] { --s1: #8ad8ff; --s2: #4f7dff; --s3: #3236a8; }
+body[data-arena="twins"] { --s1: #ff8a5c; --s2: #b04ce0; --s3: #2742c9; }
+body[data-arena="mochi"] { --s1: #dcf7b8; --s2: #98d77c; --s3: #4f9d5c; }
+body[data-arena="bandit"] { --s1: #ff7a6b; --s2: #d6213f; --s3: #6b0b2e; }
+
+/* The boss bar: the champion, what it is doing to you, a dot for each move, and its shouts in a bubble. */
+#bossbar.champ { position: relative; cursor: pointer; padding-right: 10px; background: rgba(40, 6, 60, .6); -webkit-tap-highlight-color: transparent; }
+#bossbar.champ .who { flex: 1; min-width: 0; }
+#bossbar.champ .who b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#bossbar.champ .now { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 700; color: #ffe9f6; }
+#bossbar .toks { flex: none; display: grid; grid-template-columns: repeat(4, 9px); gap: 3px; }
+#bossbar .toks i { width: 9px; height: 9px; border-radius: 50%; background: rgba(255, 255, 255, .15); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .22); }
+#bossbar .toks i.on { background: var(--tok); box-shadow: 0 0 0 1.5px var(--ink); }
+#bossbar .shout { position: absolute; z-index: 6; left: 30px; top: calc(100% + 9px); width: max-content; max-width: calc(100% - 40px); margin: 0; padding: 6px 12px 7px; border-radius: 15px; background: #fff; color: var(--ink); font: 400 16px/1.12 var(--display); text-align: center; text-wrap: balance; quotes: none; box-shadow: 0 0 0 3px var(--ink), 0 5px 0 3px rgba(20, 24, 74, .3); transform-origin: 14px -6px; transform: scale(0); opacity: 0; pointer-events: none; }
+#bossbar .shout::before, #bossbar .shout::after { content: ""; position: absolute; bottom: 100%; width: 0; height: 0; border-style: solid; border-color: transparent; }
+#bossbar .shout::before { left: 9px; margin-bottom: 1px; border-width: 0 0 14px 14px; border-bottom-color: var(--ink); }
+#bossbar .shout::after { left: 13px; margin-bottom: -3px; border-width: 0 0 10px 10px; border-bottom-color: #fff; }
+#bossbar .shout.on { animation: shout 1.8s cubic-bezier(.3, 1.6, .5, 1) both; }
+#bossbar .shout.whisper { background: #ece6ff; color: #4b3f8a; font-size: 14px; }
+#bossbar .shout.whisper::after { border-bottom-color: #ece6ff; }
+@keyframes shout { 0% { transform: scale(0) rotate(-8deg); opacity: 0; } 14% { transform: none; opacity: 1; } 86% { transform: none; opacity: 1; } 100% { transform: scale(.9); opacity: 0; } }
+/* At half the goal it gets angry. */
+#bossbar.champ.rage { background: rgba(130, 6, 34, .78); animation: barrage .55s ease-in-out infinite alternate; }
+#bossbar.champ.rage .sticker { animation: rattle .2s steps(2) infinite; }
+@keyframes barrage { from { box-shadow: 0 0 0 2px rgba(255, 80, 80, .45); } to { box-shadow: 0 0 0 2px rgba(255, 90, 90, .95), 0 0 18px 4px rgba(255, 60, 60, .55); } }
+@keyframes rattle { 50% { transform: translate(1px, -1px) rotate(4deg); } }
+.calm #bossbar.champ.rage, .calm #bossbar.champ.rage .sticker { animation: none; }
+#bossbar.champ.bested { background: rgba(40, 6, 60, .4); }
+:is(.short, .tiny) #bossbar .shout { font-size: 14.5px; }
+
+/* Crowns a champion keeps from working, and boosters it took: a little picture says why. */
+.tile.off { filter: grayscale(.9) brightness(.72); }
+.tile.kept.spark { filter: drop-shadow(0 0 3px #fb3b50) drop-shadow(0 0 5px #fb3b50); }
+.tile.kept.splash { filter: drop-shadow(0 0 3px #1eb2ff) drop-shadow(0 0 5px #1eb2ff); }
+.tile .why, .shelf .slot .why { position: absolute; z-index: 2; right: -6px; bottom: -6px; width: 23px; height: 23px; filter: drop-shadow(0 2px 0 rgba(20, 24, 74, .45)); animation: why .45s cubic-bezier(.3, 1.6, .5, 1) both; }
+.tile.off .why { filter: none; }
+@keyframes why { from { transform: scale(0) rotate(-30deg); } }
+.shelf .pockets .slot.away { position: relative; }
+.shelf .slot.away > .tile { width: 100%; height: 100%; opacity: .45; filter: grayscale(.7); }
+
+/* Tap the boss bar: every move, the ones in this fight and the ones the next tokens bring. */
+.movelist { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.movelist li { display: grid; grid-template-columns: 38px 1fr; align-items: center; gap: 12px; padding: 9px 12px 10px 9px; border-radius: 17px; background: var(--well); }
+.movelist li > .token { width: 38px; height: auto; }
+.movelist b { display: block; font: 400 17px/1.1 var(--display); }
+.movelist span { display: block; margin-top: 3px; font-size: 13.5px; line-height: 1.3; color: #e2e9ff; }
+.movelist li.off { opacity: .5; }
+
+/* Before the fight, its moves, in the champion's own style, with the newest spelled out. */
+.moves { width: min(330px, 92vw); margin: 0 auto 2px; padding: 10px 12px 11px; text-align: center; font: 800 16px/1.2 var(--text); border-radius: 16px; background: var(--mv-bg, rgba(255, 255, 255, .15)); color: var(--mv-ink, #fff); box-shadow: 0 0 0 3px var(--ink), 0 5px 0 3px rgba(20, 24, 74, .3); animation: moves .5s var(--bounce) .2s both; }
+@keyframes moves { from { transform: scale(.6) rotate(-3deg); opacity: 0; } }
+.moves ol { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.moves li { display: flex; align-items: center; gap: 5px; padding: 4px 9px 4px 5px; border-radius: 11px; background: var(--mv-chip, rgba(0, 0, 0, .2)); font: 800 12.5px/1.1 var(--text); white-space: nowrap; animation: chip .35s var(--bounce) calc(.4s + var(--i) * 70ms) both; }
+.moves li::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--tok); box-shadow: 0 0 0 1.5px var(--ink); }
+.moves li.new { background: #ffe14a; color: var(--ink); }
+@keyframes chip { from { transform: scale(0); } }
+.moves p { margin: 8px 2px 0; font: 600 13.5px/1.3 var(--text); text-align: center; text-wrap: balance; }
+.moves p b { font-weight: 900; }
+.moves.king { --mv-bg: linear-gradient(#fff3d2, #f0d49a); --mv-ink: #4a2a10; --mv-chip: rgba(120, 60, 10, .14); }
+.moves.rivet { --mv-bg: linear-gradient(rgba(255, 255, 255, .12) 1px, transparent 1px) 0 0 / 14px 14px, linear-gradient(90deg, rgba(255, 255, 255, .12) 1px, transparent 1px) 0 0 / 14px 14px, #2459cc; --mv-chip: rgba(255, 255, 255, .16); }
+.moves.mouse { --mv-bg: linear-gradient(#ff8cc6, #f2559f); --mv-chip: rgba(120, 20, 70, .25); }
+.moves.sweetheart { --mv-bg: linear-gradient(#fff, #ffe0ef); --mv-ink: #a3125e; --mv-chip: rgba(255, 79, 163, .15); }
+.moves.stoplight { --mv-bg: #2b2d55; --mv-chip: rgba(255, 210, 31, .18); box-shadow: 0 0 0 3px #ffd21f, 0 0 0 6px var(--ink), 0 7px 0 5px rgba(20, 24, 74, .3); }
+.moves.twins { --mv-bg: linear-gradient(100deg, #f0433a 49.5%, #2f7bf0 50.5%); --mv-chip: rgba(0, 0, 0, .22); }
+.moves.mochi { --mv-bg: #fff6e8; --mv-ink: #5a3a2a; --mv-chip: rgba(255, 179, 107, .3); }
+.moves.bandit { --mv-bg: radial-gradient(circle at 50% 0, #2fa36d, #13603f); --mv-chip: rgba(0, 0, 0, .25); box-shadow: 0 0 0 3px #ffc41c, 0 0 0 6px var(--ink), 0 7px 0 5px rgba(20, 24, 74, .3); }
+.short .moves, .tiny .moves { padding-block: 7px 8px; }
+.short .moves p, .tiny .moves p { margin-top: 5px; font-size: 12.5px; }
+.calm .moves, .calm .moves li { animation: none; }
+/* The arena moves behind everything, so the see-through panels over it get a steadier backing. */
+body[data-arena] .shelf > div { background: rgba(15, 20, 84, .62); }
+body[data-arena] #trays > span { padding: 2px 8px 3px; border-radius: 8px; background: rgba(15, 20, 84, .55); }
+body[data-arena] #trays .pips { width: auto; padding: 4px 6px; border-radius: 8px; background: rgba(15, 20, 84, .55); }
+body[data-arena] #trays .pips i { flex: none; width: min(14px, 3.3vw); }

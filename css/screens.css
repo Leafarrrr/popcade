@@ -273,10 +273,10 @@
    little to leave room for its line. */
 #cover.settings {
   --ver: 30px;
-  --u: min(1px, calc((100vh - var(--safe-top) - var(--safe-bottom) - var(--ver)) / 790), calc(100vw / 390));
+  --u: min(1px, calc((100vh - var(--safe-top) - var(--safe-bottom) - var(--ver)) / 890), calc(100vw / 390));
 }
 @supports (height: 100dvh) {
-  #cover.settings { --u: min(1px, calc((100dvh - var(--safe-top) - var(--safe-bottom) - var(--ver)) / 790), calc(100vw / 390)); }
+  #cover.settings { --u: min(1px, calc((100dvh - var(--safe-top) - var(--safe-bottom) - var(--ver)) / 890), calc(100vw / 390)); }
 }
 #cover.settings .rays { top: 4%; opacity: .2; }
 .settings .puffs .cloud { position: absolute; color: rgba(255, 255, 255, .13); }
@@ -317,6 +317,7 @@
 .knobs .art.bolt { --w: 21.8; --h: 25.8; translate: calc(-1 * var(--u)) calc(-1.5 * var(--u)); }
 .knobs .art.feather { --w: 27.3; --h: 27.3; }
 .knobs .art.buzz { --w: 35.2; --h: 25.8; translate: calc(-2 * var(--u)) 0; }
+.knobs .art.tune { --w: 31; --h: 31; translate: 0 calc(-1 * var(--u)); }
 .knobs p b { margin: 0 calc(6.5 * var(--u)) 0 auto; font: 900 max(14px, calc(18.8 * var(--u))) / 1 var(--ui); color: #c4ecfe; }
 .knobs .slide + .slide { margin-top: calc(18.4 * var(--u)); }
 .knobs hr { flex: none; width: 100%; height: 0; margin: calc(11.5 * var(--u)) 0; border: 0; border-top: 1px solid #34478a; }
@@ -331,6 +332,7 @@
 .track .segs i { border-radius: calc(5 * var(--u)); background: #1f3270; transition: background .15s; }
 .track.volume .segs i.on { background: linear-gradient(#74f2f8, #55f6f0 20%, #39f0ea 45%, #1fe2f0 65%, #14b2ec); box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .45); }
 .track.shake .segs i.on { background: linear-gradient(#ffe98a, #ffcb2f 45%, #f2a200); box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .5); }
+.track.music .segs i.on { background: linear-gradient(#ffc6f0, #ff8ad8 45%, #e85bbd); box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .5); }
 .track .grip { position: absolute; top: 50%; left: calc(3.5 * var(--u) + (100% - 7 * var(--u)) * var(--v, 0)); width: calc(17 * var(--u)); height: calc(31 * var(--u)); min-width: 14px; min-height: 26px; translate: -50% -50%; border-radius: calc(6 * var(--u)); background: linear-gradient(90deg, #fff, #eef4fb 60%, #cfdcee); box-shadow: 0 0 0 2px var(--ink), 0 2.5px 0 2px var(--ink); transition: left .14s var(--bounce), scale .15s var(--bounce); }
 .track .grip::after { content: ''; position: absolute; left: 50%; top: 30%; bottom: 30%; width: 6px; margin-left: -3px; background: linear-gradient(90deg, #9fb5ce 0 2px, transparent 2px 4px, #9fb5ce 4px); }
 .track.held .grip { scale: 1.15; }
