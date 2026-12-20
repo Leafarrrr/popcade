@@ -8,6 +8,7 @@ import { INK, square } from './art.js';
 import { FINAL_BOSS, LAST_STAGE } from './content.js';
 import { calm, clamp, out, rnd } from './fx.js';
 import { sticker, stickerImage } from './icons.js';
+import { digits, paintCuff, paintHand, SPRITE } from './hand.js';
 import { colOf, rowOf } from './maps.js';
 import { buzz, sound } from './sound.js';
 import { meta, saveMeta, today } from './store.js';
@@ -350,66 +351,16 @@ class Glass {
 
 // ================================================================ his hand
 
-const SKIN = ['#eceef4', '#c7ccd9', '#959cb1'];  // light to dark: grey, like a hand on an old tape
-const SLEEVE = ['#5d6380', '#373b53'];
-// [across, width, length, lean] of each finger, from the index finger to the little one
-const FINGERS = [[-18.5, 12, 36, -0.13], [-6.2, 12.8, 41, -0.04], [6.2, 12.2, 38, 0.05], [18, 10.6, 29, 0.16]];
-
-/** Where each finger and the thumb are: [x, y, turn, length, width]. `m` is -1 when the palm faces out. */
-function digits(curl, spread, m) {
-  const fingers = FINGERS.map(([x, w, len, lean]) => [x * m, 4, lean * spread * m, len * (1 - 0.58 * curl), w]);
-  return [...fingers, [-21 * m, 24, (-0.95 + 0.72 * curl) * m, 31 * (1 - 0.3 * curl), 14]];
-}
-
-/** A right hand, fingers up, around its grip point (between the palm and the fingers). Units are CSS pixels at scale 1. */
-function paintHand(g, curl, spread, palm) {
-  const m = palm ? -1 : 1;
-  const parts = digits(curl, spread, m);
-  const each = (fn) => parts.forEach(([x, y, turn, len, w], k) => { g.save(); g.translate(x, y); g.rotate(turn); fn(len, w, k); g.restore(); });
-  g.fillStyle = SKIN[1];
-  g.beginPath(); g.roundRect(-27, -6, 54, 58, 16); g.fill();
-  g.beginPath(); g.roundRect(-19, 36, 38, 36, 10); g.fill();
-  each((len, w) => { g.beginPath(); g.roundRect(-w / 2, -len, w, len + w / 2, w / 2); g.fill(); });
-  // Shading, creases and scanlines, only on the hand.
-  g.globalCompositeOperation = 'source-atop';
-  const f = g.createLinearGradient(0, -50, 0, 72);
-  f.addColorStop(0, SKIN[0]);
-  f.addColorStop(0.55, SKIN[1]);
-  f.addColorStop(1, SKIN[2]);
-  g.fillStyle = f;
-  g.fillRect(-62, -64, 124, 140);
-  g.strokeStyle = 'rgba(64, 70, 94, .5)';
-  g.lineWidth = 1.4;
-  g.lineCap = 'round';
-  each((len, w, k) => {
-    if (k === 4) return;
-    if (palm) { g.beginPath(); g.moveTo(-w * 0.3, -len * 0.5); g.lineTo(w * 0.3, -len * 0.5); g.stroke(); } else if (curl < 0.6) { g.beginPath(); g.arc(0, -len * 0.55, w * 0.32, Math.PI * 0.15, Math.PI * 0.85); g.stroke(); }
-    if (!palm) { g.beginPath(); g.arc(0, 3, w * 0.36, Math.PI * 1.15, Math.PI * 1.85); g.stroke(); }
-  });
-  if (palm) {
-    g.beginPath(); g.moveTo(-20 * m, 12); g.quadraticCurveTo(0, 20, 22 * m, 6); g.stroke();
-    g.beginPath(); g.moveTo(-16 * m, 25); g.quadraticCurveTo(-2 * m, 30, 13 * m, 22); g.stroke();
-    g.beginPath(); g.moveTo(12 * m, 44); g.quadraticCurveTo(6 * m, 28, 16 * m, 14); g.stroke();
-  }
-  g.fillStyle = 'rgba(24, 28, 46, .2)';
-  for (let y = -64; y < 76; y += 3) g.fillRect(-62, y, 124, 1.2);
-  g.globalCompositeOperation = 'source-over';
-}
+// How the hand looks is in hand.js, drawn to match the grey hands on the user's sheet. Here it is moved.
 
 const sprites = new Map();
-/** The hand in one pose, drawn once into a canvas 124 × 140 units, with the grip point at (62, 64). */
+/** The hand in one pose, drawn once into a canvas SPRITE.w × SPRITE.h units. */
 function handSprite(curl, spread, palm, scale) {
   const [c, s, k] = [Math.round(curl * 20) / 20, Math.round(spread * 10) / 10, Math.max(0.5, Math.round(scale * 10) / 10)];
   const key = `${c}|${s}|${palm ? 1 : 0}|${k}`;
   let sprite = sprites.get(key);
   if (!sprite) {
-    sprite = document.createElement('canvas');
-    sprite.width = Math.ceil(124 * k);
-    sprite.height = Math.ceil(140 * k);
-    const g = sprite.getContext('2d');
-    g.scale(k, k);
-    g.translate(62, 64);
-    paintHand(g, c, s, palm);
+    sprite = paintHand(c, s, palm, k);
     if (sprites.size > 200) sprites.clear();
     sprites.set(key, sprite);
   }
@@ -434,25 +385,20 @@ function drawHand(g, st, now, dpr) {
   g.shadowBlur = 10 * dpr;
   g.shadowOffsetY = 4 * dpr;
   // The sleeve, all the way off the screen.
-  const cloth = g.createLinearGradient(-25, 0, 25, 0);
-  cloth.addColorStop(0, SLEEVE[1]);
-  cloth.addColorStop(0.45, SLEEVE[0]);
-  cloth.addColorStop(1, SLEEVE[1]);
-  g.fillStyle = cloth;
-  g.beginPath(); g.roundRect(-25, 64, 50, 2600, 12); g.fill();
+  paintCuff(g, false);
   const sprite = handSprite(curl, spread, palm, s * dpr);
+  const { w, h, x: gx, y: gy } = SPRITE;
   // Now and then the picture slips, like a tape that is worn.
   if (!calm() && now % 1900 < 70) {
     const cuts = [0, 0.4, 0.57, 1];
     const shift = [0, 6, -3];
     for (let k = 0; k < 3; k++) {
       const [top, bottom] = [cuts[k], cuts[k + 1]];
-      g.drawImage(sprite, 0, top * sprite.height, sprite.width, (bottom - top) * sprite.height, -62 + shift[k], -64 + top * 140, 124, (bottom - top) * 140);
+      g.drawImage(sprite, 0, top * sprite.height, sprite.width, (bottom - top) * sprite.height, -gx + shift[k], -gy + top * h, w, (bottom - top) * h);
     }
-  } else g.drawImage(sprite, -62, -64, 124, 140);
+  } else g.drawImage(sprite, -gx, -gy, w, h);
   g.shadowColor = 'transparent';
-  g.fillStyle = SLEEVE[0];
-  g.beginPath(); g.roundRect(-27, 60, 54, 11, 5.5); g.fill();
+  paintCuff(g, true);
   g.restore();
 }
 
@@ -564,12 +510,13 @@ function strangerBar(play) {
   bar.innerHTML = '<span class="blank" aria-hidden="true"></span><span><b>???</b>Someone else is playing.</span>';
 }
 
-/** The King's sticker is back on the boss bar, and he has a last word. */
+/** The King's sticker is back on the boss bar, and he has a last word: dazed, once he has felt his crown touched. */
 function kingBar(play, line) {
   const bar = play.node.bossbar;
   bar.classList.remove('haunted');
   bar.classList.add('bested');
-  bar.innerHTML = `${sticker(FINAL_BOSS.id)}<span><b>${FINAL_BOSS.name}</b>${line ? `<q>${line}</q>` : ''}</span>`;
+  const face = line === KING_DAZED ? '<img class="sticker pic dazed" src="img/bosses/kingdazed.webp" alt="" draggable="false">' : sticker(FINAL_BOSS.id);
+  bar.innerHTML = `${face}<span><b>${FINAL_BOSS.name}</b>${line ? `<q>${line}</q>` : ''}</span>`;
 }
 
 /** Sets the play screen up for the level it shows: his fight, the levels before it, or anything else. */
@@ -707,7 +654,7 @@ export function myTurn(play, e) {
     if (fast) return;
     const [x, y] = play.slotCenter(e.slot);
     const s = handSize(play);
-    hand.set({ x: x + 40, y: innerHeight + 150 * s, a: 0.12, s, curl: 0.15, spread: 0.5, palm: false, alpha: 1, wave: 0, size: play.traySize() / play.dpr, carry: null })
+    hand.set({ x: x + 40, y: innerHeight + 150 * s, a: 0.12, s, curl: 0.15, spread: 0.25, palm: false, alpha: 1, wave: 0, size: play.traySize() / play.dpr, carry: null })
       .to({ x, y, a: 0.04, curl: 0.25 }, 560 / pace(play), 'out');
     sound.creak();
   });
@@ -825,7 +772,7 @@ export function won(play) {
     const box = play.node.board.getBoundingClientRect();
     const s = handSize(play);
     const [x, y] = [box.left + box.width * 0.72, box.bottom - play.css * 0.6];
-    palm.set({ x: x + 30, y: innerHeight + 200, a: -0.1, s, curl: 0, spread: 0.9, palm: true, alpha: 1, wave: 0, carry: null })
+    palm.set({ x: x + 30, y: innerHeight + 200, a: -0.1, s, curl: 0, spread: 0.15, palm: true, alpha: 1, wave: 0, carry: null })
       .to({ x, y, a: 0 }, 420 / pace(play), 'out')
       .to({ wave: 1 }, 200 / pace(play))
       .to({ wave: 1 }, 700 / pace(play))
@@ -942,7 +889,7 @@ export function takeover(app, cover) {
     later(t, () => {
       const [x, y] = middle(king);
       const s = clamp(innerWidth / 300, 1.1, 1.6);
-      hand.set({ x: x + 30, y: innerHeight + 260, a: 0.1, s, curl: 0.2, spread: 0.6, palm: false, alpha: 1, wave: 0, carry: null })
+      hand.set({ x: x + 30, y: innerHeight + 260, a: 0.1, s, curl: 0.2, spread: 0.35, palm: false, alpha: 1, wave: 0, carry: null })
         .to({ x, y: y + 18, a: 0.02 }, 650, 'out');
       sound.creak();
       grab = [x, y + 18];
@@ -1038,15 +985,58 @@ export function tornPage(force = false) {
 export function fillPage(root) {
   const page = $('.ripped', root);
   if (!page) return;
-  $('.log', page).append(pixelCanvas(page.dataset.log, 1.6, '#4c5270'));
-  const smear = $('.smear', page);
-  const dpr = Math.min(3, window.devicePixelRatio || 1);
-  const [w, h] = [page.clientWidth, page.clientHeight];
-  smear.width = Math.round(w * dpr);
-  smear.height = Math.round(h * dpr);
-  const g = smear.getContext('2d');
-  g.scale(dpr, dpr);
-  paintPrint(g, w * 0.78, h * 0.42, Math.min(w, h) * 1.05, 0.4, 0.75, 3);
+  // The log line in pixel letters, a size smaller where it would not fit across the page on a narrow phone.
+  const css = getComputedStyle(page);
+  const room = page.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+  const step = 1 / Math.min(3, window.devicePixelRatio || 1);
+  let px = 1.6;
+  let line = pixelCanvas(page.dataset.log, px, '#4c5270');
+  while (parseFloat(line.style.width) > room && px - step >= step) {
+    px -= step;
+    line = pixelCanvas(page.dataset.log, px, '#4c5270');
+  }
+  $('.log', page).append(line);
+  const paper = new Image();
+  paper.src = 'img/scenery/tornpage.webp';
+  const draw = () => {
+    const smear = $('.smear', page);
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    const [w, h] = [page.clientWidth, page.clientHeight];
+    smear.width = Math.round(w * dpr);
+    smear.height = Math.round(h * dpr);
+    const g = smear.getContext('2d');
+    g.scale(dpr, dpr);
+    if (paper.naturalWidth) {
+      paintPaper(g, paper, w, h, $('.note', page));
+      page.classList.add('painted');
+      g.globalCompositeOperation = 'source-atop'; // the fog only on the paper, not past its torn edges
+    }
+    paintPrint(g, w * 0.78, h * 0.42, Math.min(w, h) * 1.05, 0.4, 0.75, 3);
+  };
+  // The painted page once it and the letters have loaded; the plain one if the picture cannot be had.
+  Promise.all([paper.decode(), document.fonts?.ready]).then(draw, draw);
+}
+
+// The torn page (img/scenery/tornpage.webp, 1400 × 326): its torn top and bottom keep their shape, and the
+// paper between them stretches to fit the words. The picture's own ruled lines are left out of the stretch and
+// drawn again, the same blue, under the lines of writing.
+const PAGE = { w: 1400, top: 58, bottom: 265, h: 326, paper: [47, 279], clean: [96, 104], edge: 14 };
+function paintPaper(g, img, w, h, note) {
+  const k = w / PAGE.w;
+  const [top, bottom] = [PAGE.top * k, (PAGE.h - PAGE.bottom) * k];
+  g.drawImage(img, 0, 0, PAGE.w, PAGE.top, 0, 0, w, top);
+  g.drawImage(img, 0, PAGE.clean[0], PAGE.w, PAGE.clean[1] - PAGE.clean[0], 0, top, w, h - top - bottom);
+  g.drawImage(img, 0, PAGE.bottom, PAGE.w, PAGE.h - PAGE.bottom, 0, h - bottom, w, bottom);
+  // A rule a little under each line of writing, and on down the page at the same spacing.
+  const style = getComputedStyle(note);
+  const step = parseFloat(style.lineHeight) || 23;
+  g.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const m = g.measureText('Hg');
+  const [up, down] = [m.fontBoundingBoxAscent ?? 15, m.fontBoundingBoxDescent ?? 4];
+  const first = note.offsetTop + (step - up - down) / 2 + up + 2.5;
+  const [from, to] = [PAGE.paper[0] * k + 5, h - (PAGE.h - PAGE.paper[1]) * k - 5];
+  g.fillStyle = 'rgba(132, 156, 222, .7)';
+  for (let y = first - Math.floor((first - from) / step) * step; y < to; y += step) g.fillRect(PAGE.edge * k, Math.round(y), w - 2 * PAGE.edge * k, 1);
 }
 
 /** Everything he left in the records, gone: for the test panel. */

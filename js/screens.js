@@ -775,7 +775,7 @@ export function achievements(back = () => {}) {
     const hide = f.hidden && !got; // a secret says nothing until it is found
     const [n, need] = got ? [] : f.count?.(meta, isOpen) || [];
     const bar = need ? `<span class="bar" role="img" aria-label="${fmt(Math.min(n, need))} of ${fmt(need)}"><i style="--p:${Math.min(1, n / need).toFixed(3)}"></i><em>${fmt(Math.min(n, need))} / ${fmt(need)}</em></span>` : '';
-    return `<li class="${got ? 'got' : ''} ${hide ? 'secret' : ''} ${fresh.has(f.id) ? 'new' : ''}" style="--i:${i}">${badge(f)}<span class="what"><b>${hide ? '???' : f.name}</b><small>${hide ? '???' : f.text}</small>${bar}</span><span class="mark">${got ? art('tick') : padlock()}</span></li>`;
+    return `<li class="${got ? 'got' : ''} ${hide ? 'secret' : ''} ${fresh.has(f.id) ? 'new' : ''}" style="--i:${i}">${badge(hide ? { ...f, pic: ['icon', 'mystery'] } : f)}<span class="what"><b>${hide ? '???' : f.name}</b><small>${hide ? '???' : f.text}</small>${bar}</span><span class="mark">${got ? art('tick') : padlock()}</span></li>`;
   };
   const paper = openSheet('Achievements', `<p class="lead feathead"><b>${earned(meta)}</b> of ${FEATS.length} earned</p><div class="scroll feats">
     ${FEAT_GROUPS.map(([id, name]) => {

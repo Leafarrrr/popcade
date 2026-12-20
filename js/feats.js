@@ -66,7 +66,7 @@ export const FEATS = [
   { id: 'daily', group: 'tokens', name: 'Daily Popper', text: 'Finish a daily run.', pic: ['icon', 'daily'] },
   { id: 'dailywin', group: 'tokens', name: 'Daily Champ', text: 'Beat the Block King in a daily run.', pic: ['icon', 'daily'], tag: '★' },
 
-  { id: 'knock', group: 'secret', name: 'Knock Knock', text: 'Win 7-3 on Classic with the Gold Token.', pic: ['icon', 'mystery'], hidden: true },
+  { id: 'knock', group: 'secret', name: 'Knock Knock', text: 'Win 7-3 on Classic with the Gold Token.', pic: ['icon', 'knock'], hidden: true },
 ];
 export const FEAT = Object.fromEntries(FEATS.map((f) => [f.id, f]));
 
