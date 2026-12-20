@@ -2,8 +2,9 @@
 import * as E from './engine.js';
 import { PAINT, blockCanvas, mapCanvas, patternCanvas, square } from './art.js';
 import {
-  BOOSTER, BOSSES, BOSS_TALK, COLORS, EFFECT, FINAL_BOSS, LAST_STAGE, PATTERNS, POWER, POWERS, TOKENS, levelName, tokenRules,
+  BOOSTER, BOSSES, BOSS_TALK, COLORS, EFFECT, FINAL_BOSS, GAME_VERSION, LAST_STAGE, PATTERNS, POWER, POWERS, TOKENS, levelName, tokenRules,
 } from './content.js';
+import * as D from './demo.js';
 import { FEAT, FEATS, FEAT_GROUPS, earned } from './feats.js';
 import { calm } from './fx.js';
 import { icon, packArt, sticker, tokenArt } from './icons.js';
@@ -222,9 +223,12 @@ export function bossIntro(app) {
   const talk = BOSS_TALK[run.boss.id]?.[0] || '';
   const cover = openCover('sour', `
     ${paintedHead('bossbattle', `Boss battle! Level ${when(run)}`)}<p class="say lvlname">Level ${when(run)}</p><span class="boss">${sticker(run.boss.id)}${talk ? `<q class="speech">${talk}</q>` : ''}</span>
-    <h2 class="fat bossname">${E.bossName(run.boss)}</h2><p class="say">${E.bossLines(run).join(' ')}</p><p class="say">Goal: <b>${fmt(run.level.goal)}</b></p>
+    <h2 class="fat bossname">${E.bossName(run.boss)}</h2><p class="say tricks">${E.bossLines(run).join(' ')}</p><p class="say">Goal: <b>${fmt(run.level.goal)}</b></p>
     <button class="candy red big" data-do="go"><span>Let’s go!</span></button>`, { go: () => app.begin() }, 0.14);
   sound.boss();
+  // The last fight on a haunted map starts like the King's, until someone else takes it.
+  const his = run.boss.demo > 0;
+  if (his) D.takeover(app, cover);
   setTimeout(() => {
     const node = $('.boss', cover);
     if (!coverOpen() || !node) return;
@@ -236,6 +240,7 @@ export function bossIntro(app) {
     buzz.go([50, 30, 30]);
   }, 660);
   // Once it has landed, the boss has its say.
+  if (his) return;
   setTimeout(() => {
     const bubble = $('.boss .speech', cover);
     if (!coverOpen() || !bubble?.isConnected) return;
@@ -357,7 +362,8 @@ export function over(app) {
       <div class="duo"><button class="candy blue soft" data-do="title"><span>Main menu</span></button><button class="candy blue soft" data-do="again"><span>New run</span></button></div></div>`, {
     title: () => app.quit(),
     again: () => app.quit(() => setup(app)),
-    retry: () => app.start({ map: run.map, difficulty: run.difficulty, seed: run.seed }),
+    // A test run tries again as a test run, from the level it started on.
+    retry: () => app.start({ map: run.map, difficulty: run.difficulty, seed: run.seed, ...(run.test ? { test: run.test, at: run.test.at, crowns: run.test.crowns } : {}) }),
     share: () => share(dailyText(run.daily, meta.daily[run.daily])),
     copy: (seed) => copy(seed),
   }, 0.16);
@@ -572,7 +578,8 @@ export function settings(app, back = () => {}) {
       <hr>${toggle('symbols', 'Symbols', '<span class="syms"></span>')}
     </section>
     <button class="rowbtn" data-do="data">${art('gear')}<span>Game data</span>${art('chevron')}</button>
-    <button class="candy go soft wide done" data-do="back">${art('tick')}<span>Done</span></button>`, {
+    <button class="candy go soft wide done" data-do="back">${art('tick')}<span>Done</span></button>
+    <p class="ver" aria-hidden="true">v${GAME_VERSION}</p>`, {
     back: () => { closeCover(); back(); },
     data: () => gameData(),
     speed: (v, node) => {
@@ -601,6 +608,13 @@ export function settings(app, back = () => {}) {
   for (const track of $$('.track', cover)) wireSlider(track, app, cover);
   // The mascot nods along, a little faster when the game is.
   cover.style.setProperty('--beat', `${(0.6 / Math.sqrt(s.speed)).toFixed(2)}s`);
+  // Held down for five seconds, the version number opens something else. Nothing shows that it is being held.
+  const ver = $('.ver', cover);
+  let hold = null;
+  const letGo = () => clearTimeout(hold);
+  ver.addEventListener('pointerdown', () => { letGo(); hold = setTimeout(() => { if (ver.isConnected) app.testPanel(); }, 5000); });
+  for (const type of ['pointerup', 'pointercancel', 'pointerleave']) ver.addEventListener(type, letGo);
+  ver.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 
 /** The five colors as little blocks, showing their shapes when Symbols is on. */
@@ -703,7 +717,8 @@ export function book() {
     return `<h3><span class="bt" style="--a:${a};--b:${b}">${name}</span><small>${list.filter((t) => meta.tiles.includes(t.id)).length} of ${list.length}</small></h3><div class="wall">${sorted.map((t) => (meta.tiles.includes(t.id) ? `<button data-tile="${t.id}" aria-label="${t.name}">${chip(t.id, `t${t.tier}`)}</button>` : blank)).join('')}</div>`;
   }).join('')}
     <h3>Bosses beaten<small>${beaten} of ${bosses.length}</small></h3><div class="wall four">${bosses.map((b) => (meta.bosses.includes(b.id) ? `<button data-boss="${b.id}" aria-label="${b.name}">${sticker(b.id)}</button>` : blank)).join('')}</div>
-    </div><div class="foot"></div>`, { onDismiss: () => {}, cls: 'tall' });
+    ${D.tornPage()}</div><div class="foot"></div>`, { onDismiss: () => {}, cls: 'tall' });
+  D.fillPage(paper);
 
   // What the chosen sticker does stands below, until something else is pressed.
   let chosen = null;
@@ -757,9 +772,10 @@ export function achievements(back = () => {}) {
   const has = (f) => !!meta.feats?.[f.id];
   const row = (f, i) => {
     const got = has(f);
+    const hide = f.hidden && !got; // a secret says nothing until it is found
     const [n, need] = got ? [] : f.count?.(meta, isOpen) || [];
     const bar = need ? `<span class="bar" role="img" aria-label="${fmt(Math.min(n, need))} of ${fmt(need)}"><i style="--p:${Math.min(1, n / need).toFixed(3)}"></i><em>${fmt(Math.min(n, need))} / ${fmt(need)}</em></span>` : '';
-    return `<li class="${got ? 'got' : ''} ${fresh.has(f.id) ? 'new' : ''}" style="--i:${i}">${badge(f)}<span class="what"><b>${f.name}</b><small>${f.text}</small>${bar}</span><span class="mark">${got ? art('tick') : padlock()}</span></li>`;
+    return `<li class="${got ? 'got' : ''} ${hide ? 'secret' : ''} ${fresh.has(f.id) ? 'new' : ''}" style="--i:${i}">${badge(f)}<span class="what"><b>${hide ? '???' : f.name}</b><small>${hide ? '???' : f.text}</small>${bar}</span><span class="mark">${got ? art('tick') : padlock()}</span></li>`;
   };
   const paper = openSheet('Achievements', `<p class="lead feathead"><b>${earned(meta)}</b> of ${FEATS.length} earned</p><div class="scroll feats">
     ${FEAT_GROUPS.map(([id, name]) => {

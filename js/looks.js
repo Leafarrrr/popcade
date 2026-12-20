@@ -197,11 +197,9 @@ const MAP_ART = {
   tower: `${mini(21, 2, 21, SET.b)}${mini(21, 22, 21, SET.y)}${mini(21, 42, 21, SET.g)}`,
   donut: `<path d="M32 6a27 27 0 1 1 0 54 27 27 0 0 1 0-54zm0 18a9 9 0 1 0 0 18 9 9 0 0 0 0-18z" fill="${DOUGH}" stroke="${K}" stroke-width="4" fill-rule="evenodd"/><path d="M32 10c8 0 15 3 19 9 3 4 4 9 2 13-2 3-5 1-7 4s-3 5-7 4c-2-3-1-6-7-6s-8 6-13 4c-3-2-2-5-5-6-4-1-6-3-5-7 2-9 11-15 23-15zm0 14a9 9 0 1 0 0 18 9 9 0 0 0 0-18z" fill="#ff74b5" fill-rule="evenodd"/>${[[20, 18, Y, 30], [40, 16, B, -20], [48, 28, '#fff', 60], [16, 32, G, -50], [30, 14, '#fff', 10], [44, 38, Y, 40]].map(([x, y, c, a]) => `<rect x="${x - 3.5}" y="${y - 1.3}" width="7" height="2.6" rx="1.3" fill="${c}" transform="rotate(${a} ${x} ${y})"/>`).join('')}<circle cx="32" cy="33" r="9" fill="none" stroke="${K}" stroke-width="4"/>`,
   heart: `${shape('M32 57C11 43 5 32 5 22a13.5 13.5 0 0 1 27-4 13.5 13.5 0 0 1 27 4c0 10-6 21-27 35z', R, 4)}${stroke('M13 19c1-5 5-8 10-8', '#fff', 4)}`,
-  bullseye: `<circle cx="32" cy="32" r="27" fill="${R}" stroke="${K}" stroke-width="4"/><circle cx="32" cy="32" r="19" fill="#fff"/><circle cx="32" cy="32" r="12" fill="${R}"/><circle cx="32" cy="32" r="5" fill="#fff"/>`,
   crossroads: `${mini(22, 3, 20, SET.y)}${mini(3, 22, 20, SET.b)}${mini(22, 22, 20, SET.r)}${mini(41, 22, 20, SET.g)}${mini(22, 41, 20, SET.p)}`,
   zigzag: `${mini(3, 34, 18, SET.b)}${mini(17, 18, 18, SET.r)}${mini(31, 34, 18, SET.b)}${mini(45, 18, 18, SET.r)}`,
   jumbo: `${mini(4, 8, 40, SET.g)}${mini(42, 40, 19, SET.y)}`,
-  smiley: `<circle cx="32" cy="32" r="27" fill="${Y}" stroke="${K}" stroke-width="4"/><ellipse cx="23" cy="26" rx="4" ry="6" fill="${K}"/><ellipse cx="41" cy="26" rx="4" ry="6" fill="${K}"/>${stroke('M18 38c7 10 21 10 28 0', K, 5)}${stroke('M12 22c2-6 6-10 12-12', '#fff6b0', 4)}`,
   jackpot: `<ellipse cx="32" cy="46" rx="24" ry="9" fill="${Yd}" stroke="${K}" stroke-width="4"/><ellipse cx="32" cy="38" rx="24" ry="9" fill="${Yd}" stroke="${K}" stroke-width="4"/><circle cx="32" cy="26" r="21" fill="${Y}" stroke="${K}" stroke-width="4"/><circle cx="32" cy="26" r="15" fill="${Yl}"/>${shape(starPath(32, 27, 10), Yd, 2)}`,
 };
 /** A little picture of a map, for lines of text. */

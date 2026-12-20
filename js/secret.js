@@ -1,0 +1,264 @@
+// The test panel: a hidden screen for trying parts of the game, such as the last fight on Classic, without playing all
+// the way to them. Hold the version number at the bottom of the settings for five seconds, then enter the code.
+//
+// Only a salted hash of the code is kept here. The game's code is public, so this keeps players from stumbling in and
+// nothing more; all it can change is the game on the phone it runs on. Runs started here are test runs: they have a
+// save of their own, and leave the records and the achievements alone (secrets aside).
+import * as D from './demo.js';
+import * as E from './engine.js';
+import { LAST_STAGE, TOKENS, levelName } from './content.js';
+import { MAPS } from './maps.js';
+import { sound } from './sound.js';
+import { dropRun, loadRun, meta, saveMeta } from './store.js';
+import { $, $$, closeCover, closeSheet, move, openCover, openSheet, toast } from './ui.js';
+
+const SALT = 'a1755dc8902ad573c3326aedb782c047';
+const HASH = '11c5f9765199a67aa7e2efd6d531d12929650059a6a1e3c1e1c91707c077c027';
+const ROUNDS = 150000;
+const OPEN = 'popcade.panel'; // the code was right, until the game is closed
+const SHUT = 'popcade.shut';  // too many wrong codes, until the game is closed
+const TRIES = 3;
+
+const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, '0')).join('');
+const unhex = (text) => new Uint8Array(text.match(/../g).map((h) => parseInt(h, 16)));
+
+/** True if `code` is the code. Slow on purpose: about a tenth of a second on a phone. */
+async function matches(code) {
+  try {
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(code), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: unhex(SALT), iterations: ROUNDS }, key, 256);
+    return hex(bits) === HASH;
+  } catch {
+    return false; // a page without WebCrypto has no panel
+  }
+}
+
+const session = {
+  get: (key) => { try { return sessionStorage.getItem(key); } catch { return null; } },
+  set: (key, value) => { try { sessionStorage.setItem(key, value); } catch { /* a private window */ } },
+};
+
+/** Opens the panel, or asks for the code first. After three wrong codes nothing opens until the game restarts. */
+export function open(app) {
+  button(app);
+  if (session.get(SHUT)) return;
+  if (session.get(OPEN) === HASH) panel(app);
+  else keypad(app);
+}
+
+// ---------------------------------------------------------------- the cabinet's letters
+
+/** Writes a node's data-px text in the cabinet's letters. data-size: pixels to a letter pixel, data-color. */
+function letters(node) {
+  const text = node.dataset.px;
+  node.replaceChildren(D.pixelCanvas(text, Number(node.dataset.size) || 2.2, node.dataset.color || '#eef1f8'));
+  if (node.tagName === 'BUTTON' && !node.hasAttribute('aria-label')) node.setAttribute('aria-label', text.toLowerCase());
+}
+const paintAll = (root) => { for (const node of $$('[data-px]', root)) letters(node); };
+
+// ---------------------------------------------------------------- the code
+
+function keypad(app) {
+  let code = '';
+  let tries = 0;
+  let busy = false;
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'DEL', '0', 'OK'];
+  const cover = openCover('arcade', `<div class="tm tm-pad">
+    <p class="tm-title" data-px="ENTER CODE" data-size="4"></p>
+    <p class="tm-code" data-px="_ _ _ _ _ _" data-size="5"></p>
+    <div class="tm-keys">${keys.map((k) => `<button class="tm-key" data-do="key" data-arg="${k}" data-px="${k}" data-size="3.5" data-quiet></button>`).join('')}</div>
+    <button class="tm-btn" data-do="exit" data-px="EXIT" data-quiet></button>
+  </div>`, {
+    key: (k) => {
+      if (busy) return;
+      if (k === 'OK') { check(); return; }
+      if (k === 'DEL') code = code.slice(0, -1);
+      else if (code.length < 6) code += k;
+      sound.beep(k === 'DEL' ? -1 : code.length);
+      show();
+      if (code.length === 6) check();
+    },
+    exit: () => { sound.back(); closeCover(); },
+  }, 0);
+  paintAll(cover);
+  const shown = $('.tm-code', cover);
+  const show = (text = Array.from({ length: 6 }, (_, i) => (i < code.length ? '*' : '_')).join(' ')) => {
+    shown.dataset.px = text;
+    letters(shown);
+  };
+  const check = async () => {
+    if (busy || code.length < 6) return;
+    busy = true;
+    show('. . .');
+    const ok = await matches(code);
+    if (!shown.isConnected) return; // closed while it was checking
+    busy = false;
+    if (ok) {
+      session.set(OPEN, HASH);
+      sound.level();
+      panel(app);
+      return;
+    }
+    tries++;
+    code = '';
+    sound.deny();
+    move($('.tm', cover), [{ transform: 'none' }, { transform: 'translateX(-10px)' }, { transform: 'translateX(9px)' }, { transform: 'translateX(-5px)' }, { transform: 'none' }], { duration: 360 });
+    if (tries >= TRIES) {
+      session.set(SHUT, '1');
+      busy = true;
+      show('GOODBYE');
+      setTimeout(() => { if (shown.isConnected) closeCover(); }, 900);
+      return;
+    }
+    show('WRONG');
+    setTimeout(() => { if (shown.isConnected && !busy) show(); }, 750);
+  };
+}
+
+// ---------------------------------------------------------------- the panel
+
+function panel(app) {
+  const t = (meta.test ||= {});
+  const pick = (t.pick ||= { map: 'classic', token: TOKENS.length, stage: LAST_STAGE, round: 2 });
+  const s = D.story();
+  const saved = loadRun('test');
+  const map = MAPS.find((m) => m.id === pick.map) || MAPS[0];
+  const was = $('#cover .tm-panel')?.scrollTop || 0;
+  const toggle = (key, label) => `<button class="tm-row" data-do="flip" data-arg="${key}" data-quiet aria-label="${label.toLowerCase()}"><span data-px="${label}"></span><span data-px="${t[key] ? 'ON' : 'OFF'}" data-color="${t[key] ? '#7dff9a' : '#6b7192'}"></span></button>`;
+  const stepper = (key, label, value) => `<div class="tm-step"><span data-px="${label}"></span>
+    <button class="tm-key small" data-do="step" data-arg="${key}:-1" data-px="<" data-quiet aria-label="${label.toLowerCase()} down"></button>
+    <span class="value" data-px="${value}" data-color="#ffd23a"></span>
+    <button class="tm-key small" data-do="step" data-arg="${key}:1" data-px=">" data-quiet aria-label="${label.toLowerCase()} up"></button></div>`;
+  const cover = openCover('arcade', `<div class="tm tm-panel">
+    <p class="tm-title" data-px="TEST MODE" data-size="5"></p>
+    <p data-px="MET ${s.met}   WON ${s.won}   LOST ${s.lost}" data-size="2" data-color="#8f97b8"></p>
+    <h3 data-px="- HIM -" data-size="2.5" data-color="#ffd23a"></h3>
+    <div class="tm-list">
+      <button class="tm-btn go" data-do="first" data-px="FIRST MEETING" data-quiet></button>
+      <button class="tm-btn go" data-do="again" data-px="REMATCH" data-quiet></button>
+      <button class="tm-btn" data-do="page" data-px="TORN PAGE" data-quiet></button>
+      <button class="tm-btn red" data-do="forget" data-px="FORGET HIM" data-quiet></button>
+    </div>
+    <h3 data-px="- TEST RUNS -" data-size="2.5" data-color="#ffd23a"></h3>
+    <div class="tm-list">
+      ${toggle('tiny', 'TINY GOALS')}
+      ${toggle('crowns', 'RANDOM CROWNS')}
+      ${toggle('night', 'PRETEND IT IS 2 AM')}
+    </div>
+    <h3 data-px="- JUMP TO -" data-size="2.5" data-color="#ffd23a"></h3>
+    <div class="tm-list">
+      ${stepper('map', 'MAP', map.name)}
+      ${stepper('token', 'TOKEN', String(pick.token))}
+      ${stepper('level', 'LEVEL', levelName(pick.stage, pick.round))}
+    </div>
+    <button class="tm-btn go wide" data-do="jump" data-px="START TEST RUN" data-quiet></button>
+    ${saved ? `<button class="tm-btn wide" data-do="resume" data-px="CONTINUE TEST RUN ${levelName(saved.stage, saved.round)}" data-quiet></button>` : ''}
+    <button class="tm-btn wide" data-do="exit" data-px="EXIT" data-quiet></button>
+  </div>`, {
+    first: () => { D.forget(); start(app, { map: 'classic', token: TOKENS.length, at: [LAST_STAGE, 2] }); },
+    again: () => start(app, { map: 'classic', token: TOKENS.length, at: [LAST_STAGE, 2] }),
+    page: () => {
+      sound.tap();
+      const paper = openSheet('Stickers', `<div class="scroll book">${D.tornPage(true)}</div>`, { onDismiss: () => {}, cls: 'tall' });
+      D.fillPage(paper);
+    },
+    forget: () => {
+      D.forget();
+      D.titleMark(app.title.root); // his handprint leaves the title screen too
+      sound.back();
+      toast('He forgot everything.');
+      panel(app);
+    },
+    flip: (key) => {
+      t[key] = !t[key];
+      saveMeta();
+      sound.tap();
+      panel(app);
+    },
+    step: (arg) => {
+      const [key, by] = arg.split(':');
+      const n = Number(by);
+      if (key === 'map') pick.map = MAPS[(MAPS.indexOf(map) + n + MAPS.length) % MAPS.length].id;
+      else if (key === 'token') pick.token = ((pick.token - 1 + n + TOKENS.length) % TOKENS.length) + 1;
+      else {
+        // Levels run 1-1 to 7-3, then round again.
+        const all = LAST_STAGE * 3;
+        const at = ((pick.stage - 1) * 3 + pick.round + n + all) % all;
+        [pick.stage, pick.round] = [Math.floor(at / 3) + 1, at % 3];
+      }
+      saveMeta();
+      sound.beep(1);
+      panel(app);
+    },
+    jump: () => start(app, { map: pick.map, token: pick.token, at: [pick.stage, pick.round] }),
+    resume: () => { sound.tap(); closeCover(); app.resume('test'); },
+    exit: () => { sound.back(); closeCover(); },
+  }, 0);
+  paintAll(cover);
+  const list = $('.tm-panel', cover);
+  list.scrollTop = was;
+}
+
+/** Starts a test run: its own save, its own seed, at the level asked for. */
+function start(app, { map, token, at }) {
+  const t = meta.test || {};
+  sound.tap();
+  closeSheet();
+  closeCover();
+  dropRun('test');
+  app.start({ map, difficulty: token, at, seed: `test-${Date.now().toString(36)}`, test: { tiny: !!t.tiny, at, crowns: !!t.crowns }, crowns: !!t.crowns });
+}
+
+// ---------------------------------------------------------------- in a test run
+
+/** A tab on the left edge while a test run is on the screen, for its own menu. */
+function button(app) {
+  if ($('#testbtn')) return;
+  const node = document.createElement('button');
+  node.id = 'testbtn';
+  node.type = 'button';
+  node.setAttribute('aria-label', 'Test menu');
+  node.append(D.pixelCanvas('TEST', 2, '#14184a'));
+  node.addEventListener('click', () => menu(app));
+  document.body.append(node);
+}
+
+function menu(app) {
+  const { run, play } = app;
+  if (!run?.test || app.fx.wipe || play.drag) return;
+  sound.tap();
+  play.finish();
+  const playing = run.phase === 'play' && !play.root.hidden;
+  const btn = (id, label, on = true) => `<button class="tm-btn wide ${on ? '' : 'off'}" data-do="${id}" data-px="${label}" ${on ? '' : 'disabled'} data-quiet></button>`;
+  const paper = openSheet('Test run', `<div class="tm tm-menu">
+    ${btn('win', 'WIN LEVEL', playing)}
+    ${btn('lose', 'LOSE RUN', playing)}
+    ${btn('move', 'HIS MOVE NOW', playing)}
+    ${btn('print', 'HANDPRINT NOW', playing)}
+    ${btn('coins', '+50 COINS')}
+    ${btn('quit', 'QUIT TEST')}
+  </div>`, {
+    onDismiss: () => app.refresh(),
+    actions: {
+      win: () => cheat(app, 'win'),
+      lose: () => cheat(app, 'lose'),
+      move: () => cheat(app, 'myturn'),
+      print: () => cheat(app, 'print'),
+      coins: () => {
+        closeSheet();
+        run.coins += 50;
+        app.save();
+        if (!play.root.hidden) play.setCoins(run.coins);
+        app.refresh();
+        sound.coin();
+      },
+      quit: () => { closeSheet(); app.finish(); },
+    },
+  });
+  paintAll(paper);
+}
+
+function cheat(app, what) {
+  closeSheet();
+  if (!app.play.act(() => E.cheat(app.run, what))) toast(what === 'myturn' ? 'He has no move to make right now.' : 'Not right now.');
+}

@@ -91,22 +91,6 @@ export const MAPS = [
     unlock: null,
   },
   {
-    id: 'bullseye', name: 'Bullseye', frame: 'night', back: ['#ffc27a', '#f8791c'],
-    bag: STANDARD_BAG,
-    art: [
-      '########',
-      '########',
-      '########',
-      '###**###',
-      '#g#**###',
-      '#gg##yy#',
-      '##g##yy#',
-      'bbb##rrr',
-    ],
-    text: 'A square that pops on a star gives [x:\u00d71.2 Boost].',
-    unlock: { key: 'stage', at: 3, text: 'Reach stage 3' },
-  },
-  {
     id: 'crossroads', name: 'Crossroads', frame: 'orange', back: ['#8ff0e2', '#1cb3bd'],
     bag: SMALL_BAG, hand: 4, trays: -2,
     art: [
@@ -155,22 +139,6 @@ export const MAPS = [
     ],
     text: 'The biggest board, and room for 6 crowns.',
     unlock: { key: 'stage', at: 5, text: 'Reach stage 5' },
-  },
-  {
-    id: 'smiley', name: 'Smiley', frame: 'sun', back: ['#8fdcff', '#3a8ff8'],
-    bag: STANDARD_BAG, swaps: 2,
-    art: [
-      '.######.',
-      '########',
-      '##.##.##',
-      '##.##.##',
-      '########',
-      '#r####r#',
-      '##rrrr##',
-      '.######.',
-    ],
-    text: 'Mind the eyes! You get 2 extra swaps every level.',
-    unlock: { key: 'stage', at: 6, text: 'Reach stage 6' },
   },
   {
     id: 'jackpot', name: 'Jackpot', frame: 'gold', back: ['#8d7dff', '#4226cf'],
