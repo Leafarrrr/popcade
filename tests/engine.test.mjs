@@ -305,9 +305,11 @@ test('settings saved before 2.3 turn into a volume, a shake and a speed', async 
     const { meta } = await import(`../js/store.js?case=${Math.random()}`);
     return meta.settings;
   };
-  const fresh = { volume: 80, shake: 100, speed: 1, calm: false, buzz: true, symbols: false };
+  const fresh = { volume: 80, music: 70, shake: 100, speed: 1, calm: false, buzz: true, symbols: false };
   assert.deepEqual(await load({}), fresh);
-  assert.deepEqual(await load({ sound: false, fast: true }), { ...fresh, volume: 0, speed: 2 });
+  assert.deepEqual(await load({ sound: false, fast: true }), { ...fresh, volume: 0, music: 0, speed: 2 });
+  assert.deepEqual(await load({ volume: 0 }), { ...fresh, volume: 0, music: 0 });
+  assert.deepEqual(await load({ volume: 0, music: 40 }), { ...fresh, volume: 0, music: 40 });
   assert.deepEqual(await load({ sound: true, fast: false }), fresh);
   assert.deepEqual(await load({ volume: 47, shake: 140, speed: 5 }), { ...fresh, volume: 50, shake: 100, speed: 1 });
   assert.deepEqual(await load({ volume: 'loud', shake: -20, speed: 1.5, calm: true }), { ...fresh, volume: 0, shake: 0, speed: 1.5, calm: true });
@@ -1611,16 +1613,18 @@ const botMove = (run) => {
   return fit ? E.place(run, ...fit) : E.scrapTray(run);
 };
 
-test('someone else takes the last fight on Classic with the Gold Token, and nowhere else', () => {
-  assert.equal(E.newRun({ seed: 'H', map: 'classic', difficulty: TOKENS.length }).demo, 1);
-  for (const [map, n] of [['classic', TOKENS.length - 1], ['donut', TOKENS.length], ['classic', 1]]) {
+test('someone else takes the last fight on every map with the Gold Token, and with no other token', () => {
+  for (const { id } of MAPS) assert.equal(E.newRun({ seed: 'H', map: id, difficulty: TOKENS.length }).demo, 1, id);
+  for (const [map, n] of [['classic', TOKENS.length - 1], ['donut', TOKENS.length - 1], ['classic', 1]]) {
     const run = E.newRun({ seed: 'H', map, difficulty: n, at: [LAST_STAGE, 2] });
     assert.equal(run.demo, 0, `${map} ${n}`);
     assert.ok(!run.boss.demo && !run.level.quirks.includes('myturn'), `${map} ${n}`);
   }
   const run = haunted('H1');
-  assert.deepEqual([run.boss.id, run.boss.demo, run.level.quirks], ['king', 1, ['myturn', 'handprint']]);
-  assert.ok(!run.boss.quirks.includes('giant'), 'the King’s tricks leave the goal alone');
+  assert.deepEqual([run.boss.id, run.boss.demo, run.level.quirks, run.level.champ], ['king', 1, ['myturn', 'handprint'], null]);
+  const donut = haunted('H1', { map: 'donut' });
+  assert.deepEqual([donut.boss.id, donut.boss.demo, donut.level.quirks, donut.level.champ], ['mouse', 1, ['myturn', 'handprint'], null], 'the map’s own champion gets pushed aside');
+  assert.deepEqual(run.boss.quirks, [], 'the champion brings no tricks to his fight');
   assert.equal(run.level.goal, goalFor(LAST_STAGE, 2, TOKENS.length));
   assert.deepEqual(haunted('H1', { at: [LAST_STAGE, 1] }).level.quirks, [], 'the other levels of the stage are the usual ones');
   const deep = E.newRun({ seed: 'H', map: 'classic', difficulty: TOKENS.length, at: [LAST_STAGE * 2, 2] });
@@ -1736,7 +1740,7 @@ test('the test panel wins or loses a level, makes him play now, and has tiny goa
 test('his fights are counted over every map, and the test panel can fill the shelf', () => {
   const gold = TOKENS.length;
   assert.equal(E.newRun({ seed: 'F', map: 'classic', difficulty: gold, fight: 3 }).demo, 3);
-  assert.equal(E.newRun({ seed: 'F', map: 'donut', difficulty: gold, fight: 3 }).demo, 0, 'only on a haunted map');
+  assert.equal(E.newRun({ seed: 'F', map: 'donut', difficulty: gold, fight: 3 }).demo, 3, 'on every map');
   assert.equal(E.newRun({ seed: 'F', map: 'classic', difficulty: 1, fight: 3 }).demo, 0, 'only with the Gold Token');
   assert.equal(haunted('FIGHT', { fight: 2 }).boss.demo, 2);
   for (const seed of ['C1', 'C2', 'C3']) {
