@@ -12,11 +12,12 @@ import { SHAPES, SHAPE_IDS } from './shapes.js';
 import {
   ALL_COLORS, BASE_POCKETS, BASE_SHELF, BASE_SWAPS, BASE_TRAYS, COLORS, PACK, PACKS, PACK_SIZE, PACK_SIZES, FINAL_BOSS, FINAL_PAIRS,
   EFFECTS, LAST_STAGE, MIN_BAG, BOSS, BOSSES, PATTERN, PATTERNS, PATTERN_PRICE, POWER, POWERS, POWER_COST, ROUND_PAY,
-  COMBO_GRACE, BOOSTERS, BOOSTER, CHAOS, SHOP_CARDS, SQUARE_POINTS, STAR_TIMES, SHOP_LEAN, MONUMENT_CHANCE, HOLD_PRICE, HAUNTED,
+  COMBO_GRACE, BOOSTERS, BOOSTER, CHAOS, SHOP_CARDS, SQUARE_POINTS, STAR_TIMES, SHOP_LEAN, MONUMENT_CHANCE, HOLD_PRICE, HAUNTED, RED, BLUE,
   fmtTimes, patternFor, goalFor, tokenSum,
 } from './content.js';
+import { CHAMP, CHAMP_OF_MAP, FINALES, MOVES, RAGES } from './champs.js';
 import { BUILDS, RARITIES, TILE, TILES, tileCost } from './tiles.js';
-import { MAP, at, colOf, rowOf } from './maps.js';
+import { MAP, SIZE, at, colOf, rowOf } from './maps.js';
 
 export { at, colOf, rowOf };
 export const SAVE_VERSION = 3;
@@ -123,11 +124,12 @@ function pickSome(run, stream, list, n) {
 
 function chooseBoss(run) {
   const { stage } = run;
-  if (stage % LAST_STAGE === 0) {
-    // Where he haunts, the Block King still comes to the last fight but never gets to play it. His tricks leave the goal alone.
-    const haunted = run.demo > 0 && stage === LAST_STAGE;
-    run.boss = { id: FINAL_BOSS.id, quirks: [...pick(run, 'fate', haunted ? FINAL_PAIRS.filter((p) => !p.includes('giant')) : FINAL_PAIRS)] };
-    if (haunted) run.boss.demo = run.demo;
+  if (stage === LAST_STAGE) {
+    // The last fight of a run is the map's champion. With the Gold Token it comes, but someone else plays it.
+    run.boss = { id: (CHAMP_OF_MAP[run.map] || CHAMP_OF_MAP.classic).id, quirks: [], champ: true };
+    if (run.demo > 0) run.boss.demo = run.demo;
+  } else if (stage % LAST_STAGE === 0) {
+    run.boss = { id: FINAL_BOSS.id, quirks: [...pick(run, 'fate', FINAL_PAIRS)] };
   } else {
     let pool = BOSSES.filter((p) => p.from <= stage && !run.metBosses.includes(p.id));
     if (!pool.length) {
@@ -159,11 +161,17 @@ const TURNING = { quarter: 'makes a quarter turn', half: 'makes a half turn', fl
 export function bossLines(run) {
   const map = mapOf(run);
   const { boss } = run;
+  if (boss.champ) return champMoves(run).map((m) => `${MOVES[m].name}: ${MOVES[m].text}`);
   return boss.quirks.map((q) => BOSS[q].text
     .replace('{color}', COLORS[boss.color ?? 0]).replace('{stones}', manyStones(map)).replace('{turn}', TURNING[map.turn]));
 }
 
-export const bossName = (boss) => (boss.id === FINAL_BOSS.id ? FINAL_BOSS.name : BOSS[boss.id].name);
+export const bossName = (boss) => (CHAMP[boss.id] && boss.champ ? CHAMP[boss.id].name : boss.id === FINAL_BOSS.id ? FINAL_BOSS.name : BOSS[boss.id].name);
+/** The moves the champion of this run brings to its fight: one for each token, up to seven. */
+export const champMoves = (run) => {
+  const def = CHAMP[run.boss?.id];
+  return def && run.boss.champ ? def.moves.slice(0, clampN(run.difficulty, 1, def.moves.length)) : [];
+};
 
 /** The goal of a level in this stage. */
 export function goalOf(run, round) {
@@ -176,7 +184,7 @@ export function goalOf(run, round) {
 function prepare(run) {
   // In his fight the King's tricks are only for show: these are the real ones.
   const his = run.round === 2 && run.boss.demo > 0;
-  const quirks = run.round !== 2 ? [] : his ? [...HIS_TRICKS] : run.boss.quirks;
+  const quirks = run.round !== 2 ? [] : his ? [...HIS_TRICKS] : [...run.boss.quirks];
   const goal = goalOf(run, run.round);
   run.phase = 'ready';
   run.level = {
@@ -197,15 +205,16 @@ function prepare(run) {
     print: null,        // his handprint on the glass: { at, size, until }
     prev: null, streak: null, drum: 0,
     waiting: 0,         // full lines a Volcano Kit holds back
+    champ: run.round === 2 && run.boss.champ && !his ? newChamp(run) : null, // the map's champion, in the last fight
   };
 }
 
 // ================================================================ looking things up
 
-export const power = (run, id) => run.powers[id] || 0;
+export const power = (run, id) => (champOf(run)?.coffee?.power === id ? 0 : run.powers[id] || 0); // a Blockprint on a coffee break does nothing
 export const mapOf = (run) => MAP[run.map] || MAP.classic;
 export const emptyBoard = (run) => mapOf(run).on.map(() => null);
-const activeTiles = (run) => run.tiles.filter((t) => !t.lent);
+const activeTiles = (run) => run.tiles.filter((t) => !t.lent && !t.off); // `off`: a champion has put it out of work
 export const hasQuirk = (run, id) => run.level.quirks.includes(id);
 export const pieceOf = (run, id) => run.bag.find((p) => p.id === id) || null;
 
@@ -371,11 +380,14 @@ export function fits(run, shape, r, c, crush = crushes(run, shape)) {
   const { w, on } = mapOf(run);
   const { board } = run.level;
   if (r < 0 || c < 0 || c + shape.w > w) return false;
+  const shut = blocked(run);
+  const toll = tollDue(run) && run.coins < 1 ? zonesOf(mapOf(run)).middle : null;
   let over = 0;
   for (const [y, x] of shape.cells) {
     const i = at(r + y, c + x);
     if (!on[i]) return false;
     if (board[i] && (!crush || ++over > 1)) return false;
+    if (shut.includes(i) || toll?.has(i)) return false;
   }
   return true;
 }
@@ -398,7 +410,7 @@ export function fullLines(run, board = run.level.board) {
 }
 
 /** The Frame never lets the outermost lines clear. */
-const canClear = (run, lines, n) => !hasQuirk(run, 'frame') || (n > 0 && n < lines.length - 1);
+const canClear = (run, lines, n) => (!hasQuirk(run, 'frame') || (n > 0 && n < lines.length - 1)) && !champShut(run, lines, n);
 
 /** The `n` fullest lines that can clear, for the Safety Net. */
 function fullestLines(run, n) {
@@ -428,7 +440,7 @@ export function previewLines(run, slot, r, c) {
 /** Peekaboo makes you play the tray in order. */
 export function canPlay(run, slot) {
   const { tray } = run.level;
-  if (run.phase !== 'play' || tray[slot] == null) return false;
+  if (run.phase !== 'play' || tray[slot] == null || champHeld(run).includes(slot)) return false;
   return !hasQuirk(run, 'peekaboo') || tray.findIndex((id) => id != null) === slot;
 }
 
@@ -463,6 +475,7 @@ export function light(run) {
   const ev = [];
   run.phase = 'play';
   dropTemps(run);
+  champSetup(run);
   if (hasQuirk(run, 'myturn')) ev.push({ t: 'someone', fight: run.boss.demo });
 
   if (hasQuirk(run, 'snatcher') && run.tiles.length) {
@@ -493,6 +506,7 @@ export function light(run) {
   }
   if (hasTile(run, 'cat')) f.cat = pick(run, 'luck', map.cells);
   if (hasTile(run, 'treasuremap')) f.x = pick(run, 'luck', map.cells);
+  champStart(run, ev);
 
   deal(run, ev);
   return ev;
@@ -543,6 +557,7 @@ function deal(run, ev) {
   f.step = 'place';
   ev.push({ t: 'deal', tray: [...f.tray], no: f.trayNo, max: f.trayMax });
   if (!f.hit) stranger(run, ev);
+  if (!f.hit) champTurn(run, ev);
   // A Time Machine goes back to the tray as it was dealt, after his move: it can't undo that.
   if (hasTile(run, 'timemachine')) f.snap = snapshot(run);
 }
@@ -564,6 +579,8 @@ export function place(run, slot, r, c) {
   const wish = !piece.effect && !piece.temp && cells.some((i) => stars.has(i)) && hasTile(run, 'wishingstar');
   if (wish) piece.effect = 'glitter';
   const { color, effect } = piece;
+  const toll = tollDue(run) && cells.some((i) => zonesOf(map).middle.has(i));
+  if (toll) { run.coins--; champOf(run).paid = f.trayNo; }
   for (const i of cells) f.board[i] = { c: color, g: effect, t: f.trayNo };
   f.tray[slot] = null;
   if (shape.size <= 3) f.small++;
@@ -577,6 +594,7 @@ export function place(run, slot, r, c) {
     tintTray(run);
   } else f.need--;
   ev.push({ t: 'place', slot, cells, color, effect, crushed, wish });
+  if (toll) ev.push({ t: 'champToll', coins: run.coins, cells });
   if (next != null) ev.push({ t: 'refill', slot, id: next });
   for (const [def, me] of acting(run)) {
     if (!def.placed) continue;
@@ -585,7 +603,9 @@ export function place(run, slot, r, c) {
     if (me.n !== was) ev.push({ t: 'tileup', uid: me.uid });
   }
 
+  const before = f.clears;
   settle(run, ev, { cells, family: shape.family, size: shape.size, placed: true, piece: piece.id });
+  champPlaced(run, ev, cells, before);
   advance(run, ev);
   return ev;
 }
@@ -599,10 +619,14 @@ export function swapWay(run, slot) {
   if (run.phase !== 'play' || hasQuirk(run, 'sticky')) return null;
   const piece = slot == null || f.tray[slot] == null ? null : pieceOf(run, f.tray[slot]);
   if (piece && SHAPES[piece.shape].size >= 5 && hasTile(run, 'forklift')) return 'free';
-  if (f.swaps > 0) return 'swap';
-  if (run.coins > 0 && hasTile(run, 'coinslot')) return 'coin';
+  const fee = swapFee(run);
+  if (f.swaps > 0 && run.coins >= fee) return 'swap';
+  if (run.coins > fee && hasTile(run, 'coinslot')) return 'coin';
   return null;
 }
+/** Bandit's Pay to Play: every swap costs 2 coins. */
+const swapFee = (run) => (knows(champOf(run), 'paytoplay') ? 2 : 0);
+export const swapCost = swapFee;
 
 /** Swap one shape for a new one from the bag. */
 export function swap(run, slot) {
@@ -618,10 +642,17 @@ export function swap(run, slot) {
   f.tray[slot] = next;
   if (how === 'swap') f.swaps--;
   if (how === 'coin') run.coins--;
+  const fee = how === 'free' ? 0 : swapFee(run);
+  run.coins -= fee;
   run.stats.swapped++;
   tintTray(run);
-  const ev = [{ t: 'swap', slot, id: next, how, coins: run.coins }];
+  const ev = [{ t: 'swap', slot, id: next, how, coins: run.coins, fee }];
   each(run, ev, 'swap', piece);
+  const c = champOf(run);
+  if (knows(c, 'tattle') && !f.hit) {
+    c.flip ^= 1;
+    setTurn(run, ev, c.turn === 'spark' ? 'splash' : 'spark', true);
+  }
   return ev;
 }
 
@@ -681,6 +712,7 @@ function advance(run, ev) {
 }
 
 function gameOver(run, ev) {
+  champStop(run, ev, true);
   run.phase = 'over';
   run.stats.score = Math.max(run.stats.score, run.level.score);
   returnTiles(run);
@@ -705,7 +737,7 @@ function rescue(run, ev) {
       return true;
     }
   }
-  if (!f.kit && hasTile(run, 'emergency') && run.boosters.length < pocketSize(run) && !hasQuirk(run, 'lock')) {
+  if (!f.kit && hasTile(run, 'emergency') && pocketsUsed(run) < pocketSize(run) && !hasQuirk(run, 'lock')) {
     f.kit = true;
     run.boosters.push('hammer');
     ev.push({ t: 'gift', id: 'hammer', uid: uidOf(run, 'emergency') });
@@ -715,6 +747,8 @@ function rescue(run, ev) {
 
 function checkGoal(run, ev) {
   const f = run.level;
+  champRage(run, ev);
+  if (f.score >= f.goal) champStop(run, ev);
   if (f.score >= f.goal * 2) {
     f.hit = true;
     f.superpop = true;
@@ -886,6 +920,831 @@ function sprout(f, ev, kind, cells, uid) {
 
 const emptyCells = (run) => mapOf(run).cells.filter((i) => !run.level.board[i]);
 
+// ================================================================ the champions: the last fight of a run
+//
+// Every map has a champion of its own for 7-3, with one move for each token the run is played with
+// (see champs.js). A move that comes back every few trays is planned a tray ahead, so the screen can warn
+// about it, and no more than two of those land on the same tray. The moment the goal is reached,
+// everything a champion does stops, and whatever it took comes back.
+
+const NAP = 3;             // Mochi naps on 3 by 3 squares
+const ARMS = ['top', 'right', 'bottom', 'left'];
+// The tricks Bandit's reels land on: the bosses whose tricks work from one tray to the next.
+const REELS = ['sticky', 'slimeball', 'thief', 'peekaboo', 'dizzy', 'bigshot', 'frame', 'leaky', 'taxman', 'judge', 'pooper', 'lock'];
+// The Blockprints that can take a coffee break: the ones that still matter in the middle of a level.
+const BREAKS = ['turbo', 'heavy', 'keeper', 'payday', 'extratray', 'swapper'];
+
+/** The moves that come back: the first tray they can come on, and every how many trays. */
+const TIMED = {
+  decree: [3, () => 4], guards: [2, (c) => (c.rage ? 1 : 2)], knighted: [4, () => 3],
+  newfloor: [3, (c) => (c.rage ? 2 : 3)], girder: [2, () => 2], cement: [4, () => 3],
+  nibble: [2, (c) => (c.rage ? 1 : 2)], door: [3, () => 4], sugar: [3, () => 3],
+  holdhand: [3, () => 3], bemine: [2, () => 3], candy: [4, () => 3],
+  traffic: [2, () => 2], roadblock: [3, () => 4],
+  paintfight: [3, (c) => (c.rage ? 1 : 3)], fort: [4, () => 4],
+  knock: [2, (c) => (c.rage ? 1 : 2)], catnap: [3, (c) => (c.rage ? 1 : 3)], iffits: [1, () => 5], hairballs: [4, () => 3],
+  spin: [2, () => 2], cashout: [3, () => 3], leadcoins: [4, () => 3],
+};
+
+/** The champion of this level while it is still fighting, or null. */
+export const champOf = (run) => (run.level?.champ && !run.level.champ.done ? run.level.champ : null);
+const knows = (c, id) => !!c && c.moves.includes(id);
+/** The blocks the champion is holding on to, by tray slot. */
+export const champHeld = (run) => champOf(run)?.held || [];
+
+const zoneCache = new Map();
+/** The places on a map that champions care about. */
+export function zonesOf(map) {
+  if (zoneCache.has(map.id)) return zoneCache.get(map.id);
+  const broken = (line, along) => line.some((i, k) => k > 0 && along(i) !== along(line[k - 1]) + 1);
+  const jumping = (lines, along) => lines.map((line, k) => (broken(line, along) ? k : -1)).filter((k) => k >= 0);
+  const full = (lines, n) => lines.map((line, k) => (line.length === n ? k : -1)).filter((k) => k >= 0);
+  const across = full(map.rows, map.w);
+  const down = full(map.cols, map.h);
+  const inBand = (i) => across.includes(rowOf(i));
+  const mid = Math.floor(map.h / 2);
+  const both = (c) => map.on[at(mid - 1, c)] && map.on[at(mid, c)];
+  const z = {
+    hole: map.holes[0] || null,
+    // Lines that jump over a hole, as the Donut's do.
+    jumps: { rows: jumping(map.rows, colOf), cols: jumping(map.cols, rowOf) },
+    quarters: [0, 1, 2, 3].map((q) => map.cells.filter((i) => (rowOf(i) < map.h / 2 ? 0 : 2) + (colOf(i) < map.w / 2 ? 0 : 1) === q)),
+    // The Crossroads: where its two bands cross, its four arms, and its roads.
+    middle: new Set(map.cells.filter((i) => inBand(i) && down.includes(colOf(i)))),
+    arms: {
+      top: map.cells.filter((i) => rowOf(i) < Math.min(...across)),
+      bottom: map.cells.filter((i) => rowOf(i) > Math.max(...across)),
+      left: map.cells.filter((i) => inBand(i) && colOf(i) < Math.min(...down)),
+      right: map.cells.filter((i) => inBand(i) && colOf(i) > Math.max(...down)),
+    },
+    roads: [...across.map((n) => ({ kind: 'rows', n })), ...down.map((n) => ({ kind: 'cols', n }))],
+    // Zigzag: the squares where its two halves meet.
+    seam: map.cells.filter((i) => (rowOf(i) === mid - 1 || rowOf(i) === mid) && both(colOf(i))),
+  };
+  zoneCache.set(map.id, z);
+  return z;
+}
+
+/** The squares Mochi covers when he naps with his top-left corner at `i`. */
+export function napCells(i) {
+  const out = [];
+  for (let y = 0; y < NAP; y++) for (let x = 0; x < NAP; x++) out.push(at(rowOf(i) + y, colOf(i) + x));
+  return out;
+}
+
+function newChamp(run) {
+  const def = CHAMP_OF_MAP[run.map] || CHAMP_OF_MAP.classic;
+  return {
+    id: def.id,
+    moves: def.moves.slice(0, clampN(run.difficulty, 1, def.moves.length)),
+    next: {}, plan: [], rage: false, done: false, blocked: [],
+    guards: [], cage: null, freed: null, coffee: null, nap: null, stretch: null,
+    lights: 0, red: [], door: 0, way: null, nextWay: null, paid: 0,
+    held: [], holdAll: false, owed: 0, away: [], ban: null, beat: true, turn: 'spark', flip: 0, keep: null, love: [],
+    spun: [], wild: false, cleared: -1, streak: 0,
+  };
+}
+const clampN = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+
+/** Squares nothing can be placed on: guards, a napping cat, red arms, a stretch. */
+function reblock(run) {
+  const c = run.level.champ;
+  const map = mapOf(run);
+  const z = zonesOf(map);
+  const cells = new Set(c.guards);
+  if (c.nap != null) for (const i of napCells(c.nap)) cells.add(i);
+  for (const arm of c.red) for (const i of z.arms[arm]) cells.add(i);
+  if (c.stretch) for (const i of [...map.rows[c.stretch.row], ...map.cols[c.stretch.col]]) cells.add(i);
+  c.blocked = [...cells].filter((i) => map.on[i]);
+}
+const blocked = (run) => champOf(run)?.blocked || [];
+/** Empty squares the champion can drop things on. */
+const freeCells = (run) => { const shut = blocked(run); return emptyCells(run).filter((i) => !shut.includes(i)); };
+/** Squares of the player's: colored, not stone or slime. */
+const plainCells = (run) => mapOf(run).cells.filter((i) => { const cell = run.level.board[i]; return cell && cell.c >= 0 && !cell.k; });
+const some = (run, list, n) => shuffle(run, 'fate', list).slice(0, n);
+const favourite = (run) => (Object.entries(run.stats.plays).sort((a, b) => b[1] - a[1])[0] || ['single'])[0];
+
+/** Mark a crown as put out of work by the champion, and back. */
+function benched(run, uid, why) {
+  const tile = run.tiles.find((t) => t.uid === uid);
+  if (tile) tile.off = why;
+}
+function unbenched(run, uid, why) {
+  const tile = run.tiles.find((t) => t.uid === uid);
+  if (tile && tile.off === why) delete tile.off;
+}
+const workingCrowns = (run) => run.tiles.filter((t) => !t.lent && !t.off);
+const newest = (list) => list.reduce((a, b) => (b.uid > a.uid ? b : a));
+
+/** The champion sets things up before the first tray. Blockprints on a break count before trays and swaps do. */
+function champSetup(run) {
+  const c = run.level.champ;
+  if (!c || c.done || !knows(c, 'coffee')) return;
+  const mine = Object.keys(run.powers).filter((id) => run.powers[id] > 0 && BREAKS.includes(id));
+  if (mine.length) c.coffee = { power: mine[mine.length - 1] };
+}
+
+function champStart(run, ev) {
+  const c = champOf(run);
+  if (!c) return;
+  for (const m of c.moves) if (TIMED[m]) c.next[m] = TIMED[m][0];
+  c.lights = rollInt(run, 'fate', 4);
+  ev.push({ t: 'champStart', moves: c.moves });
+  if (knows(c, 'coffee')) {
+    if (!c.coffee && workingCrowns(run).length) {
+      const tile = newest(workingCrowns(run));
+      c.coffee = { uid: tile.uid };
+      benched(run, tile.uid, 'coffee');
+    }
+    if (c.coffee) ev.push({ t: 'champCoffee', on: true, ...c.coffee });
+  }
+  if (knows(c, 'guards')) addGuards(run, ev, 2);
+  if (knows(c, 'catnap')) nap(run, ev, napSpot(run));
+  if (knows(c, 'confiscate')) cage(run, ev);
+  if (knows(c, 'stash')) steal(run, ev, 'stash', 0);
+  if (knows(c, 'finders')) {
+    const [spark, splash] = some(run, workingCrowns(run), 2).map((t) => t.uid);
+    if (spark) { c.keep = { spark, splash: splash ?? null }; ev.push({ t: 'champKeep', ...c.keep }); }
+  }
+  champPlan(run, ev);
+}
+
+/** At the start of every tray, after it is dealt: what wears off, what happens every tray, and what was planned. */
+function champTurn(run, ev) {
+  const c = champOf(run);
+  const f = run.level;
+  if (!c || f.hit) return;
+  const t = f.trayNo;
+  if (c.ban && t > c.ban.until) { c.ban = null; ev.push({ t: 'champBan', pattern: null }); }
+  if (c.door && t > c.door) { c.door = 0; ev.push({ t: 'champDoor', shut: false }); }
+  if (c.way || c.nextWay) {
+    c.way = c.nextWay;
+    c.nextWay = null;
+    ev.push({ t: 'champOneWay', no: c.way, next: null });
+  }
+  const over = c.love.filter((l) => t > l.until);
+  if (over.length) {
+    c.love = c.love.filter((l) => t <= l.until);
+    for (const l of over) unbenched(run, l.uid, 'love');
+    ev.push({ t: 'champLove', uids: over.map((l) => l.uid), on: false });
+  }
+  for (const a of c.away.filter((x) => x.back && t >= x.back)) giveBack(run, ev, a);
+  const stale = c.spun.filter((s) => t > s.until);
+  if (stale.length) unspin(run, ev, stale);
+  if (c.held.length) { c.held = []; c.owed = 0; ev.push({ t: 'champHold', slots: [] }); }
+
+  if (knows(c, 'redlight')) lights(run, ev);
+  if (knows(c, 'heartbeat')) { c.beat = (t - 1) % (c.rage ? 3 : 2) === 0; ev.push({ t: 'champBeat', beat: c.beat }); }
+  if (knows(c, 'turns')) setTurn(run, ev, (t + c.flip) % 2 ? 'spark' : 'splash');
+
+  const now = c.plan.filter((a) => a.at === t);
+  c.plan = c.plan.filter((a) => a.at !== t);
+  for (const a of now) if (!f.hit) ACT[a.m](run, ev, a);
+  champPlan(run, ev);
+}
+
+/** Plans the next tray: at most two of the moves that come back, the last tray's big move, and a warning. */
+function champPlan(run, ev) {
+  const c = champOf(run);
+  const f = run.level;
+  if (!c) return;
+  const next = f.trayNo + 1;
+  if (next <= f.trayMax) {
+    let n = 0;
+    for (const m of c.moves) {
+      if (!TIMED[m] || c.next[m] > next) continue;
+      const aim = n < 2 ? (AIM[m] ? AIM[m](run, next) : {}) : null;
+      if (!aim) { c.next[m] = next + 1; continue; }
+      c.plan.push({ m, at: next, ...aim });
+      c.next[m] = next + TIMED[m][1](c);
+      n++;
+    }
+    if (next === f.trayMax) {
+      for (const m of c.moves) if (FINALES.has(m)) c.plan.push({ m, at: next, ...(AIM[m] ? AIM[m](run, next) || {} : {}) });
+    }
+  }
+  warn(run, ev);
+}
+
+function warn(run, ev) {
+  const c = champOf(run);
+  ev.push({ t: 'champWarn', plan: c.plan.map((a) => ({ ...a })), yellow: knows(c, 'redlight') ? armsAt(run, run.level.trayNo + 1) : [] });
+}
+
+/** At half the goal the champion gets angry: its Orange move wakes up. */
+function champRage(run, ev) {
+  const c = champOf(run);
+  const f = run.level;
+  if (!c || c.rage || f.hit || f.score * 2 < f.goal || !c.moves.some((m) => RAGES.has(m))) return;
+  c.rage = true;
+  for (const m of c.moves) {
+    if (TIMED[m] && TIMED[m][1]({ rage: true }) < TIMED[m][1]({ rage: false })) c.next[m] = Math.min(c.next[m], f.trayNo + 2);
+  }
+  ev.push({ t: 'champRage' });
+  if (knows(c, 'longlive')) addGuards(run, ev, 2);
+  if (knows(c, 'rushhour')) lights(run, ev);
+}
+
+/** The goal is reached: the champion gives up and gives back everything it took. */
+function champStop(run, ev, quiet = false) {
+  const f = run.level;
+  const c = f?.champ;
+  if (!c || c.done) return;
+  if (c.coffee) endCoffee(run, quiet ? [] : ev);
+  for (const a of [...c.away]) giveBack(run, quiet ? [] : ev, a);
+  if (c.spun.length) unspin(run, quiet ? [] : ev, [...c.spun]);
+  for (const tile of run.tiles) delete tile.off;
+  f.need += c.owed; // the blocks she was holding can be played again
+  Object.assign(c, { done: true, plan: [], guards: [], nap: null, red: [], stretch: null, door: 0, way: null, nextWay: null, held: [], owed: 0, ban: null, cage: null, love: [], blocked: [], wild: false });
+  if (!quiet) ev.push({ t: 'champStop' });
+}
+
+// ---- what the champion does to a score
+
+/** The color that scores nothing this tray: the twin whose turn it isn't. */
+const twinColor = (run) => { const c = champOf(run); return knows(c, 'turns') ? (c.turn === 'spark' ? BLUE : RED) : null; };
+
+/** A banned pattern scores nothing, and a clear between heartbeats scores half. */
+function champCut(run, pattern) {
+  const c = champOf(run);
+  if (!c) return null;
+  if (c.ban?.pattern === pattern) return { times: 0, name: 'Royal Decree', text: '×0' };
+  if (knows(c, 'heartbeat') && !c.beat) return { times: 0.5, name: 'Between beats', text: '×½' };
+  return null;
+}
+
+/** Lines that can't clear: the Donut's door shut, a one-way street, a cat's stretch. */
+function champShut(run, lines, n) {
+  const c = champOf(run);
+  if (!c) return false;
+  const map = mapOf(run);
+  const kind = lines === map.rows ? 'rows' : 'cols';
+  if (c.door && zonesOf(map).jumps[kind].includes(n)) return true;
+  if (c.way === kind) return true;
+  return !!c.stretch && c.stretch[kind === 'rows' ? 'row' : 'col'] === n;
+}
+
+/** After a clear. `cells`: the squares of every cleared line. Reactions wait while the champion's own move is settling. */
+function champCleared(run, ev, { rows, cols, cells, lines }) {
+  const c = champOf(run);
+  const f = run.level;
+  if (!c) return;
+  const z = zonesOf(mapOf(run));
+  if (c.cage && cells.has(c.cage.at)) {
+    unbenched(run, c.cage.uid, 'cage');
+    c.freed = c.cage.uid;
+    ev.push({ t: 'champFree', uid: c.cage.uid, at: c.cage.at });
+    c.cage = null;
+  }
+  if (c.coffee && lines >= 2) endCoffee(run, ev);
+  const stash = c.away.find((a) => a.why === 'stash');
+  if (stash && (rows.some((n) => z.jumps.rows.includes(n)) || cols.some((n) => z.jumps.cols.includes(n)))) giveBack(run, ev, stash);
+  if (c.held.length) letGo(run, ev, c.holdAll ? c.held : c.held.slice(0, lines));
+  if (c.quiet || f.score >= f.goal) return;
+  if (knows(c, 'tears') && lines >= 3) drops(run, ev, 'tear', some(run, freeCells(run), 2));
+  if (knows(c, 'oneway') && f.trayNo < f.trayMax) {
+    const no = rows.length && !cols.length ? 'rows' : cols.length && !rows.length ? 'cols' : null;
+    if (no && no !== c.nextWay) {
+      c.nextWay = no;
+      ev.push({ t: 'champOneWay', no: c.way, next: no });
+    }
+  }
+  if (knows(c, 'hotstreak')) {
+    if (c.cleared === f.trayNo - 1 && c.streak !== f.trayNo) {
+      c.streak = f.trayNo;
+      ev.push({ t: 'champSay', move: 'hotstreak' });
+      spinIn(run, ev, reels(run, c.rage && knows(c, 'loaded') ? 2 : 1), f.trayNo + 1);
+    }
+    c.cleared = f.trayNo;
+  }
+}
+
+/** After a block is placed and its lines have cleared. `before`: how many clears the level had before it. */
+function champPlaced(run, ev, cells, before) {
+  const c = champOf(run);
+  const f = run.level;
+  if (!c || f.score >= f.goal) return;
+  const map = mapOf(run);
+  if (knows(c, 'crumbs') && f.clears === before) {
+    const near = [...new Set(cells.flatMap((i) => map.beside[i]))];
+    const spot = some(run, freeCells(run).filter((i) => near.includes(i)), 1);
+    if (spot.length) drops(run, ev, 'crumb', spot);
+  }
+  if (knows(c, 'donttouch') && c.nap != null) {
+    const bed = napCells(c.nap);
+    const left = cells.filter((i) => f.board[i] && !f.board[i].k);
+    if (left.length && cells.some((i) => map.beside[i].some((n) => bed.includes(n)))) eat(run, ev, some(run, left, 1), 'paw');
+  }
+  if (knows(c, 'wreck') && !c.plan.some((a) => a.m === 'wreck') && f.trayNo < f.trayMax && map.cells.some((i) => rowOf(i) < 3 && f.board[i])) {
+    c.plan.push({ m: 'wreck', at: f.trayNo + 1 });
+    ev.push({ t: 'champSay', move: 'wreck' });
+    warn(run, ev);
+  }
+  if (c.wild) {
+    unspin(run, ev, [...c.spun]);
+    spinIn(run, ev, reels(run, 1), f.trayMax);
+  }
+}
+
+/**
+ * Sweetheart holds blocks in the tray. A held block isn't needed to end the tray: if no line frees it,
+ * she keeps it. `all`: one clear frees every held block, not just one.
+ */
+function hold(run, ev, slots, all) {
+  const c = champOf(run);
+  const f = run.level;
+  const free = f.tray.filter((id, s) => id != null && !slots.includes(s)).length;
+  const need = Math.min(f.need, free);
+  c.owed += f.need - need;
+  f.need = need;
+  c.held = slots;
+  c.holdAll = all;
+  ev.push({ t: 'champHold', slots: [...slots], m: all ? 'holdhand' : 'dontgo' });
+}
+function letGo(run, ev, slots) {
+  const c = champOf(run);
+  const f = run.level;
+  c.held = c.held.filter((s) => !slots.includes(s));
+  const back = Math.min(c.owed, slots.length);
+  c.owed -= back;
+  f.need += back;
+  ev.push({ t: 'champHold', slots: [...c.held], freed: slots });
+}
+
+/** Kept for a Toll Booth: the middle of the Crossroads costs a coin, once a tray. */
+const tollDue = (run) => { const c = champOf(run); return knows(c, 'toll') && c.paid !== run.level.trayNo; };
+/** Squares nothing can be placed on right now: for the screen and the bots. */
+export function champBlocked(run) {
+  const shut = [...blocked(run)];
+  if (tollDue(run) && run.coins < 1) shut.push(...zonesOf(mapOf(run)).middle);
+  return shut;
+}
+/** The middle squares cost a coin now (a Toll Booth that hasn't been paid this tray). */
+export const tollNow = (run) => (tollDue(run) ? [...zonesOf(mapOf(run)).middle] : []);
+/** The arms of the Crossroads that glow yellow: red next tray. */
+export const champYellow = (run) => (knows(champOf(run), 'redlight') ? armsAt(run, run.level.trayNo + 1) : []);
+
+// ---- what the champion does to the board
+
+/** Squares that appear, with no score in them: concrete, girders, crumbs, tears. Then any full lines pop. */
+function drops(run, ev, kind, cells) {
+  const f = run.level;
+  if (!cells.length) return;
+  for (const i of cells) f.board[i] = { c: -1, g: null, k: kind, t: f.trayNo };
+  sprout(f, ev, kind, cells);
+  quietly(run, ev, cells);
+}
+/** Stones of the champion's own kind. */
+function stones(run, ev, cells, skin) {
+  const f = run.level;
+  if (!cells.length) return;
+  for (const i of cells) f.board[i] = { c: -1, g: null, k: 'stone', hp: 2, t: f.trayNo, s: skin };
+  ev.push({ t: 'sprout', kind: 'stone', cells, colors: cells.map(() => -1), skin });
+  quietly(run, ev, cells);
+}
+/** Squares eaten, swatted or knocked off: gone, with no score. */
+function eat(run, ev, cells, how) {
+  const f = run.level;
+  const gone = cells.filter((i) => f.board[i]);
+  if (!gone.length) return;
+  for (const i of gone) f.board[i] = null;
+  ev.push({ t: 'champEat', cells: gone, how });
+  recount(run);
+}
+/** Full lines pop, but the champion doesn't react to what its own move cleared. */
+function quietly(run, ev, cells) {
+  const c = run.level.champ;
+  c.quiet = true;
+  settle(run, ev, { cells });
+  c.quiet = false;
+}
+
+/** Where a thing dropped down a column lands: the `n` lowest empty squares above whatever is there. */
+function landing(run, col, n) {
+  const line = mapOf(run).cols[col];
+  let k = 0;
+  while (k < line.length && !run.level.board[line[k]]) k++;
+  return line.slice(Math.max(0, k - n), k);
+}
+
+/** Guards land on empty squares, where lines are closest to full. */
+function guardSpots(run, n, keep = []) {
+  const f = run.level;
+  const map = mapOf(run);
+  const fill = (i) => map.rows[rowOf(i)].filter((k) => f.board[k]).length + map.cols[colOf(i)].filter((k) => f.board[k]).length;
+  const ranked = shuffle(run, 'fate', freeCells(run).filter((i) => !keep.includes(i))).sort((a, b) => fill(b) - fill(a));
+  return some(run, ranked.slice(0, Math.max(n * 3, 6)), n);
+}
+function addGuards(run, ev, n) {
+  const c = champOf(run);
+  const cells = guardSpots(run, n);
+  if (!cells.length) return;
+  c.guards.push(...cells);
+  reblock(run);
+  ev.push({ t: 'champGuards', cells: [...c.guards], fresh: cells });
+}
+
+function cage(run, ev) {
+  const c = champOf(run);
+  const mine = workingCrowns(run);
+  const map = mapOf(run);
+  const room = freeCells(run);
+  if (!mine.length || !room.length) return;
+  const tile = newest(mine);
+  const [cy, cx] = [(map.h - 1) / 2, (map.w - 1) / 2];
+  const near = room.sort((a, b) => Math.hypot(rowOf(a) - cy, colOf(a) - cx) - Math.hypot(rowOf(b) - cy, colOf(b) - cx)).slice(0, 8);
+  c.cage = { at: pick(run, 'fate', near), uid: tile.uid };
+  benched(run, tile.uid, 'cage');
+  ev.push({ t: 'champCage', ...c.cage });
+}
+
+function endCoffee(run, ev) {
+  const c = run.level.champ;
+  const { power: id, uid } = c.coffee;
+  c.coffee = null;
+  if (uid) unbenched(run, uid, 'coffee');
+  const f = run.level;
+  const n = id ? run.powers[id] || 0 : 0;
+  if (id === 'extratray' && n) { f.trayMax += n; ev.push({ t: 'trays', no: f.trayNo, max: f.trayMax, n }); }
+  if (id === 'swapper' && n) f.swaps += 2 * n;
+  ev.push({ t: 'champCoffee', on: false, power: id, uid });
+}
+
+/** A booster goes away: into a mouse hole, or under a cat. `back`: the tray it comes back on, or 0. */
+function steal(run, ev, why, back) {
+  const c = champOf(run);
+  if (!run.boosters.length) return false;
+  const i = rollInt(run, 'fate', run.boosters.length);
+  const [id] = run.boosters.splice(i, 1);
+  trimWorn(run);
+  c.away.push({ id, why, back });
+  ev.push({ t: 'champSteal', id, i, why });
+  return true;
+}
+function giveBack(run, ev, a) {
+  const c = run.level.champ;
+  c.away = c.away.filter((x) => x !== a);
+  run.boosters.push(a.id);
+  ev.push({ t: 'champGiveBack', id: a.id, why: a.why });
+}
+/** Boosters in their slots, and the ones the champion is keeping in them for now. */
+const pocketsUsed = (run) => run.boosters.length + (champOf(run)?.away.length || 0);
+
+/** The board moves up one row per gap, and a concrete floor with that gap fills the bottom row. */
+function rise(run, ev, gaps, m) {
+  const f = run.level;
+  const map = mapOf(run);
+  const c = run.level.champ;
+  for (const gap of gaps) {
+    const lost = map.rows[0].filter((i) => f.board[i]);
+    const board = emptyBoard(run);
+    for (const i of map.cells) if (rowOf(i) < map.h - 1) board[i] = f.board[i + SIZE] || null;
+    for (const i of map.rows[map.h - 1]) board[i] = colOf(i) === gap ? null : { c: -1, g: null, k: 'concrete', t: f.trayNo };
+    f.board = board;
+    const up = (i) => (i - SIZE >= 0 ? i - SIZE : -1);
+    if (f.cat >= 0) f.cat = up(f.cat);
+    if (f.x >= 0) f.x = up(f.x);
+    for (const a of c.plan) if (a.cells) a.cells = a.cells.map(up).filter((i) => i >= 0);
+    ev.push({ t: 'champRise', m, lost, gap, board: board.map((cell) => (cell ? { ...cell } : null)), cat: f.cat, x: f.x });
+  }
+  quietly(run, ev, []);
+}
+
+/** Mochi's bed: the 3 by 3 spot with the most room, somewhere new. */
+function napSpot(run) {
+  const map = mapOf(run);
+  const f = run.level;
+  const c = run.level.champ;
+  let best = -1;
+  let spots = [];
+  for (let r = 0; r + NAP <= map.h; r++) {
+    for (let col = 0; col + NAP <= map.w; col++) {
+      const i = at(r, col);
+      if (i === c.nap) continue;
+      const bed = napCells(i);
+      if (!bed.every((k) => map.on[k])) continue;
+      const room = bed.filter((k) => !f.board[k]).length;
+      if (room > best) { best = room; spots = []; }
+      if (room === best) spots.push(i);
+    }
+  }
+  return spots.length ? pick(run, 'fate', spots) : null;
+}
+function nap(run, ev, spot) {
+  const c = champOf(run);
+  if (spot == null) return;
+  const from = c.nap;
+  c.nap = spot;
+  reblock(run);
+  ev.push({ t: 'champNap', at: spot, from });
+}
+
+/** The arms of the Crossroads that are red on tray `t`: one, or two in a rush hour. */
+function armsAt(run, t) {
+  const c = champOf(run);
+  if (!c || t > run.level.trayMax) return [];
+  const arms = [ARMS[(c.lights + t) % 4]];
+  if (c.rage && knows(c, 'rushhour')) arms.push(ARMS[(c.lights + t + 2) % 4]);
+  return arms;
+}
+function lights(run, ev) {
+  const c = champOf(run);
+  c.red = armsAt(run, run.level.trayNo);
+  reblock(run);
+  ev.push({ t: 'champLights', red: [...c.red], yellow: armsAt(run, run.level.trayNo + 1) });
+}
+
+function setTurn(run, ev, turn, tattle = false) {
+  const c = champOf(run);
+  c.turn = turn;
+  if (c.keep) {
+    for (const who of ['spark', 'splash']) {
+      const uid = c.keep[who];
+      if (uid == null) continue;
+      if (who === turn) unbenched(run, uid, 'twin'); else benched(run, uid, 'twin');
+    }
+  }
+  ev.push({ t: 'champTurn', turn, tattle });
+}
+
+/** Bandit's reels: `n` tricks, none of those already on. */
+function reels(run, n) {
+  const c = champOf(run);
+  const on = new Set(c.spun.map((s) => s.id));
+  return some(run, REELS.filter((id) => !on.has(id)), n);
+}
+function spinIn(run, ev, tricks, until) {
+  const c = champOf(run);
+  const f = run.level;
+  for (const id of tricks) {
+    if (!f.quirks.includes(id)) f.quirks.push(id);
+    c.spun.push({ id, until });
+    if (id === 'thief') {
+      const owned = ALL_COLORS.filter((k) => run.bag.some((p) => p.color === k));
+      f.color = pick(run, 'fate', owned.length ? owned : ALL_COLORS);
+    }
+  }
+  if (tricks.length) ev.push({ t: 'champSpin', tricks, color: f.color });
+}
+function unspin(run, ev, list) {
+  const c = run.level.champ;
+  const f = run.level;
+  const ids = list.map((s) => s.id);
+  c.spun = c.spun.filter((s) => !list.includes(s));
+  f.quirks = f.quirks.filter((q) => !ids.includes(q) || c.spun.some((s) => s.id === q));
+  ev.push({ t: 'champSpin', tricks: [], gone: ids });
+}
+
+/** Where each planned move aims, a tray ahead. Null: nothing to aim at, so it waits a tray. */
+const AIM = {
+  decree: (run) => ({ pattern: favourite(run) }),
+  guards: (run) => {
+    const c = champOf(run);
+    const cells = guardSpots(run, c.guards.length, c.guards);
+    return cells.length ? { cells } : null;
+  },
+  knighted: (run) => { const cells = some(run, plainCells(run), 2); return cells.length ? { cells } : null; },
+  newfloor: (run) => ({ gaps: [rollInt(run, 'fate', mapOf(run).w)] }),
+  topping: (run) => ({ gaps: [rollInt(run, 'fate', mapOf(run).w), rollInt(run, 'fate', mapOf(run).w)] }),
+  girder: (run) => {
+    const map = mapOf(run);
+    const open = map.cols.map((_, k) => k).filter((k) => landing(run, k, 1).length);
+    const cols = some(run, open, champOf(run).rage && knows(champOf(run), 'doubleshift') ? 2 : 1);
+    return cols.length ? { cols } : null;
+  },
+  cement: (run) => {
+    const cells = shuffle(run, 'fate', freeCells(run)).sort((a, b) => rowOf(b) - rowOf(a)).slice(0, 3);
+    return cells.length ? { cells } : null;
+  },
+  nibble: (run) => {
+    const c = champOf(run);
+    const z = zonesOf(mapOf(run));
+    const mine = shuffle(run, 'fate', mapOf(run).cells.filter((i) => run.level.board[i])).sort((a, b) => holeFar(z, a) - holeFar(z, b));
+    const cells = mine.slice(0, c.rage && knows(c, 'sugarrush') ? 3 : 2);
+    return cells.length ? { cells } : null;
+  },
+  sugar: (run) => {
+    const z = zonesOf(mapOf(run));
+    const cells = shuffle(run, 'fate', freeCells(run)).sort((a, b) => holeFar(z, a) - holeFar(z, b)).slice(0, 2);
+    return cells.length ? { cells } : null;
+  },
+  bigbite: (run) => {
+    const { quarters } = zonesOf(mapOf(run));
+    const full = (q) => q.filter((i) => run.level.board[i]).length;
+    return { cells: [...quarters].sort((a, b) => full(b) - full(a))[0] };
+  },
+  bemine: (run) => {
+    const mine = workingCrowns(run);
+    return mine.length ? { uid: pick(run, 'fate', mine).uid } : null;
+  },
+  candy: (run) => { const cells = some(run, freeCells(run), 2); return cells.length ? { cells } : null; },
+  traffic: (run) => {
+    const map = mapOf(run);
+    const { roads } = zonesOf(map);
+    const busy = (r) => map[r.kind][r.n].filter((i) => run.level.board[i]).length;
+    const pool = roads.filter((r) => busy(r) >= 2);
+    const road = pick(run, 'fate', pool.length ? pool : roads);
+    return { road, dir: roll(run, 'fate') < 0.5 ? 1 : -1, cells: [...map[road.kind][road.n]] };
+  },
+  roadblock: (run) => {
+    const map = mapOf(run);
+    const { arms } = zonesOf(map);
+    const f = run.level;
+    const lines = [];
+    for (const arm of ARMS) {
+      const side = arm === 'top' || arm === 'bottom';
+      const groups = new Map();
+      for (const i of arms[arm]) { const key = side ? rowOf(i) : colOf(i); groups.set(key, [...(groups.get(key) || []), i]); }
+      for (const cells of groups.values()) lines.push(cells);
+    }
+    const room = (cells) => cells.filter((i) => !f.board[i]).length;
+    const best = Math.max(...lines.map(room));
+    if (best < 2) return null;
+    return { cells: pick(run, 'fate', lines.filter((l) => room(l) === best)) };
+  },
+  paintfight: (run) => { const cells = some(run, plainCells(run), 4); return cells.length ? { cells } : null; },
+  fort: (run) => { const shut = blocked(run); const cells = some(run, zonesOf(mapOf(run)).seam.filter((i) => !run.level.board[i] && !shut.includes(i)), 3); return cells.length ? { cells } : null; },
+  catnap: (run) => { const spot = napSpot(run); return spot == null ? null : { spot, cells: napCells(spot) }; },
+  hairballs: (run) => {
+    const c = champOf(run);
+    const map = mapOf(run);
+    if (c.nap == null) return null;
+    const bed = napCells(c.nap);
+    const ring = [...new Set(bed.flatMap((i) => map.beside[i]))].filter((i) => !bed.includes(i));
+    const free = freeCells(run);
+    const cells = some(run, free.filter((i) => ring.includes(i)), 2);
+    return cells.length ? { cells } : null;
+  },
+  iffits: (run) => (run.boosters.length ? {} : null),
+  stretch: (run) => {
+    const c = champOf(run);
+    const map = mapOf(run);
+    const mid = c.nap != null ? c.nap + SIZE + 1 : at(Math.floor(map.h / 2), Math.floor(map.w / 2));
+    return { row: rowOf(mid), col: colOf(mid), cells: [...new Set([...map.rows[rowOf(mid)], ...map.cols[colOf(mid)]])] };
+  },
+  spin: (run) => ({ tricks: reels(run, champOf(run).rage && knows(champOf(run), 'loaded') ? 2 : 1) }),
+  leadcoins: (run) => {
+    const map = mapOf(run);
+    const cols = some(run, map.cols.map((_, k) => k).filter((k) => map.cols[k].length && landing(run, k, 1).length), 2);
+    return cols.length ? { cols } : null;
+  },
+};
+const holeFar = (z, i) => (z.hole ? Math.hypot(rowOf(i) + 0.5 - (z.hole.r + z.hole.h / 2), colOf(i) + 0.5 - (z.hole.c + z.hole.w / 2)) : 0);
+
+/** What each move does on its tray. */
+const ACT = {
+  decree(run, ev, a) {
+    champOf(run).ban = { pattern: a.pattern, until: a.at };
+    ev.push({ t: 'champBan', pattern: a.pattern });
+  },
+  guards(run, ev, a) {
+    const c = champOf(run);
+    const f = run.level;
+    const from = [...c.guards];
+    const taken = new Set();
+    c.guards = from.map((was, k) => {
+      const want = a.cells[k];
+      if (want != null && !f.board[want] && !taken.has(want)) { taken.add(want); return want; }
+      return was;
+    });
+    reblock(run);
+    ev.push({ t: 'champGuards', cells: [...c.guards], from });
+  },
+  knighted(run, ev, a) { stones(run, ev, a.cells.filter((i) => plainCells(run).includes(i)), 'knight'); },
+  allhail(run, ev) {
+    const c = champOf(run);
+    const uids = workingCrowns(run).filter((t) => t.uid !== c.freed).map((t) => t.uid);
+    for (const uid of uids) benched(run, uid, 'hail');
+    ev.push({ t: 'champHail', uids, freed: c.freed });
+  },
+  newfloor(run, ev, a) { rise(run, ev, a.gaps, 'newfloor'); },
+  topping(run, ev, a) { rise(run, ev, a.gaps, 'topping'); },
+  girder(run, ev, a) {
+    for (const col of a.cols) {
+      const cells = landing(run, col, 3);
+      if (cells.length) { ev.push({ t: 'champHook', col }); drops(run, ev, 'girder', cells); }
+    }
+  },
+  wreck(run, ev) {
+    const f = run.level;
+    const map = mapOf(run);
+    const top = map.rows.find((line) => line.some((i) => f.board[i]));
+    if (top) eat(run, ev, top, 'ball');
+  },
+  cement(run, ev, a) { stones(run, ev, a.cells.filter((i) => !run.level.board[i]), 'cement'); },
+  nibble(run, ev, a) { eat(run, ev, a.cells, 'nibble'); },
+  door(run, ev, a) {
+    champOf(run).door = a.at + 1;
+    ev.push({ t: 'champDoor', shut: true });
+  },
+  sugar(run, ev, a) { stones(run, ev, a.cells.filter((i) => !run.level.board[i]), 'sugar'); },
+  bigbite(run, ev, a) { eat(run, ev, a.cells, 'bite'); },
+  holdhand(run, ev) {
+    const f = run.level;
+    const slots = f.tray.map((id, s) => (id == null ? -1 : s)).filter((s) => s >= 0);
+    if (slots.length < 2) return;
+    const size = (s) => SHAPES[pieceOf(run, f.tray[s]).shape].size;
+    hold(run, ev, [slots.reduce((x, y) => (size(y) > size(x) ? y : x))], true);
+  },
+  dontgo(run, ev) {
+    const f = run.level;
+    const slots = f.tray.map((id, s) => (id == null ? -1 : s)).filter((s) => s >= 0);
+    if (slots.length < 2) return;
+    const size = (s) => SHAPES[pieceOf(run, f.tray[s]).shape].size;
+    const free = slots.reduce((x, y) => (size(y) < size(x) ? y : x));
+    hold(run, ev, slots.filter((s) => s !== free), false);
+  },
+  bemine(run, ev, a) {
+    const c = champOf(run);
+    const tile = run.tiles.find((t) => t.uid === a.uid && !t.off && !t.lent);
+    if (!tile) return;
+    benched(run, a.uid, 'love');
+    c.love.push({ uid: a.uid, until: a.at + 1 });
+    ev.push({ t: 'champLove', uids: [a.uid], on: true });
+  },
+  candy(run, ev, a) {
+    const want = a.cells.filter((i) => !run.level.board[i]);
+    stones(run, ev, want, 'candy');
+  },
+  traffic(run, ev, a) {
+    const f = run.level;
+    const line = a.cells;
+    const old = line.map((i) => f.board[i]);
+    const end = a.dir > 0 ? line.length - 1 : 0;
+    const lost = old[end] ? line[end] : -1;
+    line.forEach((i, k) => { f.board[i] = old[k - a.dir] || null; });
+    ev.push({ t: 'champTraffic', cells: line, dir: a.dir, lost, board: line.map((i) => (f.board[i] ? { ...f.board[i] } : null)) });
+    recount(run);
+    quietly(run, ev, []);
+  },
+  roadblock(run, ev, a) { stones(run, ev, a.cells.filter((i) => !run.level.board[i]), 'cone'); },
+  gridlock(run, ev) {
+    const c = champOf(run);
+    c.red = [...ARMS];
+    reblock(run);
+    ev.push({ t: 'champLights', red: [...ARMS], yellow: [] });
+  },
+  paintfight(run, ev, a) {
+    const f = run.level;
+    const cells = a.cells.filter((i) => plainCells(run).includes(i));
+    for (const i of cells) f.board[i].c = f.board[i].c === RED ? BLUE : RED;
+    if (cells.length) ev.push({ t: 'champPaint', cells, colors: cells.map((i) => f.board[i].c) });
+  },
+  fort(run, ev, a) { stones(run, ev, a.cells.filter((i) => !run.level.board[i]), 'fort'); },
+  switcheroo(run, ev) {
+    const f = run.level;
+    const cells = plainCells(run);
+    for (const i of cells) f.board[i].c = f.board[i].c === RED ? BLUE : RED;
+    const slots = [];
+    f.tray.forEach((id, s) => {
+      const piece = id == null ? null : pieceOf(run, id);
+      if (!piece) return;
+      setTint(run, id, piece.color === RED ? BLUE : RED);
+      slots.push(s);
+    });
+    ev.push({ t: 'champPaint', cells, colors: cells.map((i) => f.board[i].c), slots, all: true });
+  },
+  knock(run, ev) {
+    const f = run.level;
+    const slots = f.tray.map((id, s) => (id == null ? -1 : s)).filter((s) => s >= 0);
+    if (slots.length < 2 || f.need < 2) return;
+    const slot = pick(run, 'fate', slots);
+    toss(run, f.tray[slot]);
+    f.tray[slot] = null;
+    f.need--;
+    ev.push({ t: 'champSwat', slot });
+  },
+  catnap(run, ev, a) { nap(run, ev, a.spot); },
+  iffits(run, ev, a) { steal(run, ev, 'box', a.at + 3); },
+  hairballs(run, ev, a) { stones(run, ev, a.cells.filter((i) => !run.level.board[i] && !blocked(run).includes(i)), 'fur'); },
+  stretch(run, ev, a) {
+    const c = champOf(run);
+    c.stretch = { row: a.row, col: a.col };
+    reblock(run);
+    ev.push({ t: 'champStretch', row: a.row, col: a.col });
+  },
+  spin(run, ev, a) { spinIn(run, ev, a.tricks.filter((id) => !champOf(run).spun.some((s) => s.id === id)), a.at + 1); },
+  spintowin(run, ev) {
+    const c = champOf(run);
+    c.wild = true;
+    unspin(run, ev, [...c.spun]);
+    spinIn(run, ev, reels(run, 1), run.level.trayMax);
+  },
+  cashout(run, ev) {
+    const f = run.level;
+    const coins = Math.min(3, run.coins);
+    run.coins -= coins;
+    const swap = !coins && f.swaps > 0;
+    if (swap) f.swaps--;
+    ev.push({ t: 'champCash', coins, swap, left: run.coins, swaps: f.swaps });
+  },
+  leadcoins(run, ev, a) {
+    const cells = a.cols.flatMap((col) => landing(run, col, 1));
+    if (cells.length) { ev.push({ t: 'champCoins', cells }); stones(run, ev, cells, 'lead'); }
+  },
+};
+
 // ================================================================ scoring
 
 /** Clears and scores any full lines. `src` is what caused it. A Volcano Kit makes them wait. */
@@ -940,7 +1799,7 @@ function miss(run, ev) {
 
 /** A random booster in a free slot, from a crown. True if there was room. */
 function giftBooster(run, ev, uid, notes) {
-  if (run.boosters.length >= pocketSize(run)) return false;
+  if (pocketsUsed(run) >= pocketSize(run)) return false;
   const id = pickWeighted(run, 'luck', BOOSTERS).id;
   run.boosters.push(id);
   ev.push({ t: 'gift', id, uid, coins: run.coins });
@@ -960,6 +1819,7 @@ function score(run, ev, src, rows, cols) {
   const level = levelOf(run, pattern.id);
   const grey = hasQuirk(run, 'pooper');
   const stolen = hasQuirk(run, 'thief') ? f.color : null;
+  const twin = twinColor(run);
   const unicorn = has('unicorn') && !grey;
   const stars = starsOf(run);
 
@@ -968,7 +1828,8 @@ function score(run, ev, src, rows, cols) {
 
   // ---- the lines, and which of them are all one color
   const lines = [...rows.map((r) => map.rows[r]), ...cols.map((k) => map.cols[k])];
-  const deadCell = (cell) => !!cell.k || (stolen !== null && cell.c === stolen && !(cell.g === 'rainbow' && !grey));
+  const robbed = (k) => (stolen !== null && k === stolen) || (twin !== null && k === twin);
+  const deadCell = (cell) => !!cell.k || (robbed(cell.c) && !(cell.g === 'rainbow' && !grey));
   /** The color of a line that is all one color (null: only rainbow squares), or undefined. */
   const toneOf = (line) => {
     const cells = line.map((i) => f.board[i]).filter(Boolean);
@@ -1140,6 +2001,11 @@ function score(run, ev, src, rows, cols) {
   }
 
   // ---- score
+  const cut = champCut(run, pattern.id);
+  if (cut) {
+    boost *= cut.times;
+    ev.push({ t: 'champCut', name: cut.name, text: cut.text, points, boost, champ: champOf(run).id });
+  }
   let gain = Math.round(points * boost);
   if (hasQuirk(run, 'bigshot') && pattern.id === 'single') gain = Math.round(gain / 2);
   f.score += gain;
@@ -1185,6 +2051,7 @@ function score(run, ev, src, rows, cols) {
   if (src.placed && src.family === 'corner' && has('boomerang')) f.back = src.piece;
   if (has('chameleon') && !grey) chameleon(run, ev, squares, removed);
   if (f.waiting) recount(run);
+  champCleared(run, ev, { rows, cols, cells: inLine, lines: c.lines });
 }
 
 /** Chameleon: the squares around the cleared lines take the color the clear had most of. */
@@ -1305,10 +2172,11 @@ function helperApi(run, ev, notes = null) {
 
 // ================================================================ the end of a level
 
-const returnTiles = (run) => run.tiles.forEach((t) => delete t.lent);
+const returnTiles = (run) => run.tiles.forEach((t) => { delete t.lent; delete t.off; });
 
 function finish(run, ev) {
   const f = run.level;
+  champStop(run, ev);
   run.phase = 'cleared';
   run.stats.levels++;
   if (run.round === 2) run.stats.bosses = (run.stats.bosses || 0) + 1;
@@ -1824,15 +2692,16 @@ export function canUse(run, i, target) {
   }
   if (target === undefined) {
     if (def.target === 'filled') return f.board.some((cell) => cell && cell.c >= 0);
-    if (def.target === 'empty' || def.target === 'row') return emptyCells(run).length > 0;
+    if (def.target === 'empty' || def.target === 'row') return freeCells(run).length > 0;
     if (def.target === 'cell') return f.board.some(Boolean);
     return f.tray.some((id, slot) => id != null && canPlay(run, slot));
   }
   if (def.target === 'shape') return canPlay(run, target);
   if (!map.on[target]) return false;
-  if (def.target === 'empty') return !f.board[target];
+  const shut = blocked(run); // a champion's squares can't be filled
+  if (def.target === 'empty') return !f.board[target] && !shut.includes(target);
   if (def.target === 'filled') return !!f.board[target] && f.board[target].c >= 0;
-  if (def.target === 'row') return map.rows[rowOf(target)].some((cell) => !f.board[cell]);
+  if (def.target === 'row') return map.rows[rowOf(target)].some((cell) => !f.board[cell] && !shut.includes(cell));
   if (def.id === 'dynamite') return reachOf(run, i, target).some((k) => f.board[k]);
   return true;
 }
@@ -1941,7 +2810,7 @@ export function useBooster(run, i, target) {
       f.doubled = true;
       break;
     case 'patch': {
-      const gaps = area.filter((cell) => !f.board[cell])
+      const gaps = area.filter((cell) => !f.board[cell] && !blocked(run).includes(cell))
         .sort((a, b) => Math.abs(a - target) - Math.abs(b - target)).slice(0, 3);
       for (const cell of gaps) f.board[cell] = { c: rollInt(run, 'luck', COLORS.length), g: null, t: f.trayNo };
       sprout(f, ev, 'square', gaps);
@@ -2064,8 +2933,24 @@ export function useBooster(run, i, target) {
   }
   each(run, ev, 'used', def.id);
   recount(run);
+  champBow(run, ev);
   advance(run, ev);
   return ev;
+}
+
+/** The Block King's Bow!: a booster used, and every block in the tray makes a quarter turn. */
+function champBow(run, ev) {
+  const c = champOf(run);
+  const f = run.level;
+  if (!knows(c, 'bow') || f.score >= f.goal || run.phase !== 'play') return;
+  const slots = [];
+  f.tray.forEach((id, slot) => {
+    const piece = id == null ? null : pieceOf(run, id);
+    if (!piece || SHAPES[piece.shape].turned === piece.shape) return;
+    piece.shape = SHAPES[piece.shape].turned;
+    slots.push(slot);
+  });
+  if (slots.length) ev.push({ t: 'champBow', slots });
 }
 
 // ================================================================ crowns you tap
@@ -2082,7 +2967,7 @@ export function canTap(run, uid) {
     case 'volcano': return f.waiting > 0 ? def.tap : null;
     case 'claw': return { ...def.tap, word: me.off ? 'Switch on' : 'Switch off' };
     case 'timemachine': return f.snap && !f.rewound ? def.tap : null;
-    case 'vending': return run.coins >= 4 && run.boosters.length < pocketSize(run) ? def.tap : null;
+    case 'vending': return run.coins >= 4 && pocketsUsed(run) < pocketSize(run) ? def.tap : null;
     case 'brush': return me.used !== trayKey(run) && f.tray.some((id) => id != null) ? def.tap : null;
     case 'easel': return me.used !== run.stats.levels ? def.tap : null;
     case 'tweezers': return me.used !== run.stats.levels && f.tray.some((id, slot) => canPlay(run, slot) && pieceOf(run, id).shape !== 'dot') ? def.tap : null;

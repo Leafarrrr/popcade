@@ -10,6 +10,7 @@ import { hash } from './rng.js';
 import * as S from './screens.js';
 import { Shop } from './shop.js';
 import { buzz, sound } from './sound.js';
+import * as music from './music.js';
 import { check as checkFeats } from './feats.js';
 import { dropRun, finishDaily, isOpen, loadRun, meta, record, saveMeta, saveRun, today } from './store.js';
 import { Title } from './title.js';
@@ -226,6 +227,7 @@ const app = {
   applySettings() {
     const s = meta.settings;
     sound.setVolume(s.volume / 100);
+    music.setVolume(s.music / 100);
     buzz.on = s.buzz;
     motion.less = s.calm;
     play.base = s.speed;

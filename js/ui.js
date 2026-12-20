@@ -85,9 +85,28 @@ function press(e, root, actions) {
  * What the player owns: crowns on the left, boosters on the right, and a slot for each one more
  * that fits. Used while playing and in the shop. Returns how many columns and rows that takes.
  */
+// Badges for what a champion is doing to a crown or a booster.
+const INKY = 'stroke="#14184a" stroke-width="2.4" stroke-linejoin="round"';
+const HEART_PATH = 'M12 21C5 16 2 12 2 8.5A4.8 4.8 0 0 1 12 6a4.8 4.8 0 0 1 10 2.5C22 12 19 16 12 21z';
+const WHY = {
+  cage: `<rect x="4" y="10" width="16" height="11" rx="3" fill="#ffc41c" ${INKY}/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" ${INKY}/>`,
+  coffee: `<path d="M4 9h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z" fill="#fff" ${INKY}/><path d="M17 11h1.5a2.5 2.5 0 0 1 0 5H17" fill="none" ${INKY}/><path d="M9 7c0-2 2-2 2-4M13 7c0-2 2-2 2-4" fill="none" stroke="#14184a" stroke-width="1.8" stroke-linecap="round"/>`,
+  love: `<path d="${HEART_PATH}" fill="#ff4fa3" ${INKY}/>`,
+  hail: `<path d="M3 18l1.5-10 5 5L12 5l2.5 8 5-5L21 18z" fill="#ffc41c" ${INKY}/>`,
+  spark: `<path d="M13 2L5 13h6l-2 9 9-12h-6z" fill="#fb3b50" ${INKY}/>`,
+  splash: `<path d="M12 2c3 5 7 9 7 13a7 7 0 0 1-14 0c0-4 4-8 7-13z" fill="#1eb2ff" ${INKY}/>`,
+  stash: `<path d="M3 21v-7a9 9 0 0 1 18 0v7z" fill="#3a1f2b" ${INKY}/><circle cx="9.5" cy="15" r="1.6" fill="#fff"/><circle cx="14.5" cy="15" r="1.6" fill="#fff"/>`,
+  box: `<path d="M3 9l4-5 3 4h4l3-4 4 5v12H3z" fill="#fff6e8" ${INKY}/><path d="M8 14q1.5 1.5 3 0M13 14q1.5 1.5 3 0" fill="none" stroke="#14184a" stroke-width="1.8" stroke-linecap="round"/>`,
+};
+const why = (kind) => `<svg class="why ${kind}" viewBox="0 0 24 24" aria-hidden="true">${WHY[kind]}</svg>`;
+
 export function fillShelf(node, run) {
+  // A champion at work can be keeping crowns from working, and boosters in its hole or under its cat.
+  const champ = run.level?.champ && !run.level.champ.done ? run.level.champ : null;
+  const away = champ?.away || [];
+  const twin = (uid) => (champ?.keep?.spark === uid ? 'spark' : champ?.keep?.splash === uid ? 'splash' : '');
   const tiles = Math.max(shelfSize(run), run.tiles.length);
-  const boosters = Math.max(pocketSize(run), run.boosters.length);
+  const boosters = Math.max(pocketSize(run), run.boosters.length + away.length);
   const rows = tiles + boosters > 8 ? 2 : 1;
   const [left, right] = [tiles, boosters].map((n) => Math.ceil(n / rows));
   node.classList.toggle('two', rows > 1);
@@ -98,11 +117,15 @@ export function fillShelf(node, run) {
     if (!me) return '<i class="slot"></i>';
     const def = TILE[me.id];
     const badge = def.badge ? `<span class="badge">${def.badge(me, run)}</span>` : '';
-    const state = me.lent ? 'lent' : def.ready?.(me, run) ? 'ready' : '';
-    return `<button data-tile="${me.uid}" aria-label="${def.name}" class="tile t${def.tier} ${state}" style="${colorsOf(me.id)}">${sticker(me.id)}${badge}</button>`;
+    const state = me.lent ? 'lent' : me.off ? 'off' : def.ready?.(me, run) ? 'ready' : '';
+    const who = twin(me.uid);
+    const mark = me.off ? why(me.off === 'twin' ? who || 'spark' : me.off) : who ? why(who) : '';
+    return `<button data-tile="${me.uid}" aria-label="${def.name}${me.off ? ', not working' : ''}" class="tile t${def.tier} ${state} ${who ? `kept ${who}` : ''}" style="${colorsOf(me.id)}">${sticker(me.id)}${badge}${mark}</button>`;
   };
   const booster = (_, i) => {
     const id = run.boosters[i];
+    const gone = !id && away[i - run.boosters.length];
+    if (gone) return `<i class="slot away" aria-label="${BOOSTER[gone.id].name}: taken"><span class="tile ${roundCls(gone.id)}" style="${colorsOf(gone.id)}">${sticker(gone.id)}</span>${why(gone.why)}</i>`;
     if (!id) return '<i class="slot"><img src="img/boosters/empty.webp" alt="" draggable="false"></i>';
     // A Genie Lamp brings each booster back once. One that came back wears a mark: it goes for good next time.
     const worn = isWorn(run, i);

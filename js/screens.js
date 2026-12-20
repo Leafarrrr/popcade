@@ -4,7 +4,9 @@ import { PAINT, blockCanvas, mapCanvas, patternCanvas, square } from './art.js';
 import {
   BOOSTER, BOSSES, BOSS_TALK, COLORS, EFFECT, FINAL_BOSS, GAME_VERSION, LAST_STAGE, PATTERNS, POWER, POWERS, TOKENS, levelName, tokenRules,
 } from './content.js';
+import * as C from './champ-view.js';
 import * as D from './demo.js';
+import * as music from './music.js';
 import { FEAT, FEATS, FEAT_GROUPS, earned } from './feats.js';
 import { calm } from './fx.js';
 import { icon, packArt, sticker, tokenArt } from './icons.js';
@@ -201,7 +203,7 @@ export function stageIntro(app) {
     <p class="stagepill">${tokenArt(run.difficulty)}<span>${where} <i class="dot" aria-hidden="true"></i> ${map.name}</span></p>
     ${track}
     <div class="lvls">${pointer()}${card(0)}${card(1)}${card(2)}</div>
-    <div class="bosscard"><span class="mini"></span><div><p><em>Boss</em><b>${E.bossName(run.boss)}</b></p><span class="tell">${E.bossLines(run).join(' ')}</span></div></div>
+    <div class="bosscard"><span class="mini"></span><div><p><em>Boss</em><b>${E.bossName(run.boss)}</b></p><span class="tell">${run.boss.champ ? C.moveNames(run) : E.bossLines(run).join(' ')}</span></div></div>
     <button class="candy go big" data-do="go"><span>Let’s go!</span>${art('chevron')}</button>`, { go: () => app.begin() }, 0.16);
   paintTitles(cover);
   const box = $('.mini', cover);
@@ -223,10 +225,11 @@ export function bossIntro(app) {
   const talk = BOSS_TALK[run.boss.id]?.[0] || '';
   const cover = openCover('sour', `
     ${paintedHead('bossbattle', `Boss battle! Level ${when(run)}`)}<p class="say lvlname">Level ${when(run)}</p><span class="boss">${sticker(run.boss.id)}${talk ? `<q class="speech">${talk}</q>` : ''}</span>
-    <h2 class="fat bossname">${E.bossName(run.boss)}</h2><p class="say tricks">${E.bossLines(run).join(' ')}</p><p class="say">Goal: <b>${fmt(run.level.goal)}</b></p>
+    <h2 class="fat bossname">${E.bossName(run.boss)}</h2>${run.boss.champ ? C.introMoves(run).replace('class="moves', 'class="tricks moves') : `<p class="say tricks">${E.bossLines(run).join(' ')}</p>`}<p class="say">Goal: <b>${fmt(run.level.goal)}</b></p>
     <button class="candy red big" data-do="go"><span>Let’s go!</span></button>`, { go: () => app.begin() }, 0.14);
   sound.boss();
-  // The last fight on a haunted map starts like the King's, until someone else takes it.
+  // A champion comes in with its music. On Gold it plays until someone else takes the fight.
+  if (run.boss.champ) music.play(run.boss.id);
   const his = run.boss.demo > 0;
   if (his) D.takeover(app, cover);
   setTimeout(() => {
@@ -570,6 +573,7 @@ export function settings(app, back = () => {}) {
     <div class="peek">${note(false)}${note(true)}${mascot('music')}</div>
     <section class="slab knobs">
       ${slider('volume', 'Sound volume', 'speaker')}
+      ${slider('music', 'Music volume', 'tune')}
       ${slider('shake', 'Screen shake', 'shake')}
       <hr>
       <div class="speed"><p>${art('bolt')}<span>Game speed</span></p><div class="speeds" role="radiogroup" aria-label="Game speed">${SPEEDS.map((v) => `<button role="radio" aria-checked="${s.speed === v}" data-do="speed" data-arg="${v}" data-quiet>${v}<small>×</small></button>`).join('')}</div></div>
@@ -635,7 +639,7 @@ function paintSymbols(cover, pop) {
 
 /** A row of ten segments with a grip that follows the finger, in steps of 10%. */
 function wireSlider(track, app, cover) {
-  const key = track.classList.contains('volume') ? 'volume' : 'shake';
+  const key = track.closest('.slide').dataset.key;
   const label = $('b', track.closest('.slide'));
   const paint = () => {
     const v = meta.settings[key];
@@ -654,6 +658,7 @@ function wireSlider(track, app, cover) {
     const seg = $$('.segs i', track)[Math.max(0, v / 10 - 1)];
     if (v) bump(seg, 1.3, 180);
     if (key === 'volume') sound.count(v / 10);
+    else if (key === 'music') music.taste();
     else if (!calm()) {
       // A taste of the new shake on the panel itself.
       const p = (v / 100) * 7;

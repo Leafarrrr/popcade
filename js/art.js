@@ -12,7 +12,22 @@ export const PAINT = [
   { name: 'purple', hi: '#e9c2ff', lite: '#c784ff', base: '#a34ffc', dark: '#7727d6', deep: '#4e1396' },
 ];
 export const GREY = { name: 'grey', hi: '#eef1f8', lite: '#c9d0e0', base: '#a7b1c7', dark: '#7a86a1', deep: '#4b5570' };
-export const paintOf = (c) => PAINT[c] || GREY;
+// The squares the champions put on the board, each in colors of its own. None of them scores.
+const TONES = {
+  knight: { hi: '#ffffff', lite: '#e8eef9', base: '#bcc8de', dark: '#8794b3', deep: '#4f5a7a' },
+  cement: { hi: '#efece6', lite: '#d3cec4', base: '#ada79b', dark: '#878175', deep: '#57524a' },
+  sugar: { hi: '#ffffff', lite: '#ffffff', base: '#f1f2fc', dark: '#c9cce6', deep: '#8e93bf' },
+  candy: { hi: '#ffe3f0', lite: '#ffbadb', base: '#ff8cc1', dark: '#ec4f98', deep: '#a8216a' },
+  cone: { hi: '#ffd9a6', lite: '#ffab52', base: '#ff7d1f', dark: '#e0560a', deep: '#8f3104' },
+  fort: { hi: '#ffcfc6', lite: '#ff9389', base: '#ec564e', dark: '#b8302f', deep: '#6e1a22' },
+  fur: { hi: '#fffdf6', lite: '#fff3df', base: '#f8e2c2', dark: '#e2bf92', deep: '#a8805a' },
+  lead: { hi: '#ccd1dd', lite: '#969db1', base: '#70778c', dark: '#4c5266', deep: '#2b2f3e' },
+  concrete: { hi: '#e6e9ef', lite: '#c7ccd6', base: '#a5abb8', dark: '#7f8697', deep: '#4f5566' },
+  girder: { hi: '#ffc6ab', lite: '#ff9469', base: '#f2592e', dark: '#c23a1a', deep: '#741d0c' },
+  tear: { hi: '#ffffff', lite: '#dcf6ff', base: '#ace6ff', dark: '#6cc6f0', deep: '#2f8cc0' },
+  crumb: { hi: '#ffe9be', lite: '#f7c880', base: '#e2a354', dark: '#b97a30', deep: '#7a4a18' },
+};
+export const paintOf = (c) => PAINT[c] || TONES[c] || GREY;
 
 /**
  * The painted pictures that canvases draw: the coin, and a few words and signs that fly over the board.
@@ -87,9 +102,10 @@ export function burst(g, x, y, rx, ry, n = 14, deep = 0.78, turn = 0) {
 const DOTS = [[0.24, 0.3, 0.09], [0.7, 0.22, 0.06], [0.78, 0.62, 0.1], [0.36, 0.72, 0.07], [0.55, 0.46, 0.05], [0.2, 0.56, 0.05], [0.6, 0.82, 0.06]];
 const TWINKLES = [[0.3, 0.28, 0.2, '#fff'], [0.72, 0.36, 0.15, '#fff6b0'], [0.48, 0.62, 0.22, '#fff'], [0.22, 0.72, 0.12, '#ffd1f3'], [0.78, 0.74, 0.16, '#fff'], [0.54, 0.16, 0.1, '#d6fbff']];
 
-function paintSquare(g, s, { c, g: effect, k, hp }) {
+function paintSquare(g, s, { c, g: effect, k, hp, s: skin }) {
   if (k === 'slime') { paintSlime(g, s); return; }
-  if (k === 'stone') { paintStone(g, s, hp); return; }
+  if (k === 'stone') { if (TONES[skin]) paintSkin(g, s, skin, hp); else paintStone(g, s, hp); return; }
+  if (TONES[k]) { paintDead(g, s, k); return; }
 
   const p = paintOf(c);
   const pad = s * 0.022;
@@ -231,10 +247,134 @@ function paintStone(g, s, hp) {
   box(g, s * 0.03, s * 0.03, s * 0.94, s * 0.87, s * 0.2); g.clip();
   g.fillStyle = 'rgba(60,70,100,.28)';
   for (const [x, y, z] of DOTS) { g.beginPath(); g.ellipse(x * s, y * s, z * s * 1.1, z * s * 0.8, 0.4, 0, 7); g.fill(); }
-  if (hp === 1) {
-    g.strokeStyle = '#333c57'; g.lineWidth = s * 0.055; g.lineJoin = 'round';
-    g.beginPath(); g.moveTo(s * 0.34, 0); g.lineTo(s * 0.48, s * 0.3); g.lineTo(s * 0.34, s * 0.52); g.lineTo(s * 0.62, s * 0.68); g.lineTo(s * 0.54, s); g.moveTo(s * 0.48, s * 0.3); g.lineTo(s * 0.74, s * 0.36); g.stroke();
-  }
+  if (hp === 1) crack(g, s);
+  g.restore();
+}
+/** The crack a stone gets from its first clear. */
+function crack(g, s, color = '#333c57') {
+  g.strokeStyle = color; g.lineWidth = s * 0.055; g.lineJoin = 'round'; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(s * 0.34, 0); g.lineTo(s * 0.48, s * 0.3); g.lineTo(s * 0.34, s * 0.52); g.lineTo(s * 0.62, s * 0.68); g.lineTo(s * 0.54, s); g.moveTo(s * 0.48, s * 0.3); g.lineTo(s * 0.74, s * 0.36); g.stroke();
+}
+
+export const heart = (g, x, y, r) => {
+  g.beginPath();
+  g.moveTo(x, y + r * 0.95);
+  g.bezierCurveTo(x - r * 1.35, y + r * 0.1, x - r * 0.95, y - r * 1.05, x, y - r * 0.38);
+  g.bezierCurveTo(x + r * 0.95, y - r * 1.05, x + r * 1.35, y + r * 0.1, x, y + r * 0.95);
+  g.closePath();
+};
+
+/** What sets each champion's stone apart, drawn over its colored square. */
+const SKIN_ART = {
+  // The King's knights: a visor, two rivets and a red plume.
+  knight(g, s) {
+    g.fillStyle = '#fb3b50';
+    g.beginPath(); g.ellipse(s * 0.5, s * 0.17, s * 0.2, s * 0.085, -0.15, 0, 7); g.fill();
+    g.fillStyle = '#2b3350';
+    box(g, s * 0.24, s * 0.4, s * 0.52, s * 0.1, s * 0.05); g.fill();
+    box(g, s * 0.45, s * 0.4, s * 0.1, s * 0.28, s * 0.05); g.fill();
+    g.fillStyle = '#ffffff';
+    for (const x of [0.22, 0.78]) { g.beginPath(); g.arc(s * x, s * 0.66, s * 0.045, 0, 7); g.fill(); }
+  },
+  // Rivet's cement: a trowel's swirl and a few pebbles.
+  cement(g, s) {
+    g.strokeStyle = 'rgba(90,84,72,.5)'; g.lineWidth = s * 0.05; g.lineCap = 'round';
+    g.beginPath(); g.arc(s * 0.5, s * 0.46, s * 0.22, 0.4, 4.6); g.stroke();
+    g.beginPath(); g.arc(s * 0.5, s * 0.46, s * 0.1, 3.4, 7.6); g.stroke();
+    g.fillStyle = 'rgba(90,84,72,.4)';
+    for (const [x, y, z] of [[0.2, 0.74, 0.04], [0.8, 0.24, 0.035], [0.74, 0.76, 0.045]]) { g.beginPath(); g.arc(s * x, s * y, s * z, 0, 7); g.fill(); }
+  },
+  // Sprinkles' sugar cubes: sparkling grains.
+  sugar(g, s) {
+    g.fillStyle = '#c9cce6';
+    for (const [x, y] of [[0.26, 0.3], [0.5, 0.22], [0.72, 0.34], [0.34, 0.56], [0.62, 0.58], [0.46, 0.76], [0.78, 0.74], [0.2, 0.74]]) g.fillRect(s * x, s * y, s * 0.06, s * 0.06);
+    g.fillStyle = '#9fe6ff'; sparkle(g, s * 0.7, s * 0.24, s * 0.11);
+    g.fillStyle = '#ffd1f3'; sparkle(g, s * 0.3, s * 0.68, s * 0.09);
+  },
+  // Sweetheart's candy hearts.
+  candy(g, s) {
+    heart(g, s * 0.5, s * 0.47, s * 0.27);
+    g.fillStyle = '#fff2f8'; g.fill();
+    g.strokeStyle = '#d63a87'; g.lineWidth = s * 0.045; g.stroke();
+    heart(g, s * 0.5, s * 0.49, s * 0.13);
+    g.fillStyle = '#ff6fb5'; g.fill();
+  },
+  // Stoplight's barriers: white stripes.
+  cone(g, s) {
+    g.fillStyle = '#ffffff';
+    for (const x of [-0.1, 0.35, 0.8]) { g.beginPath(); g.moveTo(s * x, s); g.lineTo(s * (x + 0.2), s); g.lineTo(s * (x + 0.5), 0); g.lineTo(s * (x + 0.3), 0); g.closePath(); g.fill(); }
+    g.fillStyle = 'rgba(20,24,74,.25)'; g.fillRect(0, s * 0.78, s, s * 0.06);
+  },
+  // Spark & Splash's fort: red and blue bricks.
+  fort(g, s) {
+    g.fillStyle = '#1eb2ff';
+    g.fillRect(s * 0.5, 0, s * 0.5, s * 0.33); g.fillRect(0, s * 0.33, s * 0.25, s * 0.33); g.fillRect(s * 0.75, s * 0.33, s * 0.25, s * 0.33); g.fillRect(s * 0.5, s * 0.66, s * 0.5, s * 0.34);
+    g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = s * 0.045;
+    g.beginPath();
+    for (const y of [0.33, 0.66]) { g.moveTo(0, s * y); g.lineTo(s, s * y); }
+    for (const [x, y0, y1] of [[0.5, 0, 0.33], [0.25, 0.33, 0.66], [0.75, 0.33, 0.66], [0.5, 0.66, 1]]) { g.moveTo(s * x, s * y0); g.lineTo(s * x, s * y1); }
+    g.stroke();
+  },
+  // Mochi's hairballs: fluff and a pink thread.
+  fur(g, s) {
+    g.strokeStyle = '#d9b383'; g.lineWidth = s * 0.045; g.lineCap = 'round';
+    for (const [x, y, a] of [[0.3, 0.3, 0.6], [0.62, 0.26, 2], [0.7, 0.6, 3.6], [0.36, 0.66, 5], [0.5, 0.46, 1.2]]) {
+      g.beginPath(); g.arc(s * x, s * y, s * 0.12, a, a + 2.4); g.stroke();
+    }
+    g.strokeStyle = '#ff6fb5'; g.lineWidth = s * 0.035;
+    g.beginPath(); g.moveTo(s * 0.18, s * 0.5); g.bezierCurveTo(s * 0.4, s * 0.3, s * 0.6, s * 0.8, s * 0.84, s * 0.48); g.stroke();
+  },
+  // Bandit's lead coins.
+  lead(g, s) {
+    g.fillStyle = '#4c5266'; g.beginPath(); g.arc(s * 0.5, s * 0.47, s * 0.3, 0, 7); g.fill();
+    g.fillStyle = '#8a91a6'; g.beginPath(); g.arc(s * 0.5, s * 0.44, s * 0.29, 0, 7); g.fill();
+    star(g, s * 0.5, s * 0.45, s * 0.17); g.fillStyle = '#5c6378'; g.fill();
+  },
+};
+
+/** A stone of a champion's own kind: a look of its own, and the same crack once it has been cleared. */
+function paintSkin(g, s, skin, hp) {
+  paintSquare(g, s, { c: skin });
+  g.save();
+  box(g, s * 0.03, s * 0.03, s * 0.94, s * 0.87, s * 0.2); g.clip();
+  SKIN_ART[skin]?.(g, s);
+  if (hp === 1) crack(g, s, skin === 'lead' || skin === 'fort' ? '#14184a' : '#333c57');
+  g.restore();
+}
+
+/** The squares that score nothing and go when their line clears: concrete, girders, tears and crumbs. */
+const DEAD_ART = {
+  concrete(g, s) {
+    g.fillStyle = 'rgba(60,66,84,.3)';
+    for (const [x, y, z] of DOTS) { g.beginPath(); g.arc(x * s, y * s, z * s * 0.55, 0, 7); g.fill(); }
+    g.strokeStyle = '#9a5a2a'; g.lineWidth = s * 0.06; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(s * 0.3, s * 0.04); g.lineTo(s * 0.3, s * 0.2); g.moveTo(s * 0.7, s * 0.04); g.lineTo(s * 0.7, s * 0.2); g.stroke();
+  },
+  girder(g, s) {
+    g.fillStyle = 'rgba(116,29,12,.55)';
+    g.fillRect(0, s * 0.08, s, s * 0.12); g.fillRect(0, s * 0.68, s, s * 0.12);
+    g.fillStyle = '#ffd9c8';
+    for (const x of [0.2, 0.5, 0.8]) for (const y of [0.14, 0.74]) { g.beginPath(); g.arc(s * x, s * y, s * 0.04, 0, 7); g.fill(); }
+  },
+  tear(g, s) {
+    g.beginPath(); g.moveTo(s * 0.5, s * 0.14);
+    g.bezierCurveTo(s * 0.62, s * 0.34, s * 0.76, s * 0.46, s * 0.76, s * 0.58);
+    g.arc(s * 0.5, s * 0.58, s * 0.26, 0, Math.PI);
+    g.bezierCurveTo(s * 0.24, s * 0.46, s * 0.38, s * 0.34, s * 0.5, s * 0.14);
+    g.fillStyle = '#ffffff'; g.fill();
+    g.strokeStyle = '#2f8cc0'; g.lineWidth = s * 0.04; g.stroke();
+    g.fillStyle = '#ace6ff'; g.beginPath(); g.arc(s * 0.44, s * 0.6, s * 0.08, 0, 7); g.fill();
+  },
+  crumb(g, s) {
+    g.fillStyle = '#6a3a14';
+    for (const [x, y, z] of [[0.3, 0.3, 0.07], [0.66, 0.24, 0.05], [0.56, 0.56, 0.08], [0.26, 0.68, 0.05], [0.76, 0.7, 0.06]]) { g.beginPath(); g.arc(s * x, s * y, s * z, 0, 7); g.fill(); }
+  },
+};
+function paintDead(g, s, k) {
+  paintSquare(g, s, { c: k });
+  g.save();
+  box(g, s * 0.03, s * 0.03, s * 0.94, s * 0.87, s * 0.2); g.clip();
+  DEAD_ART[k](g, s);
   g.restore();
 }
 
@@ -245,7 +385,7 @@ const cache = new Map();
 /** A ready-drawn square, `s` device pixels wide. */
 export function square(cell, s) {
   const size = Math.max(4, Math.round(s));
-  const key = `${cell.c}|${cell.g || ''}|${cell.k || ''}|${cell.hp || ''}|${size}|${symbols ? 1 : 0}`;
+  const key = `${cell.c}|${cell.g || ''}|${cell.k || ''}|${cell.hp || ''}|${cell.s || ''}|${size}|${symbols ? 1 : 0}`;
   let canvas = cache.get(key);
   if (!canvas) {
     canvas = document.createElement('canvas');
