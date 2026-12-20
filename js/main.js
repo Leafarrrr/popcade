@@ -1,6 +1,7 @@
 // Starts the app and moves between screens. The run's phase decides what is showing.
 import * as E from './engine.js';
 import { blockCanvas, picsReady, setSymbols } from './art.js';
+import * as D from './demo.js';
 import { FX, motion } from './fx.js';
 import { iconPic } from './looks.js';
 import { MAPS } from './maps.js';
@@ -21,17 +22,19 @@ const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 const app = {
   fx: new FX($('#fx')),
   run: null,
-  slot: 'run',            // which save this run lives in: 'run' or 'daily'
+  slot: 'run',            // which save this run lives in: 'run', 'daily' or 'test' (a run from the test panel)
   installPrompt: null,
 
   // ---------------------------------------------------------------- runs
 
   start(opts) {
     if (this.fx.wipe) return;
-    this.slot = opts.daily ? 'daily' : 'run';
-    this.run = E.newRun(opts);
+    this.slot = opts.test ? 'test' : opts.daily ? 'daily' : 'run';
+    // How often he has been fought decides how strong he is the next time, whichever map that is on.
+    this.run = E.newRun({ ...opts, fight: D.story().met + 1 });
+    if (opts.test && opts.crowns) E.giveCrowns(this.run);
     this.run.before = { ...meta.best };
-    meta.runs++;
+    if (!opts.test) meta.runs++;
     this.save();
     this.wipe(() => this.open());
   },
@@ -54,7 +57,7 @@ const app = {
   /** Keeps the run and the records. `events`: what the move just made returned, for achievements. */
   save(events = []) {
     const { run } = this;
-    const opened = record(run);
+    const opened = run.test ? [] : record(run); // a test run leaves the records alone
     const got = checkFeats(meta, run, events, { open: isOpen, when: today() });
     if (got.length || events.length) saveMeta();
     if (run.phase === 'over') {
@@ -68,6 +71,11 @@ const app = {
   },
 
   // ---------------------------------------------------------------- achievements
+
+  /** The test panel, behind its code. Loaded only when it is asked for. */
+  testPanel() {
+    import('./secret.js').then((m) => m.open(this), () => toast('That did not load. Try again online.'));
+  },
 
   cheering: [],
   /** Shows achievements one at a time, once the board has finished showing the move that earned them. */
@@ -105,6 +113,7 @@ const app = {
 
   show(name, sky = name) {
     for (const s of $$('.screen')) s.hidden = s.id !== name;
+    document.body.classList.toggle('testing', !!this.run?.test && name !== 'title'); // shows the test run's button
     closeCover();
     closeSheet();
     play.leave();

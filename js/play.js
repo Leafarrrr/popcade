@@ -10,6 +10,7 @@ import { calm, clamp, coinArt, out, rnd, spring } from './fx.js';
 import { icon, sticker, stickerImage } from './icons.js';
 import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
+import * as D from './demo.js';
 import { meta } from './store.js';
 import { TILE } from './tiles.js';
 import { $, bump, fillShelf, fmt, fmtBoost, middle, move, toast, wireShelf } from './ui.js';
@@ -28,6 +29,8 @@ const KIND = { points: ['#ffffff', '#8fdcff'], boost: ['#ffffff', '#ffb0a8'], ti
 const NONE = new Set();
 /** What a crown that wants a block asks for. */
 const ASK = { brush: 'Tap the block to paint.', tweezers: 'Tap the block to shrink.', cubby: 'Tap the block to put away.' };
+/** What a toast adds when a crown took its booster slot with it, in the shop's words. */
+const slotSale = (n) => (n ? ` It gave a booster slot, so ${n > 1 ? `${n} boosters` : 'a booster'} sold for 1 coin${n > 1 ? ' each' : ''}.` : '');
 
 /** Runs steps one after another, each followed by a pause. */
 class Sequence {
@@ -78,6 +81,8 @@ export class Play {
     this.anims = new Map();
     this.waves = [];
     this.bulbs = [];
+    this.lamps = { mode: 'gold' }; // how the frame's bulbs look: the last fight on a haunted map turns them off
+    this.until = 0;                // keep drawing until then
     this.party = 0;
     this.eqNo = this.eqSeen = 0;
     this.coinNo = this.coinSeen = 0;
@@ -121,13 +126,14 @@ export class Play {
     this.node.hint.hidden = true;
     this.picking = null;
     this.view.born = [];
-    this.popped = this.lit = false;
+    this.popped = this.lit = this.swept = false;
     this.burn(false);
     this.node.level.textContent = levelName(run.stage, run.round);
     const boss = run.level.quirks.length > 0;
     this.node.bossbar.hidden = !boss;
-    this.node.bossbar.classList.remove('bested');
+    this.node.bossbar.classList.remove('bested', 'haunted');
     if (boss) this.node.bossbar.innerHTML = `${sticker(run.boss.id)}<span><b>${E.bossName(run.boss)}</b>${E.bossLines(run).join(' ')}</span>`;
+    D.enter(this);
     this.setScore(run.level.score);
     this.sync();
     this.layout();
@@ -143,6 +149,7 @@ export class Play {
     clearTimeout(this.blink);
     this.burn(false);
     this.hint('');
+    D.quiet(this);
   }
 
   /** Copy the engine's state to the screen. */
@@ -152,7 +159,7 @@ export class Play {
     v.board = f.board.map((cell) => (cell && run.phase !== 'over' ? { ...cell } : null));
     v.cat = f.cat;
     v.x = f.x ?? -1;
-    v.tray = [...f.tray];
+    v.tray = this.swept ? f.tray.map(() => null) : [...f.tray]; // he took what was left
     v.combo = f.combo;
     v.grace = f.grace || E.graceSize(run);
     v.no = f.trayNo;
@@ -474,7 +481,7 @@ export class Play {
   wake() { this.dirty = true; this.fx.wake(); }
 
   live(now) {
-    return !!this.drag || !!this.back || !!this.aim || !!this.lava || this.anims.size > 0 || this.waves.length > 0 || !!this.turn || now < Math.max(0, ...this.view.born.filter(Boolean)) + 520 || now < this.party;
+    return !!this.drag || !!this.back || !!this.aim || !!this.lava || this.anims.size > 0 || this.waves.length > 0 || !!this.turn || now < Math.max(0, ...this.view.born.filter(Boolean)) + 520 || now < this.party || now < this.until;
   }
 
   frame(now) {
@@ -500,16 +507,19 @@ export class Play {
     const step = combo || party ? Math.floor(now / (party ? 90 : this.pace())) : 0;
     const r = 3.7 * dpr;
     this.bulbs.forEach(([x, y], i) => {
-      const on = party || (combo >= 3 ? (i + step) % 2 === 0 : combo ? (i + step) % 3 === 0 : false);
-      const color = party || combo >= 5 ? PAINT[(i + step) % 5].lite : combo >= 3 ? '#ffd23a' : '#fff3a0';
+      // In the last fight on a haunted map they go dark, and come back on grey.
+      const lamp = D.lamp(this, i, now);
+      const on = lamp !== 'dark' && (party || (combo >= 3 ? (i + step) % 2 === 0 : combo ? (i + step) % 3 === 0 : false));
+      const color = lamp === 'grey' ? '#eef1f8' : party || combo >= 5 ? PAINT[(i + step) % 5].lite : combo >= 3 ? '#ffd23a' : '#fff3a0';
       if (on) {
         g.globalAlpha = 0.5; g.fillStyle = color;
         g.beginPath(); g.arc(x, y, r * 1.9, 0, 7); g.fill();
         g.globalAlpha = 1;
       }
+      const [off, shine] = { gold: ['#c79a3c', '#ecd08a'], grey: ['#8e95ab', '#c6cbd9'], dark: ['#2c2a44', '#3d3b58'] }[lamp];
       g.fillStyle = INK; g.beginPath(); g.arc(x, y, r * 1.22, 0, 7); g.fill();
-      g.fillStyle = on ? color : '#c79a3c'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
-      g.fillStyle = on ? '#fff' : '#ecd08a'; g.beginPath(); g.arc(x - r * 0.25, y - r * 0.3, r * 0.42, 0, 7); g.fill();
+      g.fillStyle = on ? color : off; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+      g.fillStyle = on ? '#fff' : shine; g.beginPath(); g.arc(x - r * 0.25, y - r * 0.3, r * 0.42, 0, 7); g.fill();
     });
   }
 
@@ -605,6 +615,9 @@ export class Play {
           dy -= 0.42 * k; sy *= 1 + 0.1 * k; shine = 0.4 * k;
         } else if (a.kind === 'fall') {
           dy += p * p * 9; dx += a.spin * p * 0.4; spin = a.spin * p * 2;
+        } else if (a.kind === 'sweep') {
+          // Swept off the board by a hand, from right to left.
+          dx -= p * p * 12; dy += p * p * 2.5 - Math.sin(Math.PI * p) * 0.7; spin = a.spin * p * 2.4;
         }
       }
       for (const w of this.waves) {
@@ -640,6 +653,7 @@ export class Play {
       if (spin) g.restore();
     }
 
+    D.drawPrint(this, g, now);
     if (this.aim) this.drawAim(g, now);
 
     if (v.x >= 0) {
@@ -1143,6 +1157,19 @@ export class Play {
     const many = clamp(n, 1, 6);
     const no = ++this.coinNo;
     for (let i = 0; i < many; i++) this.fx.orb(x + rnd(-10, 10), y, tx - 24, ty, { art: coinArt(), size: 24, life: 0.5, wait: i * 60, done: () => { sound.coin(); if (i === many - 1) this.setCoins(total, no); } });
+  }
+  /**
+   * A crown that gave a booster slot is gone, and the boosters past the slots left sold for 1 coin each.
+   * As when one is sold in the shop, it breaks at the end of the booster slots and its coin flies to the purse.
+   */
+  sellSpare(e, fast) {
+    if (!e.sold) return;
+    const spot = !fast && $('.pockets', this.node.shelf)?.lastElementChild;
+    if (!spot) { this.setCoins(e.coins); return; }
+    const [x, y] = middle(spot);
+    this.fx.cubes(x, y, 44, 1, 8);
+    this.fx.ring(x, y, 10, 60);
+    this.payCoin(x, y, e.sold, e.coins);
   }
 
   on_place(e, next) {
@@ -1655,7 +1682,15 @@ export class Play {
     });
   }
 
-  on_gone(e) { this.step(260, (fast) => { const node = this.tileNode(e.uid); if (!fast && node) { const [x, y] = middle(node); this.fx.cubes(x, y, 44, 4, 10, 1.1); this.fx.ring(x, y, 8, 60); sound.splat(); toast(`Your ${TILE[e.id].name} ${e.why}!`); } this.paintShelf(); }); }
+  on_gone(e) {
+    this.step(e.sold ? 560 : 260, (fast) => {
+      const node = this.tileNode(e.uid);
+      if (!fast && node) { const [x, y] = middle(node); this.fx.cubes(x, y, 44, 4, 10, 1.1); this.fx.ring(x, y, 8, 60); sound.splat(); }
+      if (!fast && (node || e.sold)) toast(`Your ${TILE[e.id].name} ${e.why}!${slotSale(e.sold)}`, e.sold ? 3600 : 2400);
+      this.sellSpare(e, fast);
+      this.paintShelf();
+    });
+  }
   on_lent(e) { this.step(0, (fast) => { const t = this.run.tiles.find((x) => x.uid === e.uid); if (t && !fast) toast(`Snatcher borrowed your ${TILE[t.id].name}!`, 3000); this.paintShelf(); }); }
   on_levelup(e) {
     this.step(320, (fast) => {
@@ -1853,6 +1888,7 @@ export class Play {
 
   on_sacrifice(e) {
     this.step(1000, (fast) => {
+      this.sellSpare(e, fast);
       this.paintShelf();
       if (fast) return;
       const node = this.tileNode(e.fresh);
@@ -1865,7 +1901,7 @@ export class Play {
       }
       sound.splat();
       setTimeout(() => sound.level(2), 280);
-      toast(`Your ${TILE[e.gone].name} became a ${TILE[e.id].name}!`, 3000);
+      toast(`Your ${TILE[e.gone].name} became a ${TILE[e.id].name}!${slotSale(e.sold)}`, e.sold ? 4000 : 3000);
       buzz.go([30, 20, 40]);
     });
   }
@@ -1972,8 +2008,11 @@ export class Play {
   /** The goal is reached. On the very last tray that is a Clutch, with its own words and sound. */
   on_hit(e) {
     const clutch = e.spare === 0;
+    // Beating him: the lights come back first, the King's sticker after.
+    const his = D.isHis(this.run);
+    if (his) D.dawn(this);
     this.step(clutch ? 1400 : 1150, (fast) => {
-      this.bossPop(fast);
+      if (!his) this.bossPop(fast);
       if (fast) return;
       const now = performance.now();
       this.party = now + (clutch ? 3000 : 2600);
@@ -1995,13 +2034,16 @@ export class Play {
       }
       bump(this.node.goalbar, 1.06, 380);
     });
+    if (his) D.won(this);
   }
 
   /** Twice the goal: the biggest moment in the game. */
   on_superpop(e) {
     const clutch = e.spare === 0;
+    const his = D.isHis(this.run);
+    if (his) D.dawn(this);
     this.step(1750, (fast) => {
-      this.bossPop(fast);
+      if (!his) this.bossPop(fast);
       if (fast) return;
       const now = performance.now();
       const { fx, node: n } = this;
@@ -2024,9 +2066,11 @@ export class Play {
       setTimeout(() => sound.allClear(), 620);
       buzz.go([40, 30, 40, 30, 40, 30, 120]);
     });
+    if (his) D.won(this);
   }
 
   on_over() {
+    if (D.isHis(this.run)) { D.lost(this); return; }
     this.step(1050, (fast) => {
       if (fast) return;
       this.view.board.forEach((cell, i) => { if (cell) this.start('fall', i, 900, { wait: (this.map.h - 1 - E.rowOf(i)) * 60 + rnd(0, 120), cell }); });
@@ -2034,6 +2078,18 @@ export class Play {
       sound.lose();
     });
   }
+
+  // ============================================================ the last fight on a haunted map
+
+  /** He arrives as the level starts. */
+  on_someone() { D.someone(this); }
+  /** He plays one of the player's blocks. */
+  on_myturn(e) { D.myTurn(this, e); }
+  /** His hand slaps the glass. */
+  on_print(e) { D.handprint(this, e); }
+  on_unprint() { D.unprint(this); }
+  /** The test panel moved the score. */
+  on_cheat(e) { this.step(120, (fast) => this.setScore(e.score, !fast)); }
 
   // ============================================================ first-time hints
 

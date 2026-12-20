@@ -186,6 +186,22 @@ export const sound = {
     hiss({ f: 5200, q: 2, wait: 0.28, decay: 0.3, v: 0.05 });
   },
   lose() { [5, 4, 2, 0].forEach((n, i) => { bell(note(n, 261.6), { wait: i * 0.17, v: 0.16, decay: 0.4 }); tone({ f: note(n, 130.8), wait: i * 0.17, decay: 0.18, v: 0.08, type: 'triangle' }); }); },
+
+  // The one who plays when nobody does: thin, old sounds, unlike the rest of the kit.
+  /** A letter typed on the glass. Rubbing one out (-1) beeps lower. */
+  beep(n) { tone({ f: n < 0 ? 330 : 880 + (n % 3) * 40, decay: 0.035, v: 0.05, type: 'square' }); },
+  /** A knuckle on the glass. */
+  knock() { tone({ f: 150, to: 70, glide: 0.06, decay: 0.12, v: 0.5 }); hiss({ type: 'lowpass', f: 1600, to: 300, decay: 0.08, v: 0.35 }); tone({ f: 1250, decay: 0.05, v: 0.05, type: 'triangle' }); },
+  /** A palm flat on the glass. */
+  slap() { hiss({ f: 1800, to: 500, q: 0.7, decay: 0.12, v: 0.5 }); kick(0.45); tone({ f: 2600, decay: 0.08, v: 0.03, type: 'triangle' }); },
+  /** A burst of static, like a television between channels. */
+  fuzz() { hiss({ type: 'highpass', f: 2600, attack: 0.01, decay: 0.42, v: 0.22 }); hiss({ f: 700, q: 0.5, attack: 0.01, decay: 0.3, v: 0.12 }); },
+  /** The low hum of lights going out. */
+  hum() { tone({ f: 55, to: 41, glide: 0.9, attack: 0.05, decay: 0.9, v: 0.14, type: 'sawtooth' }); hiss({ type: 'lowpass', f: 300, to: 90, attack: 0.04, decay: 0.8, v: 0.1 }); },
+  /** Something reaching in. */
+  creak() { hiss({ f: 380, to: 900, q: 6, attack: 0.08, decay: 0.3, v: 0.08 }); },
+  /** A hand sweeping the board clean. */
+  sweep() { hiss({ f: 500, to: 3800, q: 0.8, attack: 0.12, decay: 0.5, v: 0.22 }); for (let i = 0; i < 6; i++) bloop(700 - i * 60, { wait: 0.15 + i * 0.07, v: 0.07 }); },
 };
 
 // iPhones have no vibrate(), but newer ones give a little tap when a switch control flips.

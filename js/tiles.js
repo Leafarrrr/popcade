@@ -511,7 +511,7 @@ export const TILES = [
   },
   {
     id: 'starstickers', name: 'Star Stickers', tier: S, builds: ['spots'],
-    text: () => 'The corners of the board become [k:star spaces].',
+    text: () => 'The corners of the board become [k:star spaces]. A square that pops on a star gives [x:\u00d71.2 Boost].',
   },
   {
     id: 'telescope', name: 'Telescope', tier: S, builds: ['spots'],
@@ -534,7 +534,7 @@ export const TILES = [
   },
   {
     id: 'snowglobe', name: 'Snow Globe', tier: M, builds: ['spots'],
-    text: () => 'Every space on the edge of the board is a [k:star space].',
+    text: () => 'Every space on the edge of the board is a [k:star space]. A square that pops on a star gives [x:\u00d71.2 Boost].',
   },
 
   // ================================================ Jewels: effects everywhere

@@ -11,6 +11,7 @@ import { TILE, TILES } from './tiles.js';
  * `pic`: the badge. ['icon', file] is a painted icon, ['boss', id] a boss sticker, ['pattern', id] a pattern,
  * ['token', n] a token, ['booster', id] a booster, ['power', id] a Blockprint, ['pack', kind] a pack and
  * ['block', color] a block drawn like the board's. `tag`: a few letters on the badge. `count`: how far along a long one is.
+ * `hidden`: its name and what it is for stay "???" until it is earned.
  */
 export const FEAT_GROUPS = [
   ['start', 'First steps'],
@@ -18,6 +19,7 @@ export const FEAT_GROUPS = [
   ['shop', 'Crowns and the shop'],
   ['book', 'Collecting'],
   ['tokens', 'Tokens and the daily run'],
+  ['secret', '???'],
 ];
 
 export const FEATS = [
@@ -63,6 +65,8 @@ export const FEATS = [
   { id: 'gold', group: 'tokens', name: 'Gold Standard', text: 'Win with the Gold Token.', pic: ['token', 8] },
   { id: 'daily', group: 'tokens', name: 'Daily Popper', text: 'Finish a daily run.', pic: ['icon', 'daily'] },
   { id: 'dailywin', group: 'tokens', name: 'Daily Champ', text: 'Beat the Block King in a daily run.', pic: ['icon', 'daily'], tag: '★' },
+
+  { id: 'knock', group: 'secret', name: 'Knock Knock', text: 'Win 7-3 on Classic with the Gold Token.', pic: ['icon', 'mystery'], hidden: true },
 ];
 export const FEAT = Object.fromEntries(FEATS.map((f) => [f.id, f]));
 
@@ -90,8 +94,9 @@ export const earned = (meta) => FEATS.filter((f) => meta.feats?.[f.id]).length;
 export function check(meta, run = null, events = [], { open = () => false, when = '' } = {}) {
   ready(meta);
   const got = [];
+  const test = !!run?.test; // a run from the test panel earns secrets only
   const earn = (id, yes = true) => {
-    if (!yes || meta.feats[id] || !FEAT[id]) return;
+    if (!yes || meta.feats[id] || !FEAT[id] || (test && FEAT[id].group !== 'secret')) return;
     meta.feats[id] = when || true;
     meta.fresh.push(id);
     got.push(id);
@@ -118,6 +123,7 @@ export function check(meta, run = null, events = [], { open = () => false, when 
       earn('goal');
       earn('superpop', e.t === 'superpop');
       earn('clutch', e.spare === 0);
+      earn('knock', !!run?.level?.quirks.includes('myturn')); // the last fight on Classic with the Gold Token
     } else if (e.t === 'flip') {
       earn(e.heads ? 'heads' : 'tails');
     } else if (e.t === 'booster' && run) {
@@ -171,5 +177,6 @@ export function check(meta, run = null, events = [], { open = () => false, when 
   earn('gold', topWin(meta) >= 8);
   earn('daily', Object.keys(meta.daily).length > 0);
   earn('dailywin', Object.values(meta.daily).some((d) => d?.won));
+  earn('knock', (meta.story?.won || 0) > 0);
   return got;
 }

@@ -1,5 +1,6 @@
 // The title screen: the painted logo drops in, over a pile of blocks you can pop.
 import { PAINT, balloon, square } from './art.js';
+import * as D from './demo.js';
 import { calm, clamp, rnd } from './fx.js';
 import { icon } from './icons.js';
 import { titleState } from './screens.js';
@@ -44,6 +45,7 @@ export class Title {
   enter(fresh = true) {
     this.paint(fresh);
     this.layout(fresh || !this.blocks.length);
+    D.titleMark(this.root);
     clearInterval(this.idle);
     this.idle = setInterval(() => {
       if (this.root.hidden) { clearInterval(this.idle); return; }

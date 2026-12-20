@@ -6,6 +6,9 @@
 // Text markup used in descriptions:
 //   [p:..] points   [b:..] boost   [x:..] boost multiplier   [g:..] coins   [k:..] keyword
 
+// The version of the game, shown faintly in the settings. sw.js and package.json say the same.
+export const GAME_VERSION = '2.8.0';
+
 const byId = (list) => Object.fromEntries(list.map((x) => [x.id, x]));
 
 export const COLORS = ['Red', 'Yellow', 'Green', 'Blue', 'Purple'];
@@ -210,6 +213,9 @@ export const FINAL_PAIRS = [
   ['frame', 'slimeball'], ['dizzy', 'thief'], ['sticky', 'blockhead'], ['judge', 'slimeball'],
   ['peekaboo', 'thief'], ['dizzy', 'bigshot'], ['pooper', 'blockhead'], ['giant', 'dizzy'],
 ];
+
+// The maps where the last fight with the Gold Token is not the Block King's. Classic is the first.
+export const HAUNTED = ['classic'];
 
 // What each boss says when it shows up, and when it is beaten.
 export const BOSS_TALK = {

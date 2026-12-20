@@ -12,7 +12,7 @@ import { SHAPES, SHAPE_IDS } from './shapes.js';
 import {
   ALL_COLORS, BASE_POCKETS, BASE_SHELF, BASE_SWAPS, BASE_TRAYS, COLORS, PACK, PACKS, PACK_SIZE, PACK_SIZES, FINAL_BOSS, FINAL_PAIRS,
   EFFECTS, LAST_STAGE, MIN_BAG, BOSS, BOSSES, PATTERN, PATTERNS, PATTERN_PRICE, POWER, POWERS, POWER_COST, ROUND_PAY,
-  COMBO_GRACE, BOOSTERS, BOOSTER, CHAOS, SHOP_CARDS, SQUARE_POINTS, STAR_TIMES, SHOP_LEAN, MONUMENT_CHANCE, HOLD_PRICE,
+  COMBO_GRACE, BOOSTERS, BOOSTER, CHAOS, SHOP_CARDS, SQUARE_POINTS, STAR_TIMES, SHOP_LEAN, MONUMENT_CHANCE, HOLD_PRICE, HAUNTED,
   fmtTimes, patternFor, goalFor, tokenSum,
 } from './content.js';
 import { BUILDS, RARITIES, TILE, TILES, tileCost } from './tiles.js';
@@ -32,6 +32,10 @@ export function newRun(opts = {}) {
     daily: opts.daily || null,
     map: map.id,
     difficulty: opts.difficulty || 1,     // the number of the token it is played with
+    // Not 0 on a haunted map with the Gold Token: someone else takes the last fight. It is the number of that
+    // fight, counted over every map (`opts.fight`), which decides how strong he is. The first is always on Classic.
+    demo: HAUNTED.includes(map.id) && tokenSum(opts.difficulty || 1, 'tricks') > 0 ? Math.max(1, opts.fight || 1) : 0,
+    ...(opts.test ? { test: opts.test } : {}), // a run from the test panel: { tiny, at, crowns }, kept out of the records
     rng: {
       bag: hash(`${seed}:bag`), luck: hash(`${seed}:luck`),
       shop: hash(`${seed}:shop`), fate: hash(`${seed}:fate`),
@@ -72,6 +76,8 @@ export function newRun(opts = {}) {
   if (map.tile) addTile(run, map.tile);
   run.boosters = pickSome(run, 'luck', BOOSTERS, map.boosters ?? 1);
 
+  // The test panel can start a run at any stage and round.
+  if (opts.at) [run.stage, run.round] = opts.at;
   chooseBoss(run);
   prepare(run);
   return run;
@@ -118,7 +124,10 @@ function pickSome(run, stream, list, n) {
 function chooseBoss(run) {
   const { stage } = run;
   if (stage % LAST_STAGE === 0) {
-    run.boss = { id: FINAL_BOSS.id, quirks: [...pick(run, 'fate', FINAL_PAIRS)] };
+    // Where he haunts, the Block King still comes to the last fight but never gets to play it. His tricks leave the goal alone.
+    const haunted = run.demo > 0 && stage === LAST_STAGE;
+    run.boss = { id: FINAL_BOSS.id, quirks: [...pick(run, 'fate', haunted ? FINAL_PAIRS.filter((p) => !p.includes('giant')) : FINAL_PAIRS)] };
+    if (haunted) run.boss.demo = run.demo;
   } else {
     let pool = BOSSES.filter((p) => p.from <= stage && !run.metBosses.includes(p.id));
     if (!pool.length) {
@@ -158,13 +167,16 @@ export const bossName = (boss) => (boss.id === FINAL_BOSS.id ? FINAL_BOSS.name :
 
 /** The goal of a level in this stage. */
 export function goalOf(run, round) {
+  if (run.test?.tiny) return 200 + round * 150; // the test panel's tiny goals
   const goal = goalFor(run.stage, round, run.difficulty);
   return round === 2 && run.boss.quirks.includes('giant') ? Math.round(goal * 1.5) : goal;
 }
 
 /** Work out the next level without starting it, so the player can see what is coming. */
 function prepare(run) {
-  const quirks = run.round === 2 ? run.boss.quirks : [];
+  // In his fight the King's tricks are only for show: these are the real ones.
+  const his = run.round === 2 && run.boss.demo > 0;
+  const quirks = run.round !== 2 ? [] : his ? [...HIS_TRICKS] : run.boss.quirks;
   const goal = goalOf(run, run.round);
   run.phase = 'ready';
   run.level = {
@@ -182,6 +194,7 @@ function prepare(run) {
     tint: {},           // blocks in the tray colored by a Crayon Box or an Easel: their own colors
     back: null,         // a Boomerang's block, on its way back
     snap: null, rewound: false,
+    print: null,        // his handprint on the glass: { at, size, until }
     prev: null, streak: null, drum: 0,
     waiting: 0,         // full lines a Volcano Kit holds back
   };
@@ -450,6 +463,7 @@ export function light(run) {
   const ev = [];
   run.phase = 'play';
   dropTemps(run);
+  if (hasQuirk(run, 'myturn')) ev.push({ t: 'someone', fight: run.boss.demo });
 
   if (hasQuirk(run, 'snatcher') && run.tiles.length) {
     const prize = run.tiles.reduce((a, b) => (tileCost(b.id) > tileCost(a.id) ? b : a));
@@ -499,6 +513,11 @@ function deal(run, ev) {
   const f = run.level;
   f.trayNo++;
   f.trayClears = 0;
+  // His handprint fades by itself.
+  if (f.print && (f.hit || f.trayNo > f.print.until)) {
+    f.print = null;
+    ev.push({ t: 'unprint' });
+  }
   const hand = handSize(run);
   f.tray = [];
   // A Boomerang's corner block comes back first.
@@ -522,8 +541,10 @@ function deal(run, ev) {
   }
   tintTray(run);
   f.step = 'place';
-  if (hasTile(run, 'timemachine')) f.snap = snapshot(run);
   ev.push({ t: 'deal', tray: [...f.tray], no: f.trayNo, max: f.trayMax });
+  if (!f.hit) stranger(run, ev);
+  // A Time Machine goes back to the tray as it was dealt, after his move: it can't undo that.
+  if (hasTile(run, 'timemachine')) f.snap = snapshot(run);
 }
 
 /** Put the shape in `slot` on the board with its top-left corner at (r, c). */
@@ -655,15 +676,17 @@ function advance(run, ev) {
       ev.push({ t: 'snooze' }, { t: 'trays', no: f.trayNo, max: f.trayMax, n: 1 });
     } else if (f.hit) {
       finish(run, ev);
-    } else {
-      run.phase = 'over';
-      run.stats.score = Math.max(run.stats.score, f.score);
-      returnTiles(run);
-      untintAll(run);
-      dropTemps(run);
-      ev.push({ t: 'over' });
-    }
+    } else gameOver(run, ev);
   }
+}
+
+function gameOver(run, ev) {
+  run.phase = 'over';
+  run.stats.score = Math.max(run.stats.score, run.level.score);
+  returnTiles(run);
+  untintAll(run);
+  dropTemps(run);
+  ev.push({ t: 'over' });
 }
 
 /**
@@ -729,10 +752,14 @@ export function keepGoing(run) {
 function bossTurn(run, ev) {
   const f = run.level;
   if (hasQuirk(run, 'leaky') && f.score > 0) {
+    // Once the goal is reached it never leaks under it. It only ever takes: after tails on a
+    // Coin Flip the score can be under the goal already, and it stays where it is.
     const floor = f.hit ? f.goal : 0;
     const score = Math.max(floor, Math.floor(f.score * 0.92));
-    if (score < f.score) ev.push({ t: 'cool', lost: f.score - score, score });
-    f.score = score;
+    if (score < f.score) {
+      ev.push({ t: 'cool', lost: f.score - score, score });
+      f.score = score;
+    }
   }
   if (hasQuirk(run, 'dizzy')) {
     const { cells, spin } = mapOf(run);
@@ -752,6 +779,104 @@ function bossTurn(run, ev) {
       settle(run, ev, { cells: gaps }); // slime can finish a line
     }
   }
+}
+
+// ================================================================ the last fight on a haunted map
+//
+// Someone else is playing. Every second tray he takes one of your blocks and puts it where he likes,
+// and every third he leaves a handprint on the glass that hides part of the board for two trays.
+// Nothing stops either, and both end once the goal is reached.
+
+const HIS_TRICKS = ['myturn', 'handprint'];
+const PRINT = 4; // the handprint covers 4 by 4 squares
+
+function stranger(run, ev) {
+  const f = run.level;
+  if (hasQuirk(run, 'myturn') && f.trayNo % 2 === 0) myTurn(run, ev);
+  if (hasQuirk(run, 'handprint') && f.trayNo % 3 === 0) handprint(run, ev);
+}
+
+/**
+ * He plays one of the tray's blocks: somewhere it fits snugly, against the edges and the squares already
+ * there, and never where it would finish a line. He leaves at least one block for the player. True if he played.
+ */
+function myTurn(run, ev) {
+  const f = run.level;
+  const slots = f.tray.map((id, slot) => (id == null ? -1 : slot)).filter((slot) => slot >= 0);
+  if (slots.length < 2 || f.need < 2) return false;
+  const { h, w } = mapOf(run);
+  const full = (board) => { const { rows, cols } = fullLines(run, board); return rows.length + cols.length; };
+  const before = full(f.board);
+  for (const slot of shuffle(run, 'fate', slots)) {
+    const piece = pieceOf(run, f.tray[slot]);
+    const shape = SHAPES[piece.shape];
+    let best = -1;
+    let spots = [];
+    for (let r = 0; r + shape.h <= h; r++) {
+      for (let c = 0; c + shape.w <= w; c++) {
+        if (!fits(run, shape, r, c, false)) continue;
+        const cells = shape.cells.map(([y, x]) => at(r + y, c + x));
+        const board = f.board.slice();
+        for (const i of cells) board[i] = { c: piece.color };
+        if (full(board) > before) continue;
+        const n = snug(run, cells);
+        if (n > best) { best = n; spots = []; }
+        if (n === best) spots.push(cells);
+      }
+    }
+    if (!spots.length) continue;
+    const cells = pick(run, 'fate', spots);
+    const { color, effect } = piece;
+    for (const i of cells) f.board[i] = { c: color, g: effect, t: f.trayNo };
+    f.tray[slot] = null;
+    f.need--;
+    toss(run, piece.id);
+    ev.push({ t: 'myturn', slot, cells, color, effect });
+    return true;
+  }
+  return false;
+}
+
+/** How many sides of these squares touch the edge of the board or a square already on it. */
+function snug(run, cells) {
+  const { w, on } = mapOf(run);
+  const { board } = run.level;
+  const mine = new Set(cells);
+  let n = 0;
+  for (const i of cells) {
+    for (const [dy, dx] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const [y, x] = [rowOf(i) + dy, colOf(i) + dx];
+      const j = at(y, x);
+      if (y < 0 || x < 0 || x >= w || !on[j]) n++;
+      else if (!mine.has(j) && board[j]) n++;
+    }
+  }
+  return n;
+}
+
+/** A handprint over the busiest 4 by 4 corner of the board, for this tray and the next. */
+function handprint(run, ev) {
+  const f = run.level;
+  const { h, w, on } = mapOf(run);
+  let best = -1;
+  let spots = [];
+  for (let r = 0; r + PRINT <= h; r++) {
+    for (let c = 0; c + PRINT <= w; c++) {
+      let [room, used] = [0, 0];
+      for (let y = 0; y < PRINT; y++) {
+        for (let x = 0; x < PRINT; x++) {
+          const i = at(r + y, c + x);
+          if (on[i]) { room++; if (f.board[i]) used++; }
+        }
+      }
+      if (room * 2 < PRINT * PRINT) continue; // mostly off the board
+      if (used > best) { best = used; spots = []; }
+      if (used === best) spots.push(at(r, c));
+    }
+  }
+  if (!spots.length) return;
+  f.print = { at: pick(run, 'fate', spots), size: PRINT, until: f.trayNo + 1 };
+  ev.push({ t: 'print', ...f.print });
 }
 
 /** Tells the interface that squares appeared on their own. `uid` is the crown that did it. */
@@ -1079,10 +1204,11 @@ function chameleon(run, ev, squares, removed) {
 
 // ================================================================ crowns that act by themselves
 
+/** `sold` and `coins` in the event: boosters that lost their slot with it were sold, and the screen shows that. */
 function loseTile(run, ev, me, why) {
   run.tiles = run.tiles.filter((t) => t.uid !== me.uid);
-  fitPockets(run);
-  ev.push({ t: 'gone', uid: me.uid, id: me.id, why });
+  const sold = fitPockets(run);
+  ev.push({ t: 'gone', uid: me.uid, id: me.id, why, sold, coins: run.coins });
 }
 
 /** What crowns can do between trays and after a level. `notes` collects what happened, for the payout. */
@@ -1909,8 +2035,8 @@ export function useBooster(run, i, target) {
       const victim = pick(run, 'luck', activeTiles(run));
       const tile = newTile(run, pick(run, 'luck', rares(run)).id);
       run.tiles.splice(run.tiles.indexOf(victim), 1, tile);
-      fitPockets(run);
-      ev.push({ t: 'sacrifice', gone: victim.id, uid: victim.uid, id: tile.id, fresh: tile.uid });
+      const sold = fitPockets(run);
+      ev.push({ t: 'sacrifice', gone: victim.id, uid: victim.uid, id: tile.id, fresh: tile.uid, sold, coins: run.coins });
       break;
     }
     case 'overtime':
@@ -2063,6 +2189,32 @@ function rewind(run) {
   Object.assign(run, back);
   run.level.snap = snap;
   run.level.rewound = true;
+}
+
+// ================================================================ the test panel
+
+/** Makes something happen now, for the secret test panel: 'win', 'lose', 'myturn' or 'print'. Returns the events, or null. */
+export function cheat(run, what) {
+  const f = run.level;
+  if (run.phase !== 'play' || !f) return null;
+  const ev = [];
+  if (what === 'win') {
+    f.score = Math.max(f.score, f.goal);
+    ev.push({ t: 'cheat', score: f.score });
+    advance(run, ev);
+  } else if (what === 'lose') gameOver(run, ev);
+  else if (what === 'myturn') { if (!myTurn(run, ev)) return null; } else if (what === 'print') handprint(run, ev);
+  return ev.length ? ev : null;
+}
+
+/** For the test panel: fills the crown shelf with random crowns, as a shop would offer them. */
+export function giveCrowns(run) {
+  while (run.tiles.length < shelfSize(run)) {
+    const def = randomTile(run, takenIds(run), { lean: false });
+    if (!def) break;
+    run.tiles.push(newTile(run, def.id));
+  }
+  fitPockets(run);
 }
 
 // ================================================================ misc

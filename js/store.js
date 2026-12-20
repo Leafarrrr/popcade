@@ -1,7 +1,7 @@
 // What is kept on the phone: the run in progress, records, unlocks and settings.
 import { LAST_STAGE, openTo } from './content.js';
 import { isValidSave } from './engine.js';
-import { MAPS } from './maps.js';
+import { MAP, MAPS } from './maps.js';
 
 const PREFIX = 'popcade.';
 const memory = {};   // holds what could not be saved, for example in a private window
@@ -64,17 +64,20 @@ export const saveMeta = () => write('meta', meta);
 /** The hardest token that can be played on this map. */
 export const topToken = (map) => openTo(meta.won[map]);
 
-// ---------------------------------------------------------------- runs. `slot` is 'run' or 'daily'.
+// ---------------------------------------------------------------- runs. `slot` is 'run', 'daily' or 'test'.
 
 export function loadRun(slot) {
   const run = read(slot);
-  return isValidSave(run) ? run : null;
+  if (!isValidSave(run)) return null;
+  // Bullseye and Smiley were taken out in 2.7.1. Both were 8 by 8, so a run on one goes on, on the Classic board.
+  if (!MAP[run.map]) run.map = 'classic';
+  return run;
 }
 export const saveRun = (slot, run) => write(slot, run);
 export const dropRun = (slot) => erase(slot);
 
 export function eraseAll() {
-  for (const key of ['meta', 'run', 'daily']) erase(key);
+  for (const key of ['meta', 'run', 'daily', 'test']) erase(key);
 }
 
 // ---------------------------------------------------------------- unlocks and records

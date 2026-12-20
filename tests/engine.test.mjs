@@ -4,14 +4,15 @@ import * as E from '../js/engine.js';
 import { SHAPES, SHAPE_IDS } from '../js/shapes.js';
 import {
   BASE_SHELF, BASE_SWAPS, BASE_TRAYS, BOOSTER, BOOSTERS, BOSSES, CHAOS, EFFECTS, FINAL_PAIRS, MIN_BAG, PACK, PACKS, PACK_SIZE, PACK_SIZES,
-  LAST_STAGE, PATTERNS, POWERS, ROUND_PAY, TOKENS, goalFor, openTo, packName, packText, tokenRules, tokenSum,
+  GAME_VERSION, LAST_STAGE, PATTERNS, POWERS, ROUND_PAY, TOKENS, goalFor, openTo, packName, packText, tokenRules, tokenSum,
 } from '../js/content.js';
 import { BUILDS, RARITIES, TILE, TILES, tileCost } from '../js/tiles.js';
 import { MAP, MAPS } from '../js/maps.js';
 import { FEAT, FEATS, FEAT_GROUPS, check as checkFeats, earned } from '../js/feats.js';
 import { BOSS_TALK, FINAL_BOSS } from '../js/content.js';
-import { existsSync } from 'node:fs';
-import { playRun } from './bot.mjs';
+import { dropRun, loadRun, saveRun } from '../js/store.js';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { plan, playLevel, playRun } from './bot.mjs';
 
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
@@ -123,7 +124,7 @@ test('every map is a board you can play on', () => {
     assert.equal(area, cells.length, `${map.id} has a wrong outline`);
   }
   assert.equal(MAP.donut.loops.length, 2);
-  assert.equal(MAP.smiley.loops.length, 3);
+  assert.equal(MAP.classic.loops.length, 1);
 });
 
 test('a line pops when all of its own spaces are full, however long it is', () => {
@@ -177,11 +178,13 @@ test('every map starts with what it says', () => {
 });
 
 test('star spaces give ×1.2 Boost each', () => {
-  const run = setup({ map: 'bullseye' });
-  paint(run, [E8, E8, E8, '0000000.', E8, E8, E8, '3.......']);
-  const s = scoreOf(E.place(run, 0, 3, 7));
+  // No map has stars of its own since Bullseye was taken out. Star Stickers makes the corners stars: the top row has two.
+  const run = setup({ tiles: ['starstickers'] });
+  paint(run, ['0000000.', E8, E8, E8, E8, E8, E8, '...3....']);
+  const s = scoreOf(E.place(run, 0, 0, 7));
   assert.ok(Math.abs(s.boost - 2 * 1.2 * 1.2) < 1e-9);
-  assert.match(MAP.bullseye.text, /1\.2/);
+  for (const id of ['starstickers', 'snowglobe']) assert.match(TILE[id].text(), /1\.2 Boost/, id);
+  assert.ok(MAPS.every((map) => map.stars.size === 0));
 });
 
 test('edges and corners follow the shape of the board', () => {
@@ -427,7 +430,7 @@ test('Dizzy turns the board and keeps every square', () => {
 });
 
 test('Dizzy turns every board in a way that fits its shape', () => {
-  assert.deepEqual(['classic', 'tower', 'donut', 'heart', 'crossroads', 'zigzag', 'smiley'].map((id) => MAP[id].turn), ['quarter', 'half', 'quarter', 'flip', 'quarter', 'half', 'flip']);
+  assert.deepEqual(['classic', 'tower', 'donut', 'heart', 'crossroads', 'zigzag'].map((id) => MAP[id].turn), ['quarter', 'half', 'quarter', 'flip', 'quarter', 'half']);
   for (const map of MAPS) {
     const run = setup({ map: map.id, quirks: ['dizzy'], tray: ['dot'] });
     const [a, b] = [map.cells[0], map.cells[9]];
@@ -455,6 +458,33 @@ test('a column that Dizzy turns into a Super Magnet row clears at once', () => {
   E.place(run, 0, 3, 5);
   E.place(run, 1, 5, 3);
   assert.equal(scoreOf(E.place(run, 2, 6, 6)).removed.length, 7);
+});
+
+test('Leaky takes 8% of the score after every tray, never under a goal already reached, and never adds to it', () => {
+  const plain = setup({ quirks: ['leaky'] });
+  plain.level.score = 1000;
+  E.place(plain, 0, 0, 0);
+  E.place(plain, 1, 2, 2);
+  assert.deepEqual(E.place(plain, 2, 4, 4).find((e) => e.t === 'cool'), { t: 'cool', lost: 80, score: 920 });
+  assert.equal(plain.level.score, 920);
+  // Past the goal it stops at the goal. Tails on a Coin Flip can leave the score under the goal, and then it
+  // stays there: the leak used to lift it back up to the goal, with no event for the screen to show.
+  for (const tails of [false, true]) {
+    const run = setup({ quirks: ['leaky'], goal: 700 });
+    run.level.score = tails ? 1270 : 720;
+    E.place(run, 0, 0, 0);
+    assert.ok(E.keepGoing(run));
+    if (tails) {
+      run.boosters = ['coinflip'];
+      run.rng.luck = 1;
+      assert.equal(E.useBooster(run, 0).find((e) => e.t === 'flip').heads, false);
+      assert.equal(run.level.score, 635);
+    }
+    E.place(run, 1, 2, 2);
+    const ev = E.place(run, 2, 4, 4); // the tray ends
+    assert.equal(run.level.score, tails ? 635 : 700);
+    assert.deepEqual(ev.filter((e) => e.score !== undefined).map((e) => e.score), tails ? [] : [700], 'every change to the score is an event');
+  }
 });
 
 // ---------------------------------------------------------------- a level
@@ -1442,6 +1472,27 @@ test('a booster slot never holds two boosters: crowns that gave one take it with
   assert.equal(boss.boosters.length, 3);
 });
 
+test('a crown lost mid-level takes its booster slot with it: the spare booster sells for 1 coin, and the event says so', () => {
+  // A Copy Machine keeps the Sacrifice, so once the Pencil Case is gone 3 boosters are left for 2 slots.
+  const run = chaos('sacrifice', { tiles: ['copier', 'pencilcase'] });
+  run.boosters = ['sacrifice', 'hammer', 'spare'];
+  run.coins = 5;
+  run.rng.luck = 1; // the Sacrifice takes the Pencil Case
+  const ev = E.useBooster(run, 0).find((e) => e.t === 'sacrifice');
+  assert.equal(ev.gone, 'pencilcase');
+  assert.deepEqual(run.boosters, ['sacrifice', 'hammer']);
+  assert.equal(run.coins, 6);
+  assert.deepEqual([ev.sold, ev.coins], [1, 6], 'the screen is told about the sale');
+  // A Puppet Theatre copying a Big Balloon pops with it on an all clear, and the slot it copied from the Pencil Case goes too.
+  const pop = setup({ tiles: ['pencilcase', 'puppet', 'balloon'], tray: ['dot'] });
+  pop.boosters = ['hammer', 'spare', 'filler', 'wand'];
+  pop.coins = 5;
+  paint(pop, ['0000000.', E8, E8, E8, E8, E8, E8, E8]);
+  const gone = E.place(pop, 0, 0, 7).filter((e) => e.t === 'gone');
+  assert.deepEqual(gone.map((e) => [e.id, e.sold, e.coins]), [['puppet', 1, 6], ['balloon', 0, 6]]);
+  assert.deepEqual(pop.boosters, ['hammer', 'spare', 'filler']);
+});
+
 test('crowns sell for half what you paid, all of it with a Pawn Shop, more with a Collector’s Album', () => {
   const run = inShop();
   run.tiles = [{ uid: 1, id: 'rocket', paid: 9 }, { uid: 2, id: 'duck', paid: 4, up: 2 }];
@@ -1527,9 +1578,176 @@ test('a saved run continues exactly like the original', () => {
     for (const key of Object.keys(r)) delete r[key];
     Object.assign(r, copy);
   };
-  for (const map of ['classic', 'smiley']) {
+  for (const map of ['classic', 'donut']) {
     const [again, straight] = [reload, () => {}].map((check) => JSON.stringify(playRun({ seed: 'SAVE', map }, { check })));
     assert.equal(again, straight);
+  }
+});
+
+test('the maps are the eight kept in 2.7.1, and a run on Bullseye or Smiley goes on, on the Classic board', () => {
+  assert.deepEqual(MAPS.map((m) => m.id), ['classic', 'tower', 'donut', 'heart', 'crossroads', 'zigzag', 'jumbo', 'jackpot']);
+  for (const gone of ['bullseye', 'smiley', undefined]) {
+    const run = E.newRun({ seed: 'GONE' });
+    run.map = gone;
+    saveRun('run', run);
+    const back = loadRun('run');
+    assert.equal(back?.map, 'classic', String(gone));
+    assert.equal(E.mapOf(back), MAP.classic);
+    dropRun('run');
+  }
+  assert.equal(loadRun('run'), null);
+});
+
+// ---------------------------------------------------------------- the last fight on a haunted map
+
+/** A run at the last fight of Classic with the Gold Token. */
+const haunted = (seed, opts = {}) => E.newRun({ seed, map: 'classic', difficulty: TOKENS.length, at: [LAST_STAGE, 2], ...opts });
+
+/** The bot's move, or any block that fits, or giving up on the tray. */
+const botMove = (run) => {
+  const move = plan(run, false);
+  if (move) return E.place(run, move.slot, move.r, move.c);
+  const fit = firstFit(run);
+  return fit ? E.place(run, ...fit) : E.scrapTray(run);
+};
+
+test('someone else takes the last fight on Classic with the Gold Token, and nowhere else', () => {
+  assert.equal(E.newRun({ seed: 'H', map: 'classic', difficulty: TOKENS.length }).demo, 1);
+  for (const [map, n] of [['classic', TOKENS.length - 1], ['donut', TOKENS.length], ['classic', 1]]) {
+    const run = E.newRun({ seed: 'H', map, difficulty: n, at: [LAST_STAGE, 2] });
+    assert.equal(run.demo, 0, `${map} ${n}`);
+    assert.ok(!run.boss.demo && !run.level.quirks.includes('myturn'), `${map} ${n}`);
+  }
+  const run = haunted('H1');
+  assert.deepEqual([run.boss.id, run.boss.demo, run.level.quirks], ['king', 1, ['myturn', 'handprint']]);
+  assert.ok(!run.boss.quirks.includes('giant'), 'the King’s tricks leave the goal alone');
+  assert.equal(run.level.goal, goalFor(LAST_STAGE, 2, TOKENS.length));
+  assert.deepEqual(haunted('H1', { at: [LAST_STAGE, 1] }).level.quirks, [], 'the other levels of the stage are the usual ones');
+  const deep = E.newRun({ seed: 'H', map: 'classic', difficulty: TOKENS.length, at: [LAST_STAGE * 2, 2] });
+  assert.ok(!deep.boss.demo && !deep.level.quirks.includes('myturn'), 'endless stages have the King');
+  assert.equal(E.light(run)[0].t, 'someone', 'he says something before the first tray');
+});
+
+test('every second tray he plays one of your blocks, snugly and never finishing a line', () => {
+  let [moves, prints, fades] = [0, 0, 0];
+  for (let k = 0; k < 16; k++) {
+    const run = haunted(`MOVE${k}`);
+    run.level.goal = 1e9; // play every tray
+    let events = E.light(run);
+    for (let guard = 0; run.phase === 'play' && guard < 200; guard++) {
+      const f = run.level;
+      events.forEach((e, n) => {
+        if (e.t === 'myturn') {
+          moves++;
+          assert.equal(f.trayNo % 2, 0, 'only on even trays');
+          assert.equal(events[n - 1].t, 'deal', 'right after the tray comes');
+          assert.equal(f.tray[e.slot], null);
+          assert.ok(f.tray.some((id) => id != null) && f.need >= 1, 'the player keeps a block');
+          assert.ok(e.cells.every((i) => f.board[i]?.c === e.color && f.board[i].t === f.trayNo));
+          const { rows, cols } = E.fullLines(run);
+          assert.equal(rows.length + cols.length, 0, 'he never finishes a line');
+          assert.ok(!events.slice(n + 1).some((x) => x.t === 'lines' || x.t === 'score'));
+        } else if (e.t === 'print') {
+          prints++;
+          assert.equal(f.trayNo % 3, 0, 'only every third tray');
+          assert.deepEqual(f.print, { at: e.at, size: 4, until: f.trayNo + 1 });
+          assert.ok(E.rowOf(e.at) <= 4 && E.colOf(e.at) <= 4, 'the whole print is on the board');
+        } else if (e.t === 'unprint') {
+          fades++;
+          assert.equal(f.print, null);
+        }
+      });
+      if (f.print) assert.ok(f.trayNo <= f.print.until, 'a handprint lasts two trays');
+      events = botMove(run);
+    }
+    assert.equal(run.phase, 'over');
+  }
+  assert.ok(moves >= 30 && prints >= 20 && fades >= 10, `${moves} moves, ${prints} prints, ${fades} fades`);
+});
+
+test('he stops once the goal is reached', () => {
+  const run = haunted('STOP');
+  run.level.goal = 1;
+  E.light(run);
+  run.level.score = 5;
+  let events = botMove(run);
+  assert.ok(run.level.hit);
+  E.keepGoing(run);
+  run.level.goal = 1e9; // so the level goes on
+  for (let guard = 0; run.phase === 'play' && guard < 100; guard++) {
+    assert.ok(!events.some((e) => e.t === 'myturn' || e.t === 'print'));
+    assert.equal(run.level.print, null);
+    events = botMove(run);
+  }
+});
+
+test('a Time Machine can’t undo his move', () => {
+  const run = haunted('TIMEHIM');
+  run.tiles = [{ uid: 1, id: 'timemachine' }];
+  run.level.goal = 1e9;
+  E.light(run);
+  let events = [];
+  while (!events.some((e) => e.t === 'myturn')) events = botMove(run);
+  const board = JSON.stringify(run.level.board);
+  E.place(run, ...firstFit(run));
+  assert.equal(E.tapTile(run, 1)[0].t, 'rewind');
+  assert.equal(JSON.stringify(run.level.board), board);
+});
+
+test('his fight saves and loads like any other level', () => {
+  const reload = (r) => {
+    const copy = JSON.parse(JSON.stringify(r));
+    for (const key of Object.keys(r)) delete r[key];
+    Object.assign(r, copy);
+  };
+  const go = (check) => {
+    const run = haunted('SAVEHIM');
+    run.level.goal = Math.round(run.level.goal / 40);
+    E.light(run);
+    check(run);
+    playLevel(run, { check });
+    return JSON.stringify(run);
+  };
+  assert.equal(go(reload), go(() => {}));
+  const run = haunted('SAVED');
+  E.light(run);
+  E.cheat(run, 'print');
+  const back = JSON.parse(JSON.stringify(run));
+  assert.ok(E.isValidSave(back) && back.level.print.size === 4);
+});
+
+test('the test panel wins or loses a level, makes him play now, and has tiny goals', () => {
+  let run = haunted('CHEAT');
+  E.light(run);
+  assert.equal(E.cheat(run, 'myturn').at(-1).t, 'myturn');
+  assert.equal(E.cheat(run, 'print')[0].t, 'print');
+  assert.deepEqual(E.cheat(run, 'win').map((e) => e.t), ['cheat', 'hit']);
+  assert.equal(run.phase, 'hit');
+  assert.equal(E.cheat(run, 'lose'), null, 'only while playing');
+  run = haunted('CHEAT2');
+  E.light(run);
+  assert.deepEqual(E.cheat(run, 'lose').map((e) => e.t), ['over']);
+  assert.equal(run.phase, 'over');
+  const tiny = haunted('TINY', { test: { tiny: true } });
+  assert.deepEqual([tiny.level.goal, tiny.test], [500, { tiny: true }]);
+  assert.ok(!('test' in E.newRun({ seed: 'X' })), 'other runs have no test field');
+});
+
+test('his fights are counted over every map, and the test panel can fill the shelf', () => {
+  const gold = TOKENS.length;
+  assert.equal(E.newRun({ seed: 'F', map: 'classic', difficulty: gold, fight: 3 }).demo, 3);
+  assert.equal(E.newRun({ seed: 'F', map: 'donut', difficulty: gold, fight: 3 }).demo, 0, 'only on a haunted map');
+  assert.equal(E.newRun({ seed: 'F', map: 'classic', difficulty: 1, fight: 3 }).demo, 0, 'only with the Gold Token');
+  assert.equal(haunted('FIGHT', { fight: 2 }).boss.demo, 2);
+  for (const seed of ['C1', 'C2', 'C3']) {
+    const run = E.newRun({ seed, test: { tiny: false } });
+    E.giveCrowns(run);
+    assert.equal(run.tiles.length, E.shelfSize(run));
+    assert.equal(new Set(run.tiles.map((t) => t.id)).size, run.tiles.length, 'no crown twice');
+    assert.ok(run.tiles.every((t) => TILE[t.id] && t.id !== 'wishbone'));
+    const again = E.newRun({ seed, test: { tiny: false } });
+    E.giveCrowns(again);
+    assert.deepEqual(again.tiles.map((t) => t.id), run.tiles.map((t) => t.id), 'the same seed, the same crowns');
   }
 });
 
@@ -1649,6 +1867,7 @@ test('achievements come from the run as it stands', () => {
 });
 
 test('records kept before achievements earn them, once', () => {
+  // Smiley was taken out in 2.7.1, and old saves still have its wins.
   const meta = { ...freshMeta(), wins: 2, bosses: ['sticky', 'king'], best: { score: 5e4, clear: 12000, stage: 10 }, lines: 5, won: { classic: 3, smiley: 1 }, daily: { '2026-12-01': { won: false } } };
   const got = checkFeats(meta, null, [], { when: '2026-12-19' });
   assert.deepEqual(got.sort(), ['boss', 'clear10k', 'daily', 'endless', 'firstpop', 'goal', 'green', 'king', 'megapop', 'quad'].sort());
@@ -1660,6 +1879,28 @@ test('records kept before achievements earn them, once', () => {
   assert.deepEqual([old.feats, old.fresh, old.count], [{}, [], {}]);
   // Every map open.
   assert.ok(checkFeats(freshMeta(), null, [], { open: () => true }).includes('explorer'));
+});
+
+test('the secret: beating him', () => {
+  const meta = freshMeta();
+  const run = haunted('KNOCK');
+  E.light(run);
+  assert.deepEqual(checkFeats(meta, run, [{ t: 'hit', spare: 2 }]), ['goal', 'knock']);
+  // His record earns it too.
+  assert.ok(checkFeats({ ...freshMeta(), story: { won: 1 } }, null, []).includes('knock'));
+  // A run from the test panel earns secrets and nothing else.
+  const trial = haunted('KNOCK2', { test: { tiny: true } });
+  E.light(trial);
+  assert.deepEqual(checkFeats(freshMeta(), trial, [{ t: 'hit', spare: 0 }, { t: 'lines', pattern: 'megapop', combo: 9 }]), ['knock']);
+  assert.ok(FEATS.filter((f) => f.group === 'secret').every((f) => f.hidden));
+});
+
+test('the version is the same everywhere, and every script works offline', () => {
+  const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+  const sw = read('sw.js');
+  const version = sw.match(/const VERSION = '([^']+)'/)[1];
+  assert.deepEqual([GAME_VERSION, JSON.parse(read('package.json')).version], [version, version]);
+  for (const file of readdirSync(new URL('../js/', import.meta.url)).filter((f) => f.endsWith('.js'))) assert.ok(sw.includes(`'js/${file}'`), file);
 });
 
 test('bots earn achievements without anything going wrong', () => {

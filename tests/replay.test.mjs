@@ -21,7 +21,7 @@ const look = (run) => {
 function apply(v, events, map) {
   for (const e of events) {
     switch (e.t) {
-      case 'place':
+      case 'place': case 'myturn':
         v.tray[e.slot] = null;
         for (const i of e.cells) v.board[i] = { c: e.color, g: e.effect };
         break;
@@ -60,7 +60,8 @@ function apply(v, events, map) {
         v.x = e.x;
         break;
       }
-      case 'gone': v.tiles = v.tiles.split(',').filter((uid) => Number(uid) !== e.uid).join(); break;
+      // A crown that took its booster slot with it: the boosters that no longer fit sold for a coin each.
+      case 'gone': v.tiles = v.tiles.split(',').filter((uid) => Number(uid) !== e.uid).join(); v.coins = e.coins; break;
       case 'cool': case 'carry': case 'flip': v.score = e.score; break;
       // The chaos boosters.
       case 'jackpot': v.coins = e.coins; break;
@@ -71,7 +72,7 @@ function apply(v, events, map) {
         break;
       }
       case 'shrunk': v.tray = [...e.tray]; break;
-      case 'sacrifice': v.tiles = v.tiles.split(',').map((uid) => (Number(uid) === e.uid ? String(e.fresh) : uid)).join(); break;
+      case 'sacrifice': v.tiles = v.tiles.split(',').map((uid) => (Number(uid) === e.uid ? String(e.fresh) : uid)).join(); v.coins = e.coins; break;
       case 'midas': for (const i of e.cells) v.board[i].g = 'gem'; break;
       default:
     }
@@ -128,9 +129,13 @@ function move(run) {
 
 let moves = 0;
 let RUN = null;
-for (let n = 0; n < RUNS; n++) {
+const runs = [];
+for (let n = 0; n < RUNS; n++) runs.push({ map: MAPS[n % MAPS.length].id, difficulty: 1 + (Math.floor(n / MAPS.length) % TOKENS.length) });
+// And the last fight on Classic with the Gold Token, where someone else plays too.
+for (let n = 0; n < Math.ceil(RUNS / 4); n++) runs.push({ map: 'classic', difficulty: TOKENS.length, at: [7, 2] });
+for (const [n, opts] of runs.entries()) {
   const seed = `replay-${n}-${Math.random().toString(36).slice(2)}`;
-  const run = E.newRun({ seed, map: MAPS[n % MAPS.length].id, difficulty: 1 + (Math.floor(n / MAPS.length) % TOKENS.length) });
+  const run = E.newRun({ seed, ...opts });
   RUN = run;
   let v = null;
   for (let guard = 0; run.phase !== 'over' && run.stage < 14 && guard < 20000; guard++) {
@@ -156,4 +161,4 @@ for (let n = 0; n < RUNS; n++) {
     }
   }
 }
-console.log(`  ok    the screen's replay matched the rules for all ${moves} moves in ${RUNS} runs`);
+console.log(`  ok    the screen's replay matched the rules for all ${moves} moves in ${runs.length} runs`);
