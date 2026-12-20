@@ -1005,6 +1005,9 @@ body.dim #sky::after { opacity: 1; }
 #bossbar.haunted { background: rgba(14, 15, 30, .72); color: #d4d9e6; }
 #bossbar.haunted b { color: #eef1f8; letter-spacing: .12em; }
 #bossbar .blank { flex: none; width: 34px; height: 34px; border-radius: 9px; border: 2px dashed rgba(220, 226, 240, .4); }
+/* After it: the King, dazed, sways a little. */
+#bossbar .dazed { transform-origin: 50% 85%; animation: daze 2.8s ease-in-out infinite; }
+@keyframes daze { 0%, 100% { rotate: 0deg; } 25% { rotate: -6deg; } 75% { rotate: 6deg; } }
 :is(.short, .tiny) #bossbar .blank { width: 29px; height: 29px; }
 /* The boss screen's button waits until he has finished. */
 #cover [data-do].wait { visibility: hidden; }
@@ -1014,6 +1017,7 @@ body.dim #sky::after { opacity: 1; }
 
 /* The torn page in the sticker book. */
 .ripped { position: relative; margin: 2px 3px 8px; padding: 22px 18px 16px; background: #efe6cf; color: #3b3752; transform: rotate(-1.4deg); clip-path: polygon(0 7px, 5% 1px, 10% 6px, 16% 0, 23% 5px, 30% 1px, 37% 7px, 44% 2px, 51% 6px, 58% 0, 65% 5px, 72% 1px, 79% 7px, 86% 2px, 93% 6px, 100% 0, 100% 100%, 0 100%); }
+.ripped.painted { background: none; clip-path: none; }
 .ripped .smear { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .ripped .note { position: relative; margin: 0; font: 400 18px/1.3 var(--display); }
 .ripped .log { position: relative; margin: 12px 0 0; }
