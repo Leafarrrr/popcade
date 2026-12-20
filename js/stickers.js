@@ -439,6 +439,54 @@ export const STICKERS = {
     <rect x="12" y="15.5" width="40" height="6.5" rx="3.2" fill="${K}"/><path d="M19 17V3.5a3 3 0 0 1 3-3h20a3 3 0 0 1 3 3V17z" fill="${K}"/><rect x="19" y="10.5" width="26" height="4.5" fill="${R}"/>
     ${eye(24, 38, 4.8, 0.1, 0.15)}${eye(40, 38, 4.8, -0.1, 0.15)}<circle cx="40" cy="38" r="7.2" fill="none" stroke="${Yd}" stroke-width="2.6"/>${line('M46.5 42.5l3.5 11', Yd, 2.2)}
     ${line('M17.5 31l10 2.5M46.5 31l-10 2.5', '#6a3a14', 3.4)}${line('M25 50.5c4.5-3 9.5-3 14 0', Rd, 3.4)}`,
+  // ---- The champions, drawn until they are painted.
+  // Rivet: a yellow boxy robot in a hard hat, one big eye, caution stripes and a crane arm with a hook.
+  rivet: `${tube('M50 43L59 27', Sd, 6)}${tube('M50 43L59 27', S, 3)}${line('M59 27v8.5', K, 1.6)}${line('M59 35.5c0 4.5-5 4.8-5 1', K, 2.4)}
+    ${rect(11, 22, 42, 38, 9, Yd)}${rect(11, 22, 42, 35, 9, Y)}<path d="M11 46h42v6H11z" fill="${K}"/><path d="M15 46h5l-3.5 6h-5zM26 46h5l-3.5 6h-5zM37 46h5l-3.5 6h-5zM48 46h5v1.5L50.5 52h-5z" fill="${Yl}"/>
+    ${dot(32, 34.5, 11.5, Sd)}${eye(32, 34.5, 9.5, 0.12, 0.1)}${[[16, 27], [48, 27], [16, 41], [48, 41]].map(([x, y]) => dot(x, y, 1.8, Yd)).join('')}
+    ${rect(7, 19, 50, 5.5, 2.7, Od)}<path d="M13 20a19 15 0 0 1 38 0z" fill="${O}"/>${rect(28.5, 5.5, 7, 15, 3.5, Ol)}${shine('M18 16c1.5-3.5 4-6 7.5-7.5', 2.6)}`,
+  // Sprinkles: a round brown mouse with big front teeth and sprinkles in his fur, peeking out of his door.
+  mouse: `${dot(13, 19, 10, BRd)}${dot(51, 19, 10, BRd)}${dot(13, 19, 6, PKl)}${dot(51, 19, 6, PKl)}
+    ${dot(32, 38, 21, BRd)}${dot(32, 36, 21, BR)}${oval(32, 43, 13, 10, BRl)}
+    ${spin(25, rect(19, 21, 7, 2.6, 1.3, R))}${spin(-30, rect(38, 19, 7, 2.6, 1.3, B))}${spin(70, rect(26, 16, 7, 2.6, 1.3, Y))}${spin(-60, rect(42, 30, 6, 2.4, 1.2, G))}
+    ${eye(24.5, 32, 4.6, 0.1, 0.15)}${eye(39.5, 32, 4.6, -0.1, 0.15)}${oval(32, 40.5, 3.6, 2.7, PK)}
+    ${line('M20 41l-12-2.5M20 44.5l-12 2M44 41l12-2.5M44 44.5l12 2', K, 1.4)}${rect(28.3, 44, 7.4, 7.5, 1.6, W)}${line('M32 44v7.5', Sd, 1.2)}
+    <path d="M1 56c6-7 56-7 62 0v8H1z" fill="#c97f3a"/><path d="M1 56c6-7 56-7 62 0v2.5c-3 2-5 2-7 0-3-2-5 3-8 1-3-2-6 2-9 0-3-2-6 2-9 0-3-2-6 2-9 0-3-2-6 2-8 0-4-2-6 2-9 0-2 2-4 2-6 0z" fill="${PK}"/>`,
+  // Sweetheart: a glossy pink candy heart with big sparkly eyes, rosy cheeks and a bow.
+  sweetheart: `<path d="M32 60C11 46 5 35 5 25a13.5 13.5 0 0 1 27-4 13.5 13.5 0 0 1 27 4c0 10-6 21-27 35z" fill="${PKd}"/><path d="M32 57C11 43 5 32 5 22a13.5 13.5 0 0 1 27-4 13.5 13.5 0 0 1 27 4c0 10-6 21-27 35z" fill="${PK}"/>
+    ${shine('M11.5 20c.8-4 3.5-7 7.5-7.5', 3.2)}${eye(23, 30, 6.4, 0.05, 0.12)}${eye(41, 30, 6.4, -0.05, 0.12)}${dot(25.5, 32.5, 1.3, W)}${dot(43.5, 32.5, 1.3, W)}
+    ${oval(15.5, 39, 4.5, 2.8, '#ff4f8a')}${oval(48.5, 39, 4.5, 2.8, '#ff4f8a')}${line('M27.5 40c2.8 3.2 6.2 3.2 9 0', K, 2.6)}
+    <path d="M37 3l9 6.5-9 6.5zM55 3l-9 6.5 9 6.5z" fill="${R}"/>${dot(46, 9.5, 3.3, Rd)}
+    <path d="M7 13c-3.2-2.4-4.8-4-4.8-6.3a2.6 2.6 0 0 1 4.8-1.3 2.6 2.6 0 0 1 4.8 1.3c0 2.3-1.6 3.9-4.8 6.3z" fill="${PKl}"/>`,
+  // Stoplight: a chunky traffic light in a cap, three round eyes (the red one lit), a whistle and white gloves.
+  stoplight: `${rect(28, 50, 8, 13, 2, Sd)}<path d="M50 63l5-15h2l5 15z" fill="${O}"/>${rect(51.5, 55, 9, 3, 1, W)}
+    ${rect(9, 18, 46, 36, 11, Yd)}${rect(9, 18, 46, 33, 11, Y)}
+    ${dot(19, 32, 7.5, K)}${dot(32, 32, 7.5, K)}${dot(45, 32, 7.5, K)}${dot(19, 32, 6, R)}${dot(20, 32.8, 2.6, K)}${dot(18, 30.2, 1.5, W)}${dot(32, 32, 6, '#7a6516')}${dot(45, 32, 6, '#1f6b3c')}
+    ${line('M11.5 22.5l12 3.5', K, 3.4)}${rect(26, 41.5, 12, 6, 3, S)}${dot(37.5, 44.5, 3.6, S)}${dot(37.5, 44.5, 1.3, Sd)}${line('M26.5 44.5c-4 1-7 3-9 7', R, 1.6)}
+    <path d="M1 27a6 6 0 0 1 12 0v9a6 6 0 0 1-12 0z" fill="${W}"/>${line('M4 24v6M7 23v7M10 24v6', Sd, 1.2)}
+    ${rect(11, 14, 42, 5.5, 2.7, K)}<path d="M15 15c3-11 31-11 34 0z" fill="#2b3484"/>${dot(32, 9.5, 2.8, Y)}`,
+  // Spark & Splash: two blocky imps elbowing each other, red with lightning hair, blue with wavy hair.
+  twins: `${spin(-9, `${rect(4, 25, 29, 31, 8, Rd)}${rect(4, 25, 29, 28, 8, R)}${rect(8, 29, 21, 14, 4, Rl)}<path d="M5 28l2.5-13 4.5 6 3-11 4 9 4-10 2.5 10 4.5-6-1.5 15z" fill="${Y}"/>
+      ${eye(13, 36, 4.2, 0.5, 0.1)}${eye(24, 36, 4.2, 0.5, 0.1)}${line('M11 31l5 1.8M26 31l-5 1.8', K, 2.4)}${line('M12 45.5c3.5 2.5 8 2.5 11-.5', K, 2.6)}`, 18, 40)}
+    ${spin(9, `${rect(31, 27, 29, 31, 8, Bd)}${rect(31, 27, 29, 28, 8, B)}${rect(35, 31, 21, 14, 4, Bl)}<path d="M30 33c0-9 5-12 9-9 2-6 8-6 10-1 3-5 9-3 10 3 2 1 2.5 4 1 7-3-3-6-3-8 0-2-3-6-3-8 0-2-3-6-3-8 0-2-2-4-2-6 0z" fill="${Bl}"/>
+      ${eye(40, 38, 4.2, -0.5, 0.1)}${eye(51, 38, 4.2, -0.5, 0.1)}${line('M38 33l5 1.8M53 33l-5 1.8', K, 2.4)}${line('M40 47.5c3 2.5 7.5 2.5 11 0', K, 2.6)}`, 46, 42)}`,
+  // Mochi: an enormous fluffy cream cat, curled like a loaf, eyes half shut, with a little bell.
+  mochi: `${tube('M54 50c8-2 9-12 2-15', '#e6c9a8', 9)}${tube('M54 50c8-2 9-12 2-15', CREAM, 5)}
+    ${rect(3, 32, 56, 29, 14, '#e6c9a8')}${rect(3, 30, 56, 28, 14, CREAM)}${oval(13, 42, 7, 6, '#ffb36b')}
+    <path d="M16 23l1-15 11 9zM48 23l-1-15-11 9z" fill="${CREAM}"/><path d="M18.5 19l.5-7 5.5 4.5zM45.5 19l-.5-7-5.5 4.5z" fill="#ffb3c8"/>
+    ${dot(32, 30, 17.5, CREAM)}${oval(43, 19.5, 7.5, 5.5, '#ffb36b')}${oval(21, 17.5, 5.5, 4, '#6b6f85')}
+    ${line('M21 29.5c2.6 1.8 5.4 1.8 8 0M35 29.5c2.6 1.8 5.4 1.8 8 0', K, 2.6)}<path d="M29.8 34h4.4L32 36.6z" fill="#f0609f"/>${line('M32 36.8c-1 2.2-3.6 2.2-4.6.6M32 36.8c1 2.2 3.6 2.2 4.6.6', K, 1.8)}
+    ${line('M20 45c8 3.5 16 3.5 24 0', R, 3.6)}${dot(32, 48.5, 4.6, Y)}${line('M29 49.5h6', Yd, 1.4)}${dot(32, 51, 1, K)}
+    ${oval(22, 57, 6.5, 4, CREAM)}${oval(42, 57, 6.5, 4, CREAM)}${dot(22, 57.5, 1.6, '#ffb3c8')}${dot(42, 57.5, 1.6, '#ffb3c8')}`,
+  // Bandit: a chrome-and-gold slot machine in a robber's mask, a lever arm and a tray of coins.
+  bandit: `${tube('M49 42h7V17', Sd, 5)}${dot(56, 13, 5.5, Rd)}${dot(56, 12, 5.5, R)}${dot(54.5, 10.5, 1.6, W)}
+    ${rect(8, 11, 42, 49, 10, Sd)}${rect(8, 11, 42, 46, 10, S)}<path d="M11 14c3-10 33-10 36 0z" fill="${Y}"/>${dot(29, 8.5, 2.6, R)}
+    ${rect(12, 22, 34, 19, 4, K)}${rect(13.6, 23.6, 9.4, 15.8, 2, W)}${rect(24.3, 23.6, 9.4, 15.8, 2, W)}${rect(35, 23.6, 9.4, 15.8, 2, W)}
+    <path d="M5 26c10-3.5 38-3.5 48 0v7.5c-10 3.5-38 3.5-48 0z" fill="${K}"/><path d="M5.5 28L0 24.5l1.5 9z" fill="${K}"/>
+    ${eye(18.3, 30, 3.8, 0.35, 0)}${eye(39.7, 30, 3.8, 0.35, 0)}${line('M31 35c-.5-.6-1.2-.8-2-.8-1.1 0-1.9.5-1.9 1.3 0 1.7 4 .9 4 2.6 0 .8-.8 1.3-2 1.3-.9 0-1.7-.3-2.2-.9M29 33.3v6.2', R, 1.4)}
+    <path d="M17 45h24c-2 6.5-6.5 8.5-12 8.5S19 51.5 17 45z" fill="${K}"/>${rect(30.5, 45, 4.5, 4, 1, Y)}
+    ${rect(13, 56, 32, 6.5, 2.5, Yd)}${dot(19, 57, 3.4, Y)}${dot(26.5, 58, 3.4, Y)}${dot(35, 57, 3.4, Y)}${dot(41, 58.5, 3, Yl)}`,
+
   judge: `<path d="M3 64c0-12 10-17 29-17s29 5 29 17z" fill="#2b3484"/><path d="M22 47l10 12 10-12z" fill="${W}"/>${dot(32, 32, 18, SKIN)}<path d="M45 20a18 18 0 0 1-17 29.5C40 47 46 34 45 20z" fill="${SKINd}"/>
     ${[[11, 46], [53, 46], [9, 35], [55, 35], [12, 24], [52, 24], [19, 14], [45, 14]].map(([x, y]) => `${dot(x, y, 8.5, Sd)}${dot(x, y - 1.2, 8, W)}`).join('')}${dot(32, 10, 11.5, Sd)}${dot(32, 9, 11, W)}${line('M26 9c2-3 4-4 6-4M11 34h5M48 34h5M12 45h5M47 45h5', Sd, 2.6)}
     ${eye(25, 32, 5, 0.1, 0.25)}${eye(39, 32, 5, -0.1, 0.25)}${line('M18.5 25.5l11 3M45.5 25.5l-11 3', '#6a3a14', 3.8)}${line('M26 44c3.5-3.5 8.5-3.5 12 0', Rd, 3.6)}

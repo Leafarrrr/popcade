@@ -3,12 +3,14 @@
 
 let ctx = null;
 let out = null;
+let mix = null;   // everything that plays goes through here: the effects (after their volume), and the music
 let noise = null;
 let enabled = true;
 let volume = 0.8;
+let tunes = false; // music is wanted, even with the effects silent
 
 function start() {
-  if (ctx || !enabled) return;
+  if (ctx || !(enabled || tunes)) return;
   const Audio = window.AudioContext || window.webkitAudioContext;
   if (!Audio) return;
   try {
@@ -24,6 +26,7 @@ function start() {
   out = ctx.createGain();
   out.gain.value = volume;
   out.connect(squash).connect(ctx.destination);
+  mix = squash;
   noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
   const data = noise.getChannelData(0);
   for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
@@ -95,7 +98,7 @@ export const sound = {
     if (out) out.gain.setTargetAtTime(v, ctx.currentTime, 0.015);
   },
   sleep() { if (ctx) ctx.suspend().catch(() => {}); },
-  wake() { if (ctx && enabled) ctx.resume().catch(() => {}); },
+  wake() { if (ctx && (enabled || tunes)) ctx.resume().catch(() => {}); },
 
   tap() { bloop(760, { v: 0.16 }); },
   pick() { bloop(620, { v: 0.2 }); tone({ f: 500, to: 900, decay: 0.07, v: 0.07, type: 'triangle' }); },
@@ -202,6 +205,57 @@ export const sound = {
   creak() { hiss({ f: 380, to: 900, q: 6, attack: 0.08, decay: 0.3, v: 0.08 }); },
   /** A hand sweeping the board clean. */
   sweep() { hiss({ f: 500, to: 3800, q: 0.8, attack: 0.12, decay: 0.5, v: 0.22 }); for (let i = 0; i < 6; i++) bloop(700 - i * 60, { wait: 0.15 + i * 0.07, v: 0.07 }); },
+
+  // The champions: one sound for each thing they do.
+  /** A guard's boots. */
+  stomp(n = 1) { for (let i = 0; i < n; i++) { kick(0.22, i * 0.13); hiss({ type: 'lowpass', f: 700, to: 200, wait: i * 0.13, decay: 0.06, v: 0.16 }); } },
+  /** Parachutes opening. */
+  chute() { hiss({ f: 400, to: 1800, q: 0.6, attack: 0.25, decay: 0.35, v: 0.12 }); tone({ f: 880, to: 1320, wait: 0.05, decay: 0.2, v: 0.04, type: 'triangle' }); },
+  /** Royal trumpets. */
+  fanfare() { [[0, 0], [0.12, 4], [0.24, 7], [0.4, 12]].forEach(([wait, n]) => { tone({ f: 392 * 2 ** (n / 12), wait, decay: wait > 0.3 ? 0.45 : 0.1, v: 0.07, type: 'square' }); tone({ f: 196 * 2 ** (n / 12), wait, decay: 0.12, v: 0.05, type: 'sawtooth' }); }); },
+  /** Iron bars. */
+  clang() { tone({ f: 620, decay: 0.5, v: 0.1, type: 'square' }); tone({ f: 931, decay: 0.4, v: 0.08 }); tone({ f: 1480, decay: 0.25, v: 0.06 }); hiss({ type: 'highpass', f: 3000, decay: 0.08, v: 0.2 }); kick(0.3); },
+  /** A crane's ratchet. */
+  crane() { for (let i = 0; i < 7; i++) hiss({ f: 2600, q: 4, wait: i * 0.05, decay: 0.02, v: 0.14 }); tone({ f: 300, to: 160, wait: 0.1, decay: 0.3, v: 0.06, type: 'sawtooth' }); },
+  /** Something heavy lands. */
+  thud() { kick(0.65); hiss({ type: 'lowpass', f: 900, to: 120, decay: 0.2, v: 0.3 }); },
+  /** The wrecking ball. */
+  smash() { kick(0.9); hiss({ f: 1200, to: 300, q: 0.4, decay: 0.45, v: 0.45 }); for (let i = 0; i < 6; i++) bloop(500 - i * 50, { wait: 0.05 + i * 0.05, v: 0.08 }); },
+  /** Little teeth. */
+  chomp(n = 2) { for (let i = 0; i < n; i++) { hiss({ type: 'lowpass', f: 2400, to: 400, wait: i * 0.14, decay: 0.05, v: 0.3 }); tone({ f: 500, to: 260, wait: i * 0.14, decay: 0.06, v: 0.1, type: 'triangle' }); } },
+  /** A little door slams. */
+  slam() { kick(0.5); hiss({ type: 'lowpass', f: 1400, to: 200, decay: 0.12, v: 0.35 }); tone({ f: 1900, wait: 0.06, decay: 0.05, v: 0.05, type: 'square' }); },
+  /** A heartbeat. */
+  heart() { kick(0.32); kick(0.24, 0.16); },
+  /** A car horn. */
+  honk() { for (const f of [392, 494]) tone({ f, attack: 0.01, decay: 0.28, v: 0.06, type: 'square' }); for (const f of [392, 494]) tone({ f, wait: 0.34, attack: 0.01, decay: 0.2, v: 0.05, type: 'square' }); },
+  /** A traffic light changes. */
+  ding() { bell(1046.5, { v: 0.09, decay: 0.3 }); },
+  /** Spark's lightning. */
+  zap() { tone({ f: 1900, to: 240, glide: 0.18, decay: 0.2, v: 0.07, type: 'square' }); hiss({ type: 'highpass', f: 4000, decay: 0.16, v: 0.14 }); },
+  /** Splash's water. */
+  splash() { hiss({ f: 2400, to: 500, q: 0.7, decay: 0.3, v: 0.22 }); for (let i = 0; i < 4; i++) bloop(900 + Math.random() * 500, { wait: 0.06 + i * 0.06, v: 0.06 }); },
+  /** A cat. */
+  meow() { tone({ f: 540, to: 880, glide: 0.18, attack: 0.03, decay: 0.2, v: 0.08, type: 'triangle' }); tone({ f: 880, to: 470, glide: 0.3, wait: 0.2, decay: 0.3, v: 0.07, type: 'triangle' }); },
+  /** A swipe of a paw. */
+  swat() { hiss({ f: 800, to: 4200, q: 0.9, attack: 0.03, decay: 0.12, v: 0.3 }); bloop(300, { wait: 0.08, v: 0.15 }); },
+  /** The reels of a slot machine. */
+  reel(n = 12) { for (let i = 0; i < n; i++) hiss({ f: 3600, q: 5, wait: i * (0.04 + i * 0.004), decay: 0.015, v: 0.16 }); bell(1568, { wait: n * 0.06, v: 0.12 }); },
+  /** Coins taken away. */
+  cash() { [2093, 1760, 1568, 1318].forEach((f, i) => bell(f, { wait: i * 0.07, v: 0.08, decay: 0.12 })); },
+  /** A champion gets angry. */
+  rage() { tone({ f: 120, to: 62, glide: 0.6, attack: 0.03, decay: 0.7, v: 0.16, type: 'sawtooth' }); hiss({ type: 'lowpass', f: 500, to: 2200, attack: 0.1, decay: 0.6, v: 0.25 }); kick(0.7); kick(0.5, 0.3); },
+};
+
+/** For the music: the same speakers and the same noise, once sound has started. */
+export const audio = {
+  get ctx() { return ctx; },
+  get out() { return out; },
+  get mix() { return mix; },
+  get noise() { return noise; },
+  get on() { return enabled; },
+  /** The music has a volume of its own: with it up, sound starts even when the effects are silent. */
+  want(on) { tunes = on; },
 };
 
 // iPhones have no vibrate(), but newer ones give a little tap when a switch control flips.

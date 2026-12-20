@@ -55,7 +55,8 @@ function groundOf(map) {
   return ground.get(map.id);
 }
 let here = null;       // the board the bot is thinking about
-const toRows = (run) => toBits(here.walls.length, run.level.board.map((cell, i) => (cell ? i : -1)).filter((i) => i >= 0)).map((row, r) => row | here.walls[r]);
+// Squares a champion has closed count as filled too.
+const toRows = (run) => toBits(here.walls.length, [...run.level.board.map((cell, i) => (cell ? i : -1)).filter((i) => i >= 0), ...E.champBlocked(run)]).map((row, r) => row | here.walls[r]);
 
 const masks = {};
 for (const s of Object.values(SHAPES)) {

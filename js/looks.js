@@ -153,6 +153,10 @@ const ICONS = {
   dice: `<g transform="rotate(-10 32 32)">${shape('M16 8h32a8 8 0 0 1 8 8v32a8 8 0 0 1-8 8H16a8 8 0 0 1-8-8V16a8 8 0 0 1 8-8z', '#f3f5ff', 4.5)}<path d="M10 46V16a6 6 0 0 1 6-6" fill="none" stroke="#fff" stroke-width="3"/><rect x="8" y="44" width="48" height="12" rx="6" fill="#c9d0ec" opacity=".7"/>${[[20, 20], [44, 20], [32, 32], [20, 44], [44, 44]].map(([x, y]) => dot(x, y, 4.8, K)).join('')}</g>`,
   copy: `${stroke('M22 14h20a6 6 0 0 1 6 6v22', '#9fd8ff', 5)}<rect x="12" y="22" width="28" height="32" rx="6" fill="none" stroke="#9fd8ff" stroke-width="5"/>`,
   speaker: `${shape('M8 24h10l14-12v40L18 40H8z', '#ffd23a', 4)}${stroke('M40 24c4 5 4 11 0 16M47 17c8 9 8 21 0 30', '#ffd23a', 5)}`,
+  // Two notes, beamed: the Music volume
+  tune: `${stroke('M26 16v31M52 10v31', '#b8327f', 9)}${stroke('M26 16v31M52 10v31', '#ff8ad8', 5)}<path d="M23.5 11l31-7.5v11l-31 7.5z" fill="#ff8ad8" stroke="#b8327f" stroke-width="3" stroke-linejoin="round"/>
+    <ellipse cx="17.5" cy="48" rx="10" ry="7.8" transform="rotate(-20 17.5 48)" fill="#ff8ad8" stroke="#b8327f" stroke-width="3"/><ellipse cx="43.5" cy="42" rx="10" ry="7.8" transform="rotate(-20 43.5 42)" fill="#ff8ad8" stroke="#b8327f" stroke-width="3"/>
+    <ellipse cx="14" cy="45.5" rx="3.4" ry="2.2" transform="rotate(-20 14 45.5)" fill="#fff" opacity=".85"/><ellipse cx="40" cy="39.5" rx="3.4" ry="2.2" transform="rotate(-20 40 39.5)" fill="#fff" opacity=".85"/>`,
   shake: `${stroke('M10 20c-5 8-5 16 0 24M4 16c-7 11-7 21 0 32M54 20c5 8 5 16 0 24M60 16c7 11 7 21 0 32', '#f0a6ff', 4)}<g transform="rotate(-8 32 32)">${mini(16, 16, 32, SET.p)}<rect x="16" y="16" width="32" height="32" rx="8" fill="none" stroke="${K}" stroke-width="3.5"/></g>`,
   bolt: shape('M38 4L12 36h17l-6 24 29-34H35z', 'url(#GOLD)', 4),
   feather: `${shape('M52 6C30 8 16 22 14 44l6 2C30 40 44 28 52 6z', '#2ed3c6', 4)}${stroke('M48 12C36 24 24 36 10 56', K, 4.5)}${stroke('M44 16C36 24 28 32 18 46', '#a8fff4', 3)}`,

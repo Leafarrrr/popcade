@@ -11,6 +11,7 @@ import { icon, sticker, stickerImage } from './icons.js';
 import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
 import * as D from './demo.js';
+import * as C from './champ-view.js';
 import { meta } from './store.js';
 import { TILE } from './tiles.js';
 import { $, bump, fillShelf, fmt, fmtBoost, middle, move, toast, wireShelf } from './ui.js';
@@ -105,6 +106,7 @@ export class Play {
       booster: (i) => { if (!this.drag) { this.finish(); this.app.boosterInfo(i); } },
       moved: () => { this.app.save(); this.paintShelf(); this.app.settled(); },
     });
+    C.wire(this);
     this.fx.hooks.add((now) => this.frame(now));
   }
 
@@ -129,10 +131,11 @@ export class Play {
     this.popped = this.lit = this.swept = false;
     this.burn(false);
     this.node.level.textContent = levelName(run.stage, run.round);
-    const boss = run.level.quirks.length > 0;
+    const boss = run.level.quirks.length > 0 || !!run.level.champ;
     this.node.bossbar.hidden = !boss;
     this.node.bossbar.classList.remove('bested', 'haunted');
-    if (boss) this.node.bossbar.innerHTML = `${sticker(run.boss.id)}<span><b>${E.bossName(run.boss)}</b>${E.bossLines(run).join(' ')}</span>`;
+    if (boss && !run.level.champ) this.node.bossbar.innerHTML = `${sticker(run.boss.id)}<span><b>${E.bossName(run.boss)}</b>${E.bossLines(run).join(' ')}</span>`;
+    C.enter(this);
     D.enter(this);
     this.setScore(run.level.score);
     this.sync();
@@ -150,6 +153,7 @@ export class Play {
     this.burn(false);
     this.hint('');
     D.quiet(this);
+    C.quiet(this);
   }
 
   /** Copy the engine's state to the screen. */
@@ -173,6 +177,7 @@ export class Play {
     this.idleCall();
     this.paintShelf();
     this.paintFever();
+    C.sync(this);
     this.wake();
   }
 
@@ -481,7 +486,7 @@ export class Play {
   wake() { this.dirty = true; this.fx.wake(); }
 
   live(now) {
-    return !!this.drag || !!this.back || !!this.aim || !!this.lava || this.anims.size > 0 || this.waves.length > 0 || !!this.turn || now < Math.max(0, ...this.view.born.filter(Boolean)) + 520 || now < this.party || now < this.until;
+    return !!this.drag || !!this.back || !!this.aim || !!this.lava || this.anims.size > 0 || this.waves.length > 0 || !!this.turn || now < Math.max(0, ...this.view.born.filter(Boolean)) + 520 || now < this.party || now < this.until || C.live(this, now);
   }
 
   frame(now) {
@@ -550,6 +555,7 @@ export class Play {
       if (p >= 1) this.turn = null;
     }
     this.waves = this.waves.filter((w) => now < w.t0 + 620);
+    C.drawUnder(this, g, now);
 
     if (ghost) {
       const art = square({ c: this.drag.piece.color, g: this.drag.piece.effect }, cell);
@@ -594,6 +600,11 @@ export class Play {
         if (p < 0) {
           if (a.kind === 'grow') continue;
           if (a.kind === 'slide') dy -= a.rise;
+          if (a.kind === 'shift') { dx += a.dx || 0; dy += a.dy || 0; }
+        } else if (a.kind === 'shift') {
+          // A champion pushed it: it slides over from where it was.
+          const k = 1 - out(clamp(p, 0, 1));
+          dx += (a.dx || 0) * k; dy += (a.dy || 0) * k;
         } else if (a.kind === 'slide') {
           // Gravity: it falls from `rise` squares higher, faster and faster, and lands with a squash.
           const q = clamp(p / 0.7, 0, 1);
@@ -654,6 +665,7 @@ export class Play {
     }
 
     D.drawPrint(this, g, now);
+    C.drawOver(this, g, now);
     if (this.aim) this.drawAim(g, now);
 
     if (v.x >= 0) {
@@ -756,6 +768,7 @@ export class Play {
       g.restore();
       g.globalAlpha = 1;
     });
+    C.drawTray(this, g, now);
   }
 
   /** Can this block go anywhere, also after turning it with a Fidget Spinner? */
@@ -840,7 +853,7 @@ export class Play {
     const id = this.run.level.tray[i];
     if (id == null || this.view.tray[i] !== id) { this.seq.speed = 4; return; }
     if (!E.canPlay(this.run, i)) {
-      if (this.run.phase === 'play') { sound.deny(); toast('Place the first block to see the next one.'); }
+      if (this.run.phase === 'play') { sound.deny(); toast(E.champHeld(this.run).includes(i) ? 'Sweetheart is holding that one! Clear a line to free it.' : 'Place the first block to see the next one.'); }
       return;
     }
     e.preventDefault();
@@ -973,10 +986,12 @@ export class Play {
     const { run } = this;
     if (run.phase !== 'play') return;
     const f = run.level;
-    if (!f.tray.some((id, slot) => id != null && E.swapWay(run, slot))) { sound.deny(); toast(E.hasQuirk(run, 'sticky') ? 'No swaps in this level!' : 'No swaps left this level.'); return; }
+    const fee = E.swapCost(run);
+    if (!f.tray.some((id, slot) => id != null && E.swapWay(run, slot))) { sound.deny(); toast(E.hasQuirk(run, 'sticky') ? 'No swaps in this level!' : fee && f.swaps > 0 ? `Bandit wants ${fee} coins a swap!` : 'No swaps left this level.'); return; }
     sound.tap();
     buzz.go(8);
-    const ask = f.swaps > 0 ? 'Tap the block to trade.' : E.hasTile(run, 'coinslot') && run.coins > 0 ? 'Tap the block to trade, for 1 coin.' : 'Tap a big block to trade it for free.';
+    const price = fee ? `, for ${fee} coins` : '';
+    const ask = f.swaps > 0 ? `Tap the block to trade${price}.` : E.hasTile(run, 'coinslot') && run.coins > fee ? `Tap the block to trade, for ${fee + 1} coin${fee ? 's' : ''}.` : 'Tap a big block to trade it for free.';
     this.ask({ name: 'Swap', ask, target: 'shape' }, (slot) => this.trade(slot), { swap: true });
   }
 
@@ -1121,7 +1136,8 @@ export class Play {
         const squares = rest.slice(0, end).filter((x) => x.t === 'square');
         clear = { kept: new Set(rest[end].kept), gain: rest[end].gain, last: new Map(squares.map((x) => [x.i, x])), ms: clamp(560 / Math.max(1, squares.length), 14, 36) };
       }
-      this[`on_${e.t}`]?.(e, e.t === 'place' ? events[n + 1] : clear);
+      if (e.t.startsWith('champ')) C.on(this, e);
+      else this[`on_${e.t}`]?.(e, e.t === 'place' ? events[n + 1] : clear);
     });
     this.seq.push(0, () => this.sync());
     this.wake();
@@ -1616,13 +1632,14 @@ export class Play {
       v.swaps = this.run.level.swaps;
       v.left = this.run.level.deck.length;
       v.born[e.slot] = fast ? 0 : performance.now();
-      if (e.how === 'coin') this.setCoins(e.coins);
+      if (e.how === 'coin' || e.fee) this.setCoins(e.coins);
       this.paintHud();
       if (fast) return;
       const [x, y] = this.slotCenter(e.slot);
       this.fx.ring(x, y, 8, 54, { width: 10 });
       this.fx.stars(x, y, 9, { power: 1.1 });
-      if (e.how !== 'swap') this.fx.label(x, y - 44, e.how === 'coin' ? '−1 coin' : 'Free swap!', { size: 22, colors: e.how === 'coin' ? KIND.coin : ['#fff', '#b8ff9a'], life: 0.9 });
+      const paid = (e.how === 'coin' ? 1 : 0) + (e.fee || 0);
+      if (e.how !== 'swap' || paid) this.fx.label(x, y - 44, paid ? `−${paid} coin${paid > 1 ? 's' : ''}` : 'Free swap!', { size: 22, colors: paid ? KIND.coin : ['#fff', '#b8ff9a'], life: 0.9 });
       bump(this.node.bin, 1.2);
       sound.swap();
       buzz.go(14);
@@ -1644,14 +1661,17 @@ export class Play {
   on_scrap() { this.step(160, () => { this.view.tray = this.view.tray.map(() => null); sound.swap(); }); }
 
   on_sprout(e) {
-    this.step(e.kind === 'slime' ? 420 : 320, (fast) => {
+    const falls = C.falls(e);
+    this.step(e.kind === 'slime' ? 420 : falls ? 560 : 320, (fast) => {
+      const rise = Math.max(...e.cells.map((i) => E.rowOf(i))) + 2; // a girder falls in one piece, from above the board
       e.cells.forEach((i, n) => {
-        this.view.board[i] = e.kind === 'square' ? { c: e.colors[n] } : { c: -1, k: e.kind, ...(e.kind === 'stone' ? { hp: 2 } : {}) };
-        if (!fast) this.start('grow', i, 480, { wait: n * 70, cell: this.view.board[i] });
+        this.view.board[i] = e.kind === 'square' ? { c: e.colors[n] } : { c: -1, k: e.kind, ...(e.kind === 'stone' ? { hp: 2 } : {}), ...(e.skin ? { s: e.skin } : {}) };
+        if (!fast) this.start(falls ? 'slide' : 'grow', i, falls ? 520 : 480, falls ? { rise, cell: this.view.board[i] } : { wait: n * 70, cell: this.view.board[i] });
       });
       this.from = { c: E.colOf(e.cells[0]) + 0.5, r: E.rowOf(e.cells[0]) + 0.5, color: 2 };
       if (fast) return;
       this.box = null;
+      if (C.sprouted(this, e)) return;
       for (const i of e.cells) this.fx.stars(...this.spot(i), 6, { power: 0.9, size: 13, colors: e.kind === 'slime' ? ['#d8ff5c', '#8ed11a'] : ['#fff', '#ffe14a'] });
       if (e.kind === 'slime') { sound.splat(); bump($('.sticker', this.node.bossbar), 1.5, 360); } else sound.grow();
       move(this.tileNode(e.uid), [{ transform: 'none' }, { transform: 'translateY(-12px) scale(1.2)' }, { transform: 'none' }], { duration: 300 });
@@ -2034,7 +2054,7 @@ export class Play {
       }
       bump(this.node.goalbar, 1.06, 380);
     });
-    if (his) D.won(this);
+    if (his) D.won(this); else C.won(this);
   }
 
   /** Twice the goal: the biggest moment in the game. */
@@ -2066,11 +2086,12 @@ export class Play {
       setTimeout(() => sound.allClear(), 620);
       buzz.go([40, 30, 40, 30, 40, 30, 120]);
     });
-    if (his) D.won(this);
+    if (his) D.won(this); else C.won(this);
   }
 
   on_over() {
     if (D.isHis(this.run)) { D.lost(this); return; }
+    C.lost(this);
     this.step(1050, (fast) => {
       if (fast) return;
       this.view.board.forEach((cell, i) => { if (cell) this.start('fall', i, 900, { wait: (this.map.h - 1 - E.rowOf(i)) * 60 + rnd(0, 120), cell }); });

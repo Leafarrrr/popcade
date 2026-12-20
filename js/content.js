@@ -7,7 +7,9 @@
 //   [p:..] points   [b:..] boost   [x:..] boost multiplier   [g:..] coins   [k:..] keyword
 
 // The version of the game, shown faintly in the settings. sw.js and package.json say the same.
-export const GAME_VERSION = '2.8.2';
+export const GAME_VERSION = '2.9.0';
+
+import { CHAMPS } from './champs.js';
 
 const byId = (list) => Object.fromEntries(list.map((x) => [x.id, x]));
 
@@ -214,8 +216,8 @@ export const FINAL_PAIRS = [
   ['peekaboo', 'thief'], ['dizzy', 'bigshot'], ['pooper', 'blockhead'], ['giant', 'dizzy'],
 ];
 
-// The maps where the last fight with the Gold Token is not the Block King's. Classic is the first.
-export const HAUNTED = ['classic'];
+// The maps where someone else takes the last fight with the Gold Token: all of them.
+export const HAUNTED = ['classic', 'tower', 'donut', 'heart', 'crossroads', 'zigzag', 'jumbo', 'jackpot'];
 
 // What each boss says when it shows up, and when it is beaten.
 export const BOSS_TALK = {
@@ -238,6 +240,8 @@ export const BOSS_TALK = {
   lock: ['No boosters for you!', 'How did you get the key?!'],
   king: ['Bow before the Block King!', 'My crown! My beautiful crown!'],
 };
+// The champions say their own lines (champs.js).
+for (const c of CHAMPS) BOSS_TALK[c.id] ||= [c.hello, c.bye];
 
 // ---------------------------------------------------------------- tokens
 //

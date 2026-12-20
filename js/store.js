@@ -35,7 +35,7 @@ const FRESH = {
   fresh: [],                                   // achievements not looked at yet
   count: {},                                   // totals across runs, such as lines cleared
   // Volume and shake in percent, speed as how many times faster scoring plays.
-  settings: { volume: 80, shake: 100, speed: 1, calm: false, buzz: true, symbols: false },
+  settings: { volume: 80, music: 70, shake: 100, speed: 1, calm: false, buzz: true, symbols: false },
 };
 export const SPEEDS = [1, 1.5, 2, 3];
 
@@ -43,6 +43,8 @@ export const SPEEDS = [1, 1.5, 2, 3];
 // first three open from the start. Now every map has a row of its own. Tokens past those three that no map's
 // wins explain were opened in 2.0, which only had the classic board, so that is where they stay open.
 const { difficulty = 1, token = Math.max(3, difficulty + 1), ...saved } = read('meta') || {};
+// Music came in 2.9. Someone who had turned the sound all the way down gets no music either.
+if (saved.settings && !('music' in saved.settings) && (saved.settings.sound === false || Number(saved.settings.volume) === 0)) saved.settings.music = 0;
 export const meta = {
   ...JSON.parse(JSON.stringify(FRESH)),
   ...saved,
@@ -56,6 +58,7 @@ if (token > 3 && Math.max(0, ...Object.values(meta.won)) < token - 1) meta.won.c
   if ('sound' in s) { if (s.sound === false) s.volume = 0; delete s.sound; }
   if ('fast' in s) { if (s.fast) s.speed = 2; delete s.fast; }
   s.volume = Math.max(0, Math.min(100, Math.round(Number(s.volume) / 10) * 10 || 0));
+  s.music = Math.max(0, Math.min(100, Math.round(Number(s.music) / 10) * 10 || 0));
   s.shake = Math.max(0, Math.min(100, Math.round(Number(s.shake) / 10) * 10 || 0));
   if (!SPEEDS.includes(s.speed)) s.speed = 1;
 }

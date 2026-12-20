@@ -5,11 +5,13 @@
 // he remembers.
 import * as E from './engine.js';
 import { INK, square } from './art.js';
+import { CHAMP } from './champs.js';
 import { FINAL_BOSS, LAST_STAGE } from './content.js';
 import { calm, clamp, out, rnd } from './fx.js';
 import { sticker, stickerImage } from './icons.js';
 import { digits, paintCuff, paintHand, SPRITE } from './hand.js';
-import { colOf, rowOf } from './maps.js';
+import { colOf, MAP, rowOf } from './maps.js';
+import * as music from './music.js';
 import { buzz, sound } from './sound.js';
 import { meta, saveMeta, today } from './store.js';
 import { $, bump, middle, move } from './ui.js';
@@ -510,14 +512,21 @@ function strangerBar(play) {
   bar.innerHTML = '<span class="blank" aria-hidden="true"></span><span><b>???</b>Someone else is playing.</span>';
 }
 
-/** The King's sticker is back on the boss bar, and he has a last word: dazed, once he has felt his crown touched. */
+/** The map's champion is back on the boss bar, and it has a last word: dazed, once it has felt what he did. */
 function kingBar(play, line) {
   const bar = play.node.bossbar;
   bar.classList.remove('haunted');
   bar.classList.add('bested');
-  const face = line === KING_DAZED ? '<img class="sticker pic dazed" src="img/bosses/kingdazed.webp" alt="" draggable="false">' : sticker(FINAL_BOSS.id);
-  bar.innerHTML = `${face}<span><b>${FINAL_BOSS.name}</b>${line ? `<q>${line}</q>` : ''}</span>`;
+  const id = play.run.boss.id;
+  const dazed = !!line && line === dazedLine(play.run);
+  const face = !dazed ? sticker(id)
+    : DAZED_PICS[id] ? `<img class="sticker pic dazed" src="${DAZED_PICS[id]}" alt="" draggable="false">`
+      : sticker(id).replace('class="sticker', 'class="sticker dazed');
+  bar.innerHTML = `${face}<span><b>${CHAMP[id]?.name || FINAL_BOSS.name}</b>${line ? `<q>${line}</q>` : ''}</span>`;
 }
+/** Champions with a painted dazed look. The others sway with their own sticker. */
+const DAZED_PICS = { king: 'img/bosses/kingdazed.webp' };
+const dazedLine = (run) => CHAMP[run.boss.id]?.dazed || KING_DAZED;
 
 /** Sets the play screen up for the level it shows: his fight, the levels before it, or anything else. */
 export function enter(play) {
@@ -533,8 +542,8 @@ export function enter(play) {
   }
   play.node.level.textContent = '???';
   if (f.hit || run.phase === 'cleared') {
-    // Already beaten: the King has his sticker back, and it all happened once.
-    kingBar(play, KING_DAZED);
+    // Already beaten: the champion has its sticker back, and it all happened once.
+    kingBar(play, dazedLine(run));
     play.popped = true;
     return;
   }
@@ -743,6 +752,7 @@ export function won(play) {
   const s = story();
   s.won++;
   s.first ||= today();
+  s.map ||= play.run.map;
   saveMeta();
   const { hand, palm, glass } = him(play);
   const bar = play.node.bossbar;
@@ -752,7 +762,7 @@ export function won(play) {
     const blank = $('.blank', bar);
     spot = blank ? middle(blank) : [innerWidth / 2, 120];
     const s = handSize(play);
-    hand.set({ x: spot[0] - 30, y: -180 * s, a: Math.PI + 0.15, s, curl: 0.62, spread: 0.4, palm: false, alpha: 1, wave: 0, size: 48, carry: stickerArt(FINAL_BOSS.id) })
+    hand.set({ x: spot[0] - 30, y: -180 * s, a: Math.PI + 0.15, s, curl: 0.62, spread: 0.4, palm: false, alpha: 1, wave: 0, size: 48, carry: stickerArt(play.run.boss.id) })
       .to({ x: spot[0], y: spot[1], a: Math.PI, size: 36 }, 760 / pace(play), 'out');
   });
   play.step(240, (fast) => {
@@ -785,7 +795,7 @@ export function won(play) {
     glass.fade(420 / pace(play));
   });
   play.step(900, (fast) => {
-    kingBar(play, KING_DAZED);
+    kingBar(play, dazedLine(play.run));
     if (fast) return;
     bump($('q', bar), 1.12, 300);
     sound.babble(6);
@@ -839,8 +849,9 @@ export function lost(play) {
 // ================================================================ the boss screen of his fight
 
 /**
- * The boss screen of his fight. The King starts to speak and is cut off, someone knocks on the glass twice, and a
- * hand takes the King's sticker away. His name and tricks scramble, and only then can the level start.
+ * The boss screen of his fight. The map's champion starts to speak and is cut off, with its music, someone knocks on
+ * the glass twice, and a hand takes the champion's sticker away. Its name and moves scramble, and only then can the
+ * level start.
  */
 export function takeover(app, cover) {
   const { hand } = him(app.play);
@@ -854,14 +865,16 @@ export function takeover(app, cover) {
   const quick = calm();
   go.classList.add('wait');
   let t = 1050;
+  const words = CHAMP[app.run?.boss.id]?.cut || 'Bow before the Bl';
+  let scratched = false;
+  const scratch = () => { if (!scratched) { scratched = true; music.cut(); } };
   if (!again && bubble && !quick) {
-    // "Bow before the Bl—", and the words go back where they came from.
-    const words = 'Bow before the Bl';
+    // "Bow before the Bl—", and the words go back where they came from. So does the music.
     bubble.textContent = '';
     later(t, () => bubble.classList.add('on'));
     for (let k = 1; k <= words.length; k++) later(t + 80 + k * 45, () => { bubble.textContent = words.slice(0, k); if (k % 4 === 1) sound.babble(1); });
     t += 80 + words.length * 45 + 60;
-    later(t, () => { bubble.textContent = `${words}—`; });
+    later(t, () => { bubble.textContent = `${words}—`; scratch(); });
     t += 560;
     for (let k = words.length; k >= 0; k--) later(t + (words.length - k) * 28, () => { bubble.textContent = words.slice(0, k); });
     t += words.length * 28 + 160;
@@ -874,6 +887,7 @@ export function takeover(app, cover) {
   // Two knocks on the glass.
   for (const k of [0, 1]) {
     later(t + k * 380, () => {
+      scratch();
       sound.knock();
       buzz.go(40);
       if (quick) return;
@@ -977,8 +991,9 @@ export function tornPage(force = false) {
   const s = story();
   if (!s.won && !force) return '';
   const when = s.first || today();
-  return `<h3>???</h3><div class="ripped" data-log="CLASSIC · GOLD TOKEN · 7-3 · ${when}"><canvas class="smear" aria-hidden="true"></canvas>
-    <p class="note">7-3. The lights went out. Two knocks. Someone else played.</p><p class="log" aria-label="Classic, Gold Token, 7-3, ${when}"></p></div>`;
+  const where = MAP[s.map]?.name || 'Classic';
+  return `<h3>???</h3><div class="ripped" data-log="${where.toUpperCase()} · GOLD TOKEN · 7-3 · ${when}"><canvas class="smear" aria-hidden="true"></canvas>
+    <p class="note">7-3. The lights went out. Two knocks. Someone else played.</p><p class="log" aria-label="${where}, Gold Token, 7-3, ${when}"></p></div>`;
 }
 
 /** Draws the page's smudge and its log line, once the page is on the screen. */

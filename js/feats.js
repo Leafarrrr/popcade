@@ -26,7 +26,7 @@ export const FEATS = [
   { id: 'firstpop', group: 'start', name: 'First Pop', text: 'Pop your first line.', pic: ['icon', 'lines'] },
   { id: 'goal', group: 'start', name: 'Goal!', text: 'Reach a level’s goal.', pic: ['icon', 'target'] },
   { id: 'boss', group: 'start', name: 'Boss Buster', text: 'Beat a boss.', pic: ['boss', 'sticky'] },
-  { id: 'king', group: 'start', name: 'Crowned', text: 'Beat the Block King.', pic: ['boss', 'king'] },
+  { id: 'king', group: 'start', name: 'Crowned', text: 'Win a run.', pic: ['boss', 'king'] },
   { id: 'superpop', group: 'start', name: 'Superpop!', text: 'Reach twice a level’s goal.', pic: ['icon', 'x2'] },
   { id: 'sweep', group: 'start', name: 'Clean Sweep', text: 'Clear the whole board.', pic: ['icon', 'broom'] },
 

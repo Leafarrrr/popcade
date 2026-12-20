@@ -25,7 +25,7 @@ Runs are saved on your phone. On an iPhone, the home screen app and Safari keep 
 - A full row or column pops and scores **Points × Boost**. Points come from the squares. Boost comes from how many lines you pop at once.
 - Pop again with one of your next two blocks to grow your **combo**, which adds Boost to every clear.
 - Reach the goal, then **cash in** for a coin per unused tray, or keep going. Double the goal is a **Superpop**, and it wins a free booster.
-- Every third level is a **boss** with a nasty trick.
+- Every third level is a **boss** with a nasty trick. The last one on each map is that map's **champion**, with its own story, music and moving background, and a new move for every token you climb.
 - Don't like a block? Tap **Swap**, then tap the block to trade it. You usually get three swaps a level.
 - **Boosters** are one-time helpers, such as a hammer that smashes a 3×3 hole. Two fit beside your crowns, and every run starts with one.
 
@@ -44,7 +44,7 @@ After every level there is something new on the shelves:
 - **One Blockprint per stage.** It lasts the whole run.
 - **Two packs.** Pick one of three cards: a new block for your bag, a special effect for a block you own, a level-up for a pattern, a booster or a crown.
 
-There are 177 crowns in 15 builds, from common Bricks to rare Monuments, plus 11 Blockprints, 19 boosters, 6 block effects and 18 bosses. The daily run is the same for everyone, map included.
+There are 177 crowns in 15 builds, from common Bricks to rare Monuments, plus 11 Blockprints, 19 boosters, 6 block effects, 17 bosses and 8 champions. The daily run is the same for everyone, map included.
 
 ### Big moments and achievements
 
@@ -81,7 +81,9 @@ Installed copies keep their own files, so **change `VERSION` in `sw.js` whenever
 | `js/icons.js`, `js/looks.js`, `js/stickers.js` | Item pictures, the mascot, scenery and icons |
 | `img/` | The painted pictures. `img/blocks` is kept but not shown: the board and blocks are drawn |
 | `css/style.css`, `css/screens.css` | How everything looks and moves |
-| `js/sound.js` | Sound, also made in code |
+| `js/champs.js`, `js/champ-view.js` | The map champions: their moves and words, and how a champion fight looks |
+| `js/music.js`, `js/arena.js` | Each champion's music and moving background, made in code |
+| `js/sound.js` | Sound effects, also made in code |
 | `tools/font.mjs` | Builds the display font |
 | `tools/icons.html` | Draws the app icons |
 

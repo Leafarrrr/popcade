@@ -154,7 +154,7 @@ export const MAPS = [
       '..#pp#..',
     ],
     text: 'Start with 14 coins and a Piggy Bank. Everything costs 2 more.',
-    unlock: { key: 'wins', at: 1, text: 'Beat the Block King' },
+    unlock: { key: 'wins', at: 1, text: 'Win a run' },
   },
 ];
 
