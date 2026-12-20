@@ -2,7 +2,7 @@
 //
 // When any file changes, change VERSION too. The new files are then downloaded in the
 // background, and the game offers a restart once all of them have arrived.
-const VERSION = '2.8.2';
+const VERSION = '2.9.0';
 const CACHE = `popcade-${VERSION}`;
 
 // The painted pictures the game shows, by folder in img/. A picture the game shows must be named
@@ -31,7 +31,10 @@ const FILES = [
   'icons/icon-512.png',
   'icons/maskable-512.png',
   'icons/apple-touch-icon.png',
+  'js/arena.js',
   'js/art.js',
+  'js/champ-view.js',
+  'js/champs.js',
   'js/content.js',
   'js/demo.js',
   'js/engine.js',
@@ -42,6 +45,7 @@ const FILES = [
   'js/looks.js',
   'js/main.js',
   'js/maps.js',
+  'js/music.js',
   'js/play.js',
   'js/rng.js',
   'js/screens.js',

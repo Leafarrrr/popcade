@@ -1,6 +1,6 @@
 {
   "name": "popcade",
-  "version": "2.8.2",
+  "version": "2.9.0",
   "private": true,
   "description": "A bright block puzzle for phones where every run is different. Installable web app, no build step.",
   "type": "module",
