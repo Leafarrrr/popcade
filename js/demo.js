@@ -524,8 +524,8 @@ function kingBar(play, line) {
       : sticker(id).replace('class="sticker', 'class="sticker dazed');
   bar.innerHTML = `${face}<span><b>${CHAMP[id]?.name || FINAL_BOSS.name}</b>${line ? `<q>${line}</q>` : ''}</span>`;
 }
-/** Champions with a painted dazed look. The others sway with their own sticker. */
-const DAZED_PICS = { king: 'img/bosses/kingdazed.webp' };
+/** Every champion's painted dazed look (sheets 57 and 61). One without a picture would sway with its own sticker. */
+const DAZED_PICS = Object.fromEntries(['king', 'rivet', 'mouse', 'sweetheart', 'stoplight', 'twins', 'mochi', 'bandit'].map((id) => [id, `img/bosses/${id}dazed.webp`]));
 const dazedLine = (run) => CHAMP[run.boss.id]?.dazed || KING_DAZED;
 
 /** Sets the play screen up for the level it shows: his fight, the levels before it, or anything else. */
