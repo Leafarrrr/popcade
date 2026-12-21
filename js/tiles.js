@@ -1192,6 +1192,10 @@ export const TILES = [
     text: () => 'Once per level, tap this crown, then a block: a [k:helping hand] puts it where it clears the most lines.',
     tap: { word: 'Help', target: 'shape', when: 'play' },
   },
+  {
+    id: 'playertwo', name: 'Player Two', tier: M, builds: [], boss: 'proto', hidden: true, copies: 'all',
+    text: () => 'Every other crown on your shelf [k:works twice].',
+  },
 ];
 export const TILE = byId(TILES);
 /** The crown each boss leaves behind, by the boss's id. */

@@ -86,6 +86,28 @@ function apply(v, events, map) {
       case 'champSwat': v.tray[e.slot] = null; break;
       case 'champToll': v.coins = e.coins; break;
       case 'champCash': v.coins = e.left; break;
+      // His tricks (js/demo.js), and the clock's jam.
+      case 'rew':
+        v.board = e.board.map((cell) => (cell ? { ...cell } : null));
+        Object.assign(v, { score: e.score, combo: e.combo, tray: [...e.tray], no: e.no });
+        break;
+      case 'moveit':
+        for (const i of e.from) v.board[i] = null;
+        e.to.forEach((i, k) => { v.board[i] = { ...e.cells[k] }; });
+        break;
+      case 'crowngrab': v.board[e.i] = { c: -1, g: null, k: 'crown' }; break;
+      case 'player2': for (const i of e.cells) v.board[i] = { c: -1, g: null }; break;
+      case 'slam': {
+        const was = v.board.slice();
+        for (const [from] of e.moves) v.board[from] = null;
+        for (const [from, to] of e.moves) v.board[to] = was[from];
+        break;
+      }
+      case 'tswap': v.tray[e.slot] = e.id; break;
+      case 'shake': v.score = e.score; break;
+      case 'fakewin': v.score = 0; v.combo = 0; break;
+      case 'remap': v.board = RUN.level.board.map(() => null); break;
+      case 'jam': v.board = v.board.map(() => null); v.score = e.score; v.combo = 0; break;
       default:
     }
   }
@@ -143,8 +165,10 @@ let moves = 0;
 let RUN = null;
 const runs = [];
 for (let n = 0; n < RUNS; n++) runs.push({ map: MAPS[n % MAPS.length].id, difficulty: 1 + (Math.floor(n / MAPS.length) % TOKENS.length) });
-// And the last fight on Classic with the Gold Token, where someone else plays too.
-for (let n = 0; n < Math.ceil(RUNS / 4); n++) runs.push({ map: 'classic', difficulty: TOKENS.length, at: [7, 2] });
+// And the last fight on Classic with the Gold Token, where someone else plays too: each of his meetings, before and
+// after he has quit a run on the player, and his own game.
+for (let n = 0; n < Math.ceil(RUNS / 4); n++) runs.push({ map: 'classic', difficulty: TOKENS.length, at: [7, 2], fight: 1 + (n % 12), quit: n % 12 >= 8 });
+for (let n = 0; n < Math.ceil(RUNS / 12); n++) runs.push({ map: 'prototype', fight: 9, quit: true });
 for (const [n, opts] of runs.entries()) {
   const seed = `replay-${n}-${Math.random().toString(36).slice(2)}`;
   const run = E.newRun({ seed, ...opts });
@@ -158,7 +182,7 @@ for (const [n, opts] of runs.entries()) {
       const before = look(run);
       events = E.light(run);
       v = { ...before, board: E.emptyBoard(run), score: run.level.score, cat: run.level.cat, x: run.level.x, combo: run.level.combo };
-    } else if (run.phase === 'play') events = move(run);
+    } else if (run.phase === 'play') events = (run.level.clock && Math.random() < 0.3 && E.tick(run, 4000)) || move(run); // the clock runs between moves
     else if (run.phase === 'hit') events = (Math.random() < 0.6 ? E.keepGoing : E.cashIn)(run);
     else if (run.phase === 'cleared') E.collect(run);
     else if (run.phase === 'victory') E.goEndless(run);

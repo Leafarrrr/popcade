@@ -1165,3 +1165,73 @@ body[data-arena] #trays .pips i { flex: none; width: min(14px, 3.3vw); }
 .crownpop .what em { color: #3b2200; }
 .crownpop .award .tile { width: 54px; height: 54px; }
 .crownpop .award { display: block; width: 54px; height: 54px; }
+
+/* ---------------------------------------------------------------- against the clock: champions' last fights and his */
+.clock { position: relative; display: grid; place-items: center; min-width: 96px; height: calc(var(--foot, 44px) - 8px); margin-bottom: 4px; padding: 0 14px 4px; border-radius: 14px; background: var(--ink); box-shadow: 0 0 0 3px rgba(255, 255, 255, .2); overflow: hidden; color: #fff; }
+.clock b { position: relative; z-index: 1; font: 400 23px/1 var(--display); font-variant-numeric: tabular-nums; letter-spacing: .03em; }
+.clock i { position: absolute; left: 4px; bottom: 3px; height: 4px; width: calc((100% - 8px) * var(--left, 1)); border-radius: 2px; background: #63d6ff; }
+.clock.low b { color: #ff7a8a; }
+.clock.low i { background: #ff3b50; }
+.clock.low { animation: clock-low 1s ease-in-out infinite; }
+@keyframes clock-low { 50% { box-shadow: 0 0 0 3px rgba(255, 59, 80, .7), 0 0 16px rgba(255, 59, 80, .55); } }
+.clock.still { opacity: .55; }
+/* What shaking loose costs, under its name: the button stays narrow enough for a phone. */
+#notice .candy:has(> b) { flex-direction: column; gap: 3px; padding-top: .3em; padding-bottom: .36em; }
+#notice .candy b { padding: 2px 7px 3px; border-radius: 8px; background: rgba(20, 24, 74, .4); font: 400 12px/1 var(--display); }
+
+/* ---------------------------------------------------------------- his meetings */
+#bin.gone { visibility: hidden; pointer-events: none; } /* he threw it away; it comes back on the next tray */
+.tile.grabbed { opacity: .2; filter: grayscale(1); } /* he set it on the board */
+#handsoff { position: fixed; inset: 0; z-index: 45; } /* while he has the controls */
+#sheet [data-do="quit"].pressed { transform: translateY(4px) scale(.97); }
+#sheet [data-do="quit"] span.typing::after { content: ""; display: inline-block; width: 2px; height: 1em; margin-left: 2px; vertical-align: -2px; background: currentColor; animation: caret .5s steps(1) infinite; }
+@keyframes caret { 50% { opacity: 0; } }
+
+/* "the game needs an update": the board lies back and its squares stand up. The tilt is read back to place blocks. */
+#board { transform-origin: 50% 50%; transition: transform .35s ease-in; }
+#play.threed #board { transform: perspective(820px) rotateX(27deg) scale(.9); transition: transform .9s cubic-bezier(.3, 1.3, .5, 1); }
+#play.snap #board { transition: none; }
+
+/* A level complete or a run over that isn't one: it churns, greys and shakes before he pulls it down. */
+#cover.fake.glitch { filter: grayscale(.75) contrast(1.25); }
+#cover.fake.glitch > *:not(.rays) { animation: glitchy .18s steps(2) infinite; }
+@keyframes glitchy { 0% { translate: 3px -2px; filter: hue-rotate(70deg) saturate(2); } 50% { translate: -4px 2px; filter: invert(.18); } 100% { translate: 0 0; filter: none; } }
+
+/* ---------------------------------------------------------------- his game: the Prototype */
+#cover.setup .map.proto { filter: grayscale(.85) contrast(1.1); animation: proto-card 3.4s steps(1) infinite; }
+@keyframes proto-card { 30% { translate: -5px 0; filter: grayscale(.85) hue-rotate(90deg) saturate(3); } 32% { translate: 0 0; filter: grayscale(.85) contrast(1.1); } 70% { translate: 4px 2px; filter: grayscale(.85) invert(.15); } 72% { translate: 0 0; filter: grayscale(.85) contrast(1.1); } }
+#cover.setup.proto .tokens, #cover.setup.proto .fine.opens { visibility: hidden; } /* no tokens to open in his game */
+.nothing { display: grid; place-items: center; flex: none; width: 54px; height: 54px; border-radius: 14px; background: #20243a; color: #c9d0e0; font: 400 34px/1 var(--display); box-shadow: 0 0 0 3px var(--ink); }
+#cover.stage.proto { background: radial-gradient(circle at 50% 40%, #c3c9da, #6d7590 48%, #2a2f45); }
+#cover.stage.proto .lvls { justify-content: center; }
+#cover.proto.glitch > *:not(.rays) { animation: glitchy .2s steps(2) infinite; }
+#cover.proto.tear { background: #000; animation: tear .8s steps(8) forwards; }
+@keyframes tear { 25% { clip-path: inset(12% 0 50% 0); translate: -24px 0; } 50% { clip-path: inset(40% 0 22% 0); translate: 28px 0; } 75% { clip-path: inset(49% 0 49% 0); scale: 1 .4; } 100% { clip-path: inset(50% 0 50% 0); scale: 1 0; } }
+
+/* In his game he knocks everything off but the board, the blocks, the score, the time and the pause button. */
+#play .cracked { filter: grayscale(.7) brightness(.85); }
+#play.broken #coins, #play.broken #bin, #play.broken #bag { visibility: hidden; }
+#play.broken #goalbar, #play.broken #bossbar, #play.broken #sum, #play.broken #shelf { display: none !important; }
+#play.broken #score::after { content: "of " attr(data-goal); display: block; margin-top: 2px; font: 800 13px/1 var(--text); color: rgba(226, 235, 255, .78); letter-spacing: .02em; -webkit-text-stroke: 0; text-shadow: none; }
+/* A champion's sky as he borrows its moves, gone wrong. */
+body.glitched #arena { filter: grayscale(.55) contrast(1.25) hue-rotate(-25deg); animation: arena-glitch 2.6s steps(1) infinite; }
+body.dim.glitched #sky::after { opacity: .3; } /* the stolen arena shows through his grey */
+@keyframes arena-glitch { 7% { translate: -12px 0; clip-path: inset(20% 0 50% 0); } 9% { translate: 8px 0; clip-path: inset(60% 0 10% 0); } 11% { translate: 0 0; clip-path: none; } 52% { translate: 6px 0; filter: grayscale(.55) invert(.2); } 54% { translate: 0 0; filter: grayscale(.55) contrast(1.25) hue-rotate(-25deg); } }
+
+/* Beaten in his own game, he comes apart; then the game itself tears into bands, goes dark and starts again. */
+html.melt #play { animation: melt .9s steps(1) infinite; }
+@keyframes melt { 12% { filter: hue-rotate(80deg) saturate(2); translate: -6px 0; } 18% { filter: none; translate: 0 0; } 40% { filter: invert(1) hue-rotate(180deg); } 44% { filter: none; } 70% { filter: grayscale(1) contrast(1.6); translate: 0 4px; } 74% { filter: none; translate: 0 0; } }
+html.crash { background: #000; }
+html.crash body { animation: crash 1.7s steps(1) forwards; }
+@keyframes crash {
+  10% { clip-path: inset(10% 0 55% 0); translate: -24px 0; filter: hue-rotate(90deg); }
+  20% { clip-path: inset(48% 0 20% 0); translate: 30px 0; filter: invert(1); }
+  30% { clip-path: inset(0 0 70% 0); translate: -10px 0; filter: none; }
+  40% { clip-path: inset(30% 0 30% 0); translate: 18px 0; filter: saturate(3); }
+  55% { clip-path: inset(62% 0 8% 0); translate: -40px 0; filter: grayscale(1); }
+  70% { clip-path: inset(44% 0 44% 0); scale: 1 .3; filter: brightness(2); }
+  85% { clip-path: inset(49.5% 0 49.5% 0); scale: 1 .02; filter: brightness(3); }
+  100% { clip-path: inset(50% 0 50% 0); scale: 1 0; }
+}
+#reboot { position: fixed; inset: 0; z-index: 96; background: #000; transition: opacity .7s ease; }
+#reboot.gone { opacity: 0; }

@@ -99,10 +99,11 @@ const remember = (list, id) => { if (!list.includes(id)) list.push(id); };
 export function record(run) {
   const before = MAPS.filter(isOpen);
   for (const tile of run.tiles) remember(meta.tiles, tile.id);
-  if (run.round === 2 && run.phase === 'cleared') remember(meta.bosses, run.boss.id);
+  // His game starts at its last fight, against him: it reaches no stage and beats no champion.
+  if (run.round === 2 && run.phase === 'cleared' && !run.proto) remember(meta.bosses, run.boss.id);
   meta.best.score = Math.max(meta.best.score, run.stats.score);
   meta.best.clear = Math.max(meta.best.clear, run.stats.best);
-  meta.best.stage = Math.max(meta.best.stage, run.stage);
+  if (!run.proto) meta.best.stage = Math.max(meta.best.stage, run.stage);
   meta.lines = Math.max(meta.lines, run.stats.mostLines);
   if (run.won && !run.countedWin) {
     run.countedWin = true;

@@ -15,7 +15,7 @@ import { check as checkFeats } from './feats.js';
 import { check as checkCrowns, lockedIds } from './unlocks.js';
 import { dropRun, finishDaily, isOpen, loadRun, meta, record, saveMeta, saveRun, today } from './store.js';
 import { Title } from './title.js';
-import { $, $$, closeCover, closeSheet, coverOpen, dismissSheet, paintRays, sheetOpen, toast, wire } from './ui.js';
+import { $, $$, closeCover, closeSheet, coverOpen, dismissSheet, fmt, paintRays, sheetOpen, toast, wire } from './ui.js';
 
 const RESCUE = ['hammer', 'fresh', 'patch', 'filler', 'spare'];   // boosters that can help when nothing fits
 const HELPERS = ['tweezers', 'cubby', 'volcano', 'timemachine'];   // crowns that can, when tapped
@@ -35,7 +35,8 @@ const app = {
     // How often he has been fought decides how strong he is the next time, whichever map that is on.
     // Locked crowns stay out of the run. The daily run is the same for everybody, and the test panel's has them all.
     const locked = opts.test || opts.daily ? [] : lockedIds(meta);
-    this.run = E.newRun({ ...opts, fight: D.story().met + 1, locked });
+    // Once he has quit a run on you, he never does it again: `quit` leaves that out of his last trick list.
+    this.run = E.newRun({ ...opts, fight: D.story().met + 1, locked, quit: !!D.story().proto });
     if (opts.test && opts.crowns) E.giveCrowns(this.run);
     this.run.before = { ...meta.best };
     if (!opts.test) meta.runs++;
@@ -67,6 +68,8 @@ const app = {
     const freed = checkCrowns(meta, run, events);
     if (freed.length && run.locked) run.locked = run.locked.filter((id) => !freed.includes(id));
     got.push(...freed.map((id) => `crown:${id}`));
+    // He quit the run for you: his own game opens now, even if the app is closed before the show ends.
+    if (events.some((e) => e.t === 'ragequit')) D.story().proto = true;
     if (got.length || events.length) saveMeta();
     if (run.phase === 'over') {
       if (run.daily) finishDaily(run);
@@ -91,7 +94,8 @@ const app = {
     this.cheering.push(...ids);
     S.markFeats();
     if (this.cheerBusy || !this.cheering.length) return;
-    if (play.seq.busy || this.fx.wipe) { clearTimeout(this.cheerWait); this.cheerWait = setTimeout(() => this.cheer(), 300); return; }
+    // Banners wait for the board's show, a wipe, and the end of his game (they come after he has given up).
+    if (play.seq.busy || this.fx.wipe || this.crashing || this.hushed) { clearTimeout(this.cheerWait); this.cheerWait = setTimeout(() => this.cheer(), 300); return; }
     this.cheerBusy = true;
     const id = this.cheering.shift();
     const next = () => { this.cheerBusy = false; this.cheer(); };
@@ -125,6 +129,7 @@ const app = {
   show(name, sky = name) {
     for (const s of $$('.screen')) s.hidden = s.id !== name;
     document.body.classList.toggle('testing', !!this.run?.test && name !== 'title'); // shows the test run's button
+    if (name !== 'play') document.body.classList.remove('glitched'); // a champion's sky, as his game borrows it
     closeCover();
     closeSheet();
     play.leave();
@@ -145,7 +150,8 @@ const app = {
     play.enter(run);
     if (run.phase === 'victory') S.victory(this);
     else if (run.phase === 'ready') {
-      if (boss) S.bossIntro(this);
+      if (run.proto) S.protoIntro(this);
+      else if (boss) S.bossIntro(this);
       else if (run.round === 0) S.stageIntro(this);
       else this.begin();
     }
@@ -165,7 +171,9 @@ const app = {
     const { run } = this;
     if (!run || play.root.hidden || play.seq.busy || play.drag || sheetOpen() || coverOpen() || this.fx.wipe) return;
     if (run.phase === 'hit') S.hitChoice(this);
+    else if (run.phase === 'cleared' && run.proto) this.ending(); // his own game, beaten
     else if (run.phase === 'cleared') S.cleared(this);
+    else if (run.phase === 'over' && run.level?.quit) this.quitted(); // he pressed quit for you
     else if (run.phase === 'over') S.over(this);
     else if (run.phase === 'play' && !play.aim) {
       if (E.isStuck(run)) this.stuck(); else play.coach();
@@ -175,7 +183,7 @@ const app = {
   stuck() {
     const { run } = this;
     const f = run.level;
-    const end = f.trayNo >= f.trayMax && !f.hit;
+    const end = !f.clock && f.trayNo >= f.trayMax && !f.hit;
     // After the last tray a Volcano Kit's waiting lines still erupt, and a Snooze Button adds a tray.
     const lava = end && f.waiting > 0 && E.hasTile(run, 'volcano');
     const last = end && !lava && (f.snoozed || !E.hasTile(run, 'snooze'));
@@ -187,7 +195,51 @@ const app = {
     const small = ways ? `${ways[0].toUpperCase()}${ways.slice(1)}, or` : last ? 'That was your last tray.' : '';
     if (play.node.notice.hidden) sound.deny();
     play.hint('');
+    if (f.clock) {
+      // Against the clock the trays never run out: shaking the board loose costs points instead.
+      const say = small || 'Shake the board loose to go on.';
+      play.notice(`<span><b>No block fits!</b><small>${say}</small></span><button class="candy small" data-do="scrap"><span>Shake loose</span><b>−${fmt(E.jamCost(run))}</b></button>`, swap);
+      return;
+    }
     play.notice(`<span><b>No block fits!</b>${small ? `<small>${small}</small>` : ''}</span><button class="candy small" data-do="scrap"><span>${lava ? 'Erupt!' : f.trayNo < f.trayMax || (end && !last) ? 'Next tray' : f.hit ? 'Cash in' : 'End run'}</span></button>`, swap);
+  },
+
+  /** He pressed quit for you: the run is gone. His own game waits on the map screen. */
+  quitted() {
+    if (!this.run || this.fx.wipe) return;
+    D.story().proto = true;
+    saveMeta();
+    dropRun(this.slot);
+    this.wipe(() => {
+      this.run = null;
+      this.show('title');
+      title.enter(true);
+      D.titleSay(title, ['see you in my game.'], 1300);
+      setTimeout(() => { if (!title.root.hidden) toast('<b>New map!</b>Prototype is ready to play.', 3600); }, 4400);
+    });
+  },
+
+  /** His own game is beaten: it crashes, the game starts over from its title, and he gives in. */
+  ending() {
+    const { run } = this;
+    if (!run || this.fx.wipe || this.crashing) return;
+    this.crashing = true;
+    this.hushed = true;
+    const s = D.story();
+    s.beaten = Math.max(1, s.beaten || 0);
+    // The last achievement and his crown open now; their banners wait until he has said his piece.
+    const got = checkFeats(meta, run, [], { open: isOpen, when: today() });
+    got.push(...checkCrowns(meta, run, []).map((id) => `crown:${id}`));
+    saveMeta();
+    dropRun(this.slot);
+    D.crash(() => {
+      this.run = null;
+      this.show('title');
+      title.enter(true);
+      this.crashing = false;
+      title.busy = true;
+      setTimeout(() => D.admit(title, () => { title.busy = false; this.hushed = false; this.cheer(got); }), 2200);
+    });
   },
 
   /** Draw again after a sheet has closed. */
@@ -315,7 +367,11 @@ function goBack() {
 
 function wirePhone() {
   for (const type of ['pointerdown', 'pointerup', 'touchend']) window.addEventListener(type, () => sound.unlock(), { passive: true });
-  document.addEventListener('visibilitychange', () => (document.hidden ? sound.sleep() : sound.wake()));
+  document.addEventListener('visibilitychange', () => {
+    // Against the clock the time stops while the app is away: keep where it got to.
+    if (document.hidden && app.run?.level?.clock && app.run.phase === 'play') app.save();
+    if (document.hidden) sound.sleep(); else sound.wake();
+  });
   document.addEventListener('contextmenu', (e) => e.preventDefault());
   document.addEventListener('gesturestart', (e) => e.preventDefault());
   // Stop the page itself from being dragged or bounced while playing. Lists that scroll still can.

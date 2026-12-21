@@ -240,3 +240,9 @@ function outline(has, h, w) {
 }
 
 export const MAP = Object.fromEntries(MAPS.map((map) => [map.id, survey(map)]));
+
+/**
+ * The Prototype: a ninth board, kept out of MAPS so nothing counts it as a map to open or play. It looks just like
+ * Classic. Its run is one fight against him: no starting booster, no crown, no shop.
+ */
+MAP.prototype = survey({ ...MAPS[0], id: 'prototype', name: 'Prototype', proto: true, tile: null, boosters: 0, coins: 0, unlock: null, text: 'His own game. It looks like Classic, and it isn’t.' });

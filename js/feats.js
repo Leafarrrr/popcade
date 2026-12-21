@@ -67,6 +67,7 @@ export const FEATS = [
   { id: 'dailywin', group: 'tokens', name: 'Daily Champ', text: 'Beat the Block King in a daily run.', pic: ['icon', 'daily'], tag: '★' },
 
   { id: 'knock', group: 'secret', name: 'Knock Knock', text: 'Win 7-3 on Classic with the Gold Token.', pic: ['icon', 'knock'], hidden: true },
+  { id: 'playerone', group: 'secret', name: 'Player One', text: 'Beat him in his own game.', pic: ['icon', 'finish'], hidden: true },
 ];
 export const FEAT = Object.fromEntries(FEATS.map((f) => [f.id, f]));
 
@@ -123,7 +124,7 @@ export function check(meta, run = null, events = [], { open = () => false, when 
       earn('goal');
       earn('superpop', e.t === 'superpop');
       earn('clutch', e.spare === 0);
-      earn('knock', !!run?.level?.quirks.includes('myturn')); // the last fight on Classic with the Gold Token
+      earn('knock', !!run?.level?.quirks.includes('his') && !run.proto); // the last fight with the Gold Token, not his own game
     } else if (e.t === 'flip') {
       earn(e.heads ? 'heads' : 'tails');
     } else if (e.t === 'booster' && run) {
@@ -178,5 +179,6 @@ export function check(meta, run = null, events = [], { open = () => false, when 
   earn('daily', Object.keys(meta.daily).length > 0);
   earn('dailywin', Object.values(meta.daily).some((d) => d?.won));
   earn('knock', (meta.story?.won || 0) > 0);
+  earn('playerone', !!meta.story?.beaten);
   return got;
 }

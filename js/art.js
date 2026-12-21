@@ -26,6 +26,8 @@ const TONES = {
   girder: { hi: '#ffc6ab', lite: '#ff9469', base: '#f2592e', dark: '#c23a1a', deep: '#741d0c' },
   tear: { hi: '#ffffff', lite: '#dcf6ff', base: '#ace6ff', dark: '#6cc6f0', deep: '#2f8cc0' },
   crumb: { hi: '#ffe9be', lite: '#f7c880', base: '#e2a354', dark: '#b97a30', deep: '#7a4a18' },
+  // A crown of yours he has set on the board.
+  gilt: { hi: '#fff8cc', lite: '#ffe47a', base: '#ffc83a', dark: '#e09514', deep: '#8f5606' },
 };
 export const paintOf = (c) => PAINT[c] || TONES[c] || GREY;
 
@@ -124,7 +126,7 @@ function paintSquare(g, s, { c, g: effect, k, hp, s: skin }) {
   if (k === 'stone') { if (TONES[skin]) paintSkin(g, s, skin, hp); else paintStone(g, s, hp); return; }
   if (TONES[k]) { paintDead(g, s, k); return; }
 
-  const p = paintOf(c);
+  const p = paintOf(k === 'crown' ? 'gilt' : c);
   const pad = s * 0.022;
   const w = s - pad * 2;
   const lip = s * 0.075;

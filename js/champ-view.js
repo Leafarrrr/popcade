@@ -102,7 +102,7 @@ export function sync(play) {
   paintBar(play);
   // The last tray: the music climbs a key and the arena hurries.
   const f = play.run.level;
-  const end = !c.done && play.run.phase === 'play' && f.trayNo >= f.trayMax;
+  const end = !c.done && play.run.phase === 'play' && E.lastStretch(play.run); // against the clock: the last 30 seconds
   music.last(end);
   arena.last(end);
 }
@@ -488,7 +488,7 @@ const H = {
       v.doorT0 = fast ? 0 : now();
       paintBar(play);
       if (fast) return;
-      if (e.shut) { shout(play, 'door', true); sound.slam(); play.punch(3); } else sound.creak();
+      if (e.shut) { shout(play, 'door', true); sound.slam(0.6); play.punch(3); } else sound.creak();
     });
   },
 
@@ -752,7 +752,7 @@ const H = {
   champSpin(play, e) {
     const f = play.run.level;
     // On the last tray the reels spin after every block: a quicker show.
-    const wild = f.trayNo === f.trayMax && knows(play.cv, 'spintowin');
+    const wild = E.lastStretch(play.run) && knows(play.cv, 'spintowin');
     play.step(e.tricks.length ? (wild ? 800 : 1250) : 0, (fast) => {
       const v = play.cv;
       if (!v) return;

@@ -1060,15 +1060,15 @@ test('there are words for everything, and no name is used twice', () => {
 
 // ---------------------------------------------------------------- crowns
 
-test('203 crowns in four rarities and fifteen builds, each build with ten or more', () => {
-  assert.equal(TILES.length, 203);
+test('204 crowns in four rarities and fifteen builds, each build with ten or more', () => {
+  assert.equal(TILES.length, 204);
   const builds = new Set(BUILDS.map((b) => b.id));
   for (const t of TILES) {
     assert.ok(t.tier >= 0 && t.tier < RARITIES.length, t.id);
     assert.ok(t.builds.length <= 2 && t.builds.every((b) => builds.has(b)) && (!t.helps || builds.has(t.helps)), t.id);
   }
   for (const b of BUILDS) assert.ok(TILES.filter((t) => t.builds.includes(b.id)).length >= 10, b.id);
-  assert.deepEqual(RARITIES.map((r, n) => TILES.filter((t) => t.tier === n).length), [65, 69, 45, 24]);
+  assert.deepEqual(RARITIES.map((r, n) => TILES.filter((t) => t.tier === n).length), [65, 69, 45, 25]);
 });
 
 test('a Mirror copies the crown to its right, a Puppet Theatre both sides, a Baton makes one work twice', () => {
@@ -1620,14 +1620,16 @@ test('someone else takes the last fight on every map with the Gold Token, and wi
   for (const [map, n] of [['classic', TOKENS.length - 1], ['donut', TOKENS.length - 1], ['classic', 1]]) {
     const run = E.newRun({ seed: 'H', map, difficulty: n, at: [LAST_STAGE, 2] });
     assert.equal(run.demo, 0, `${map} ${n}`);
-    assert.ok(!run.boss.demo && !run.level.quirks.includes('myturn'), `${map} ${n}`);
+    assert.ok(!run.boss.demo && !run.level.quirks.includes('his'), `${map} ${n}`);
   }
   const run = haunted('H1');
-  assert.deepEqual([run.boss.id, run.boss.demo, run.level.quirks, run.level.champ], ['king', 1, ['myturn', 'handprint'], null]);
+  assert.deepEqual([run.boss.id, run.boss.demo, run.level.quirks, run.level.champ], ['king', 1, ['his', 'myturn', 'handprint'], null]);
   const donut = haunted('H1', { map: 'donut' });
-  assert.deepEqual([donut.boss.id, donut.boss.demo, donut.level.quirks, donut.level.champ], ['mouse', 1, ['myturn', 'handprint'], null], 'the map’s own champion gets pushed aside');
+  assert.deepEqual([donut.boss.id, donut.boss.demo, donut.level.quirks, donut.level.champ], ['mouse', 1, ['his', 'myturn', 'handprint'], null], 'the map’s own champion gets pushed aside');
   assert.deepEqual(run.boss.quirks, [], 'the champion brings no tricks to his fight');
-  assert.equal(run.level.goal, goalFor(LAST_STAGE, 2, TOKENS.length));
+  const usual = goalFor(LAST_STAGE, 2, TOKENS.length);
+  assert.ok(run.level.goal >= usual * 9.5 && run.level.goal <= usual * 10.5, 'against the clock, his goal is ten times the usual');
+  assert.deepEqual(run.level.clock, { total: 360000, left: 360000, stretch: false });
   assert.deepEqual(haunted('H1', { at: [LAST_STAGE, 1] }).level.quirks, [], 'the other levels of the stage are the usual ones');
   const deep = E.newRun({ seed: 'H', map: 'classic', difficulty: TOKENS.length, at: [LAST_STAGE * 2, 2] });
   assert.ok(!deep.boss.demo && !deep.level.quirks.includes('myturn'), 'endless stages have the King');
@@ -1666,6 +1668,8 @@ test('every second tray he plays one of your blocks, snugly and never finishing 
       if (f.print) assert.ok(f.trayNo <= f.print.until, 'a handprint lasts two trays');
       events = botMove(run);
     }
+    assert.equal(run.phase, 'play', 'against the clock the trays never run out');
+    assert.deepEqual(E.tick(run, run.level.clock.left).map((e) => e.t), ['stretch', 'timeup', 'over']);
     assert.equal(run.phase, 'over');
   }
   assert.ok(moves >= 30 && prints >= 20 && fades >= 10, `${moves} moves, ${prints} prints, ${fades} fades`);
@@ -1727,8 +1731,8 @@ test('the test panel wins or loses a level, makes him play now, and has tiny goa
   E.light(run);
   assert.equal(E.cheat(run, 'myturn').at(-1).t, 'myturn');
   assert.equal(E.cheat(run, 'print')[0].t, 'print');
-  assert.deepEqual(E.cheat(run, 'win').map((e) => e.t), ['cheat', 'hit']);
-  assert.equal(run.phase, 'hit');
+  assert.deepEqual(E.cheat(run, 'win').map((e) => e.t), ['cheat', 'hit', 'cleared'], 'against the clock the goal ends the fight at once');
+  assert.equal(run.phase, 'cleared');
   assert.equal(E.cheat(run, 'lose'), null, 'only while playing');
   run = haunted('CHEAT2');
   E.light(run);
@@ -1961,11 +1965,11 @@ function twoRows(tiles, before = () => {}) {
 const near = (a, b) => Math.abs(a - b) < 1e-6;
 
 test('every boss leaves a crown of its own, opened the first time it is beaten', () => {
-  const bosses = new Set([...BOSSES.map((b) => b.id), FINAL_BOSS.id, ...CHAMPS.map((c) => c.id), 'demo']);
+  const bosses = new Set([...BOSSES.map((b) => b.id), FINAL_BOSS.id, ...CHAMPS.map((c) => c.id), 'demo', 'proto']); // proto: his own game
   assert.deepEqual(new Set(Object.keys(BOSS_CROWN)), bosses);
   const taken = new Set([...BOOSTERS, ...CHAOS, ...POWERS, ...BOSSES, ...CHAMPS].map((x) => x.id));
   for (const id of Object.values(BOSS_CROWN)) assert.ok(TILE[id] && !taken.has(id), `${id}: its picture would share a name`);
-  for (const t of TILES.filter((x) => x.boss)) assert.equal(t.tier === 3, t.boss === 'demo' || CHAMPS.some((c) => c.id === t.boss), `${t.id}: a champion's crown is a Monument`);
+  for (const t of TILES.filter((x) => x.boss)) assert.equal(t.tier === 3, ['demo', 'proto'].includes(t.boss) || CHAMPS.some((c) => c.id === t.boss), `${t.id}: a champion's crown is a Monument`);
   const meta = freshMeta();
   meta.bosses.push('sticky');
   assert.deepEqual(unlock(meta), [], 'beaten before there were boss crowns: it opens quietly');
@@ -1976,6 +1980,8 @@ test('every boss leaves a crown of its own, opened the first time it is beaten',
   assert.ok(isLocked(meta, 'whiteglove'));
   meta.story = { won: 1 };
   assert.deepEqual(unlock(meta), ['whiteglove']);
+  meta.story.beaten = true;
+  assert.deepEqual(unlock(meta), ['playertwo'], 'beating him in his own game');
 });
 
 test('a locked crown never turns up in a run, and a boss’s crown waits in the shop after the boss', () => {
@@ -2191,6 +2197,255 @@ test('bots play every boss crown without breaking a rule', () => {
       for (const id of tiles) if (!run.tiles.some((t) => t.id === id) && run.tiles.length < E.shelfSize(run)) run.tiles.push({ uid: run.nextId++, id, paid: tileCost(id), ...(TILE[id].n !== undefined ? { n: TILE[id].n } : {}) });
     } });
   }
+});
+
+// ---------------------------------------------------------------- the last fight, against the clock
+
+/** The last fight of the first stage, a champion's (7-3). */
+const lastFight = (seed, opts = {}) => E.newRun({ seed, map: 'classic', difficulty: 1, at: [LAST_STAGE, 2], ...opts });
+const kinds = (ev) => (ev || []).map((e) => e.t);
+
+test('every champion’s fight is against the clock: a bigger goal, trays that never run out, and time up ends the run', () => {
+  const run = lastFight('CLOCK');
+  const f = run.level;
+  assert.ok(run.boss.champ);
+  assert.deepEqual(f.clock, { total: 240000, left: 240000, stretch: false });
+  const usual = goalFor(LAST_STAGE, 2, 1);
+  assert.ok(f.goal >= usual * 3.8 && f.goal <= usual * 4.2, 'four times the usual goal');
+  const before = E.newRun({ seed: 'CLOCK', map: 'classic', difficulty: 1, at: [LAST_STAGE, 1] });
+  assert.equal(before.level.clock, null, 'the other levels keep their trays');
+  E.light(before);
+  assert.equal(E.tick(before, 1000), null);
+  E.light(run);
+  assert.ok(f.trayMax - f.trayNo > 3 && f.trayMax - f.trayNo <= 24, 'a tray for every 10 seconds left, no more than a level has');
+  assert.equal(E.lastStretch(run), false);
+  assert.deepEqual(kinds(E.tick(run, 240000 - E.STRETCH_MS)), ['stretch']);
+  assert.ok(E.lastStretch(run));
+  assert.equal(E.tick(run, 1000), null);
+  assert.equal(kinds(E.tick(run, E.STRETCH_MS))[0], 'timeup');
+  assert.equal(run.phase, 'over');
+  assert.equal(E.tick(run, 1000), null, 'the clock stops with the run');
+});
+
+test('reaching the goal against the clock wins at once, and the time left pays like unused trays', () => {
+  const run = lastFight('CLOCKWIN');
+  E.light(run);
+  E.tick(run, 100000);
+  const spare = run.level.trayMax - run.level.trayNo;
+  const ev = E.cheat(run, 'win');
+  const hit = ev.find((e) => e.t === 'hit');
+  assert.ok(hit.clock);
+  assert.ok(hit.spare === spare && spare > 0 && spare <= 14, 'one for every 10 seconds left');
+  assert.equal(run.phase, 'cleared', 'no Cash in or Double it');
+  const line = run.payout.lines.find((l) => /seconds to spare/.test(l.label));
+  assert.deepEqual([line.label, line.n], ['140 seconds to spare', hit.spare]);
+});
+
+test('a Snooze Button gives 10 more seconds, once, when the time is up', () => {
+  const run = lastFight('SNOOZE');
+  run.tiles = [{ uid: 900, id: 'snooze', ...(TILE.snooze.n !== undefined ? { n: TILE.snooze.n } : {}) }];
+  E.light(run);
+  assert.ok(kinds(E.tick(run, 240000)).includes('snooze'));
+  assert.equal(run.phase, 'play');
+  assert.equal(run.level.clock.left, E.TRAY_MS);
+  assert.ok(kinds(E.tick(run, E.TRAY_MS)).includes('timeup'));
+  assert.equal(run.phase, 'over');
+});
+
+test('stuck against the clock, the board shakes loose for a twentieth of the goal, and the tray stays', () => {
+  const run = lastFight('JAM');
+  E.light(run);
+  const f = run.level;
+  setTray(run, ['q3', 'q3', 'q3']);
+  assert.equal(E.jam(run), null, 'not stuck: nothing happens');
+  paint(run, CHECKERS);
+  const start = Math.floor(f.goal / 2);
+  Object.assign(f, { score: start, combo: 3 });
+  const tray = [...f.tray];
+  assert.ok(Math.abs(E.jamCost(run) - f.goal / 20) <= f.goal / 100);
+  const jam = E.scrapTray(run).find((e) => e.t === 'jam');
+  assert.equal(jam.loss, E.jamCost(run));
+  assert.equal(f.score, start - jam.loss);
+  assert.equal(jam.cells.length, 32);
+  assert.ok(f.board.every((cell) => !cell), 'every square goes');
+  assert.deepEqual(f.tray, tray);
+  assert.deepEqual([f.combo, run.phase], [0, 'play']);
+  paint(run, CHECKERS);
+  f.score = 10;
+  E.jam(run);
+  assert.equal(f.score, 0, 'never below nothing');
+  const normal = E.newRun({ seed: 'JAM', map: 'classic', difficulty: 1 });
+  E.light(normal);
+  setTray(normal, ['q3', 'q3', 'q3']);
+  paint(normal, CHECKERS);
+  assert.equal(E.jam(normal), null, 'only against the clock');
+});
+
+test('each time he comes back he has new tricks, and once he has quit a run for you, any of them', () => {
+  for (let m = 1; m <= E.MEETING_COUNT; m++) {
+    const run = haunted(`MEET${m}`, { fight: m });
+    assert.deepEqual([run.boss.meet, run.level.quirks[0]], [m, 'his']);
+  }
+  assert.deepEqual(haunted('M', { fight: 2 }).level.quirks, ['his', 'moveit', 'rewind']);
+  assert.deepEqual(haunted('M', { fight: 8 }).level.quirks, ['his', 'slam', 'trayswap', 'ragequit']);
+  assert.equal(haunted('M', { fight: 12 }).boss.meet, E.MEETING_COUNT, 'until he quits, the last meeting again');
+  const meets = new Set();
+  for (let k = 0; k < 40; k++) {
+    const run = haunted(`AFTER${k}`, { fight: 12, quit: true });
+    meets.add(run.boss.meet);
+    assert.ok(!run.level.quirks.includes('ragequit'), 'he only quits the once');
+  }
+  assert.equal(meets.size, E.MEETING_COUNT, 'after that, any meeting');
+});
+
+test('every meeting’s tricks happen, and a move is always there to make', () => {
+  const want = {
+    1: ['myturn', 'print'], 2: ['moveit', 'rew'], 3: ['crowngrab', 'crownback', 'myturn'], 4: ['binned', 'unbinned', 'myturn'],
+    5: ['player2'], 6: ['hold', 'letgo'], 7: ['threed', 'myturn'], 8: ['slam', 'tswap'],
+  };
+  for (let m = 1; m <= E.MEETING_COUNT; m++) {
+    const seen = new Set();
+    for (let k = 0; k < 3; k++) {
+      const run = haunted(`TRICK${m}-${k}`, { fight: m });
+      E.giveCrowns(run);
+      run.level.goal = 1e9; // play on
+      let ev = E.light(run);
+      for (let n = 0; n < 200 && run.phase === 'play'; n++) {
+        for (const t of kinds(ev)) seen.add(t);
+        if (n % 3 === 0) for (const t of kinds(E.tick(run, 4000))) seen.add(t);
+        if (run.phase !== 'play') break;
+        const fit = firstFit(run);
+        ev = fit ? E.place(run, ...fit) : E.jam(run);
+        assert.ok(ev, `meeting ${m}: a block to play, or the board to shake loose`);
+      }
+    }
+    for (const t of want[m]) assert.ok(seen.has(t), `meeting ${m}: ${t}`);
+  }
+});
+
+test('he shakes the goal bar back to half, fakes a win for round 2, and quits a run for you', () => {
+  const six = haunted('TWIST', { fight: 6 });
+  E.light(six);
+  six.level.clock.left = 10000;
+  assert.ok(kinds(E.cheat(six, 'win')).includes('shake'));
+  assert.deepEqual([six.phase, six.level.score, six.level.clock.left], ['play', Math.floor(six.level.goal / 2), six.level.clock.total / 2], 'half the goal, and the time to do it again');
+  assert.ok(kinds(E.cheat(six, 'win')).includes('hit'), 'only the once');
+  assert.equal(six.phase, 'cleared');
+
+  const seven = haunted('TWIST', { fight: 7 });
+  E.light(seven);
+  seven.level.clock.left = 10000;
+  assert.ok(kinds(E.cheat(seven, 'win')).includes('fakewin'));
+  assert.deepEqual([seven.phase, seven.level.score, seven.level.combo, seven.level.clock.left], ['play', 0, 0, seven.level.clock.total], 'round 2, from nothing');
+  E.cheat(seven, 'win');
+  assert.equal(seven.phase, 'cleared');
+
+  const eight = haunted('TWIST', { fight: 8 });
+  E.light(eight);
+  assert.ok(kinds(E.cheat(eight, 'win')).includes('ragequit'));
+  assert.equal(eight.phase, 'over', 'he quits the run for you');
+  const after = haunted('TWIST', { fight: 8, quit: true });
+  E.light(after);
+  E.cheat(after, 'win');
+  assert.equal(after.phase, 'cleared', 'he only does that the once');
+});
+
+test('his remote rewinds the board, the score and the tray to how the tray was dealt', () => {
+  const run = haunted('REW', { fight: 2 });
+  E.light(run);
+  const f = run.level;
+  const board = JSON.stringify(f.board);
+  const tray = [...f.tray];
+  for (let k = 0; k < 2; k++) E.place(run, ...firstFit(run));
+  assert.notEqual(JSON.stringify(f.board), board);
+  assert.ok(kinds(E.cheat(run, 'rewind')).includes('rew'));
+  assert.equal(JSON.stringify(f.board), board);
+  assert.deepEqual(f.tray, tray);
+  assert.equal(f.score, 0);
+});
+
+test('Player 2’s grey squares take their points off a clear instead of adding them', () => {
+  const clear = (grey) => {
+    const run = setup();
+    paint(run, ['0000000.', E8, E8, E8, E8, E8, E8, E8]);
+    if (grey) for (const i of [0, 1]) run.level.board[i] = { c: -1, g: null, p2: true, t: 1 };
+    E.place(run, 0, 0, 7);
+    return run.level.score;
+  };
+  assert.ok(clear(true) < clear(false));
+});
+
+test('he moves one of your blocks even when it already sits in the snuggest spot', () => {
+  const run = haunted('SNUG', { fight: 2 });
+  E.light(run);
+  paint(run, ['2.44....', '2224....', E8, E8, E8, E8, E8, E8]);
+  for (const i of [1, 58]) run.level.board[i] = { c: -1, g: null, k: 'stone', hp: 2, t: 1 };
+  const move = (E.cheat(run, 'moveit') || []).find((e) => e.t === 'moveit');
+  assert.ok(move, 'both blocks sat snuggest against the stone and the corner, and he still found a place');
+  assert.notDeepEqual(move.to, move.from);
+  for (const i of move.to) assert.ok(run.level.board[i]?.c >= 0);
+});
+
+test('he sets one of your crowns on the board as a square, and clearing its line gives it back', () => {
+  const run = haunted('GRAB', { fight: 3 });
+  run.tiles = [{ uid: 901, id: 'megaphone' }];
+  E.light(run);
+  const f = run.level;
+  const grab = E.cheat(run, 'crowns').find((e) => e.t === 'crowngrab');
+  assert.equal(grab.uid, 901);
+  assert.deepEqual([f.board[grab.i].k, f.board[grab.i].uid, run.tiles[0].grabbed], ['crown', 901, true]);
+  const r = E.rowOf(grab.i);
+  const gap = r * 8 + (E.colOf(grab.i) === 0 ? 7 : 0);
+  for (let c = 0; c < 8; c++) if (!f.board[r * 8 + c] && r * 8 + c !== gap) f.board[r * 8 + c] = { c: 0, g: null, t: 1 };
+  setTray(run, ['dot', 'dot', 'dot']);
+  const back = E.place(run, 0, r, E.colOf(gap)).find((e) => e.t === 'crownback');
+  assert.equal(back?.uid, 901);
+  assert.ok(!run.tiles[0].grabbed && !f.board.some((cell) => cell?.k === 'crown'));
+});
+
+test('his game: one fight of twenty minutes, no crowns or swaps, and every two minutes he changes the rules', () => {
+  const run = E.newRun({ seed: 'PROTO', map: 'prototype', fight: 9, quit: true });
+  const f = run.level;
+  assert.ok(run.proto);
+  assert.deepEqual([run.stage, run.round, run.tiles.length, run.boosters.length], [LAST_STAGE, 2, 0, 0]);
+  assert.deepEqual(f.clock, { total: 1200000, left: 1200000, stretch: false });
+  assert.equal(f.goal, E.PROTO_GOAL);
+  E.light(run);
+  assert.equal(f.swaps, 0);
+  assert.equal(f.proto.tricks.length, 3);
+  assert.ok(!f.proto.tricks.includes('threed'), 'not in 3D straight away');
+  const steal = E.cheat(run, 'act');
+  assert.ok(kinds(steal).includes('steal'));
+  assert.ok(f.champ && run.map !== 'prototype', 'a champion’s moves, on its own board');
+  const back = E.cheat(run, 'act');
+  assert.ok(kinds(back).includes('unsteal') && kinds(back).includes('tricks'));
+  assert.deepEqual([f.champ, run.map], [null, 'prototype']);
+  // Stuck in the first four minutes he pretends the run is over, the once.
+  setTray(run, ['q3', 'q3', 'q3']);
+  paint(run, CHECKERS);
+  assert.equal(E.jam(run).find((e) => e.t === 'jam').fake, true);
+  paint(run, CHECKERS);
+  assert.equal(E.jam(run).find((e) => e.t === 'jam').fake, false);
+  // At 70% he shakes the bar back to half, the once.
+  f.score = Math.ceil(f.goal * 0.7) - 1;
+  E.cheat(run, 'win');
+  assert.deepEqual([run.phase, f.score], ['play', Math.floor(f.goal / 2)]);
+  E.cheat(run, 'win');
+  assert.equal(run.phase, 'cleared');
+});
+
+test('Player Two, his crown, works every other crown once more, and beating his game earns Player One', () => {
+  const boost = (tiles) => {
+    const run = setup({ tiles });
+    paint(run, ['0000000.', E8, E8, E8, E8, E8, E8, '1.......']);
+    return scoreOf(E.place(run, 0, 0, 7)).boost;
+  };
+  assert.equal(boost(['playertwo', 'megaphone']), 2 + 3 + 3);
+  assert.equal(boost(['megaphone', 'playertwo', 'peashooter']), 2 + 3 + 3 + 8 + 8);
+  const meta = { ...freshMeta(), feats: {} };
+  assert.ok(!checkFeats(meta, E.newRun({ seed: 'P1' }), []).includes('playerone'));
+  meta.story = { beaten: true };
+  assert.ok(checkFeats(meta, E.newRun({ seed: 'P1' }), []).includes('playerone'));
 });
 
 // ----------------------------------------------------------------

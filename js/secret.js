@@ -157,6 +157,12 @@ function panel(app) {
     <div class="tm-list">
       <button class="tm-btn go" data-do="first" data-px="FIRST MEETING" data-quiet></button>
       <button class="tm-btn go" data-do="again" data-px="REMATCH" data-quiet></button>
+      ${stepper('meet', 'MEETING', String(pick.meet || 1))}
+      <button class="tm-btn go" data-do="meet" data-px="MEET HIM" data-quiet></button>
+      <button class="tm-btn go" data-do="proto" data-px="HIS GAME" data-quiet></button>
+      <button class="tm-btn" data-do="ending" data-px="THE ENDING" data-quiet></button>
+      ${row('story', 'proto', 'HIS GAME OPEN', !!s.proto)}
+      ${row('story', 'beaten', 'BEATEN IN HIS GAME', !!s.beaten)}
       <button class="tm-btn" data-do="page" data-px="TORN PAGE" data-quiet></button>
       <button class="tm-btn red" data-do="forget" data-px="FORGET HIM" data-quiet></button>
     </div>
@@ -195,6 +201,29 @@ function panel(app) {
   </div>`, {
     first: () => { D.forget(); start(app, { map: 'classic', token: TOKENS.length, at: [LAST_STAGE, 2] }); },
     again: () => start(app, { map: 'classic', token: TOKENS.length, at: [LAST_STAGE, 2] }),
+    // The meeting asked for: his fight counts as that many meetings in.
+    meet: () => { s.met = (pick.meet || 1) - 1; saveMeta(); start(app, { map: 'classic', token: TOKENS.length, at: [LAST_STAGE, 2] }); },
+    proto: () => start(app, { map: 'prototype', token: 1, at: [LAST_STAGE, 2] }),
+    ending: () => {
+      hush(app);
+      closeCover();
+      s.beaten = Math.max(1, s.beaten || 0);
+      saveMeta();
+      const { title } = app;
+      D.crash(() => {
+        app.run = null;
+        app.show('title');
+        title.enter(true);
+        title.busy = true;
+        setTimeout(() => D.admit(title, () => { title.busy = false; app.cheer(['crown:playertwo', 'playerone']); }), 2200);
+      });
+    },
+    story: (key) => {
+      s[key] = s[key] ? 0 : 1;
+      saveMeta();
+      sound.tap();
+      panel(app);
+    },
     page: () => {
       sound.tap();
       const paper = openSheet('Stickers', `<div class="scroll book">${D.tornPage(true)}</div>`, { onDismiss: () => {}, cls: 'tall' });
@@ -217,6 +246,7 @@ function panel(app) {
       const [key, by] = arg.split(':');
       const n = Number(by);
       if (key === 'map') pick.map = MAPS[(MAPS.indexOf(map) + n + MAPS.length) % MAPS.length].id;
+      else if (key === 'meet') pick.meet = ((pick.meet || 1) - 1 + n + 8) % 8 + 1;
       else if (key === 'fight') pick.fight = FIGHTS[(FIGHTS.indexOf(fight) + n + FIGHTS.length) % FIGHTS.length].key;
       else if (key === 'token') pick.token = ((pick.token - 1 + n + TOKENS.length) % TOKENS.length) + 1;
       else {
@@ -317,6 +347,7 @@ function menu(app) {
     ${btn('lose', 'LOSE RUN', playing)}
     ${btn('move', 'HIS MOVE NOW', playing)}
     ${btn('print', 'HANDPRINT NOW', playing)}
+    ${TRICKS.map(([id, label]) => btn(id, label, playing)).join('')}
     ${btn('coins', '+50 COINS')}
     ${btn('quit', 'QUIT TEST')}
   </div>`, {
@@ -326,6 +357,7 @@ function menu(app) {
       lose: () => cheat(app, 'lose'),
       move: () => cheat(app, 'myturn'),
       print: () => cheat(app, 'print'),
+      ...Object.fromEntries(TRICKS.map(([id]) => [id, () => cheat(app, id)])),
       coins: () => {
         closeSheet();
         run.coins += 50;
@@ -339,6 +371,13 @@ function menu(app) {
   });
   paintAll(paper);
 }
+
+/** His other tricks, one press each, and two for the clock. */
+const TRICKS = [
+  ['moveit', 'MOVE A BLOCK'], ['rewind', 'REWIND'], ['crowns', 'GRAB A CROWN'], ['nobin', 'THROW SWAP AWAY'], ['player2', 'PLAYER 2'],
+  ['hold', 'HOLD THE TRAY'], ['slam', 'SLAM'], ['trayswap', 'SWAP A TRAY BLOCK'], ['threed', '3D ON/OFF'], ['act', 'NEXT ACT'],
+  ['time', 'NEARLY OUT OF TIME'],
+];
 
 function cheat(app, what) {
   closeSheet();

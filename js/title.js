@@ -51,8 +51,9 @@ export class Title {
       if (this.root.hidden) { clearInterval(this.idle); return; }
       const tops = this.blocks.filter((b) => !this.blocks.some((o) => o.c === b.c && o.r < b.r));
       const b = tops[Math.floor(rnd(0, tops.length))];
-      if (b && !b.gone) { b.hop = performance.now(); this.fx.wake(); }
+      if (b && !b.gone && !b.held) { b.hop = performance.now(); this.fx.wake(); }
     }, 750);
+    D.titlePlay(this); // after the end he plays with these blocks
   }
 
   /** The buttons depend on what is saved. */
@@ -145,7 +146,7 @@ export class Title {
     g.clearRect(0, 0, canvas.width, canvas.height);
     let more = false;
     for (const b of this.blocks) {
-      if (b.gone) continue;
+      if (b.gone || b.held) continue; // in his hand
       const p = (now - b.t0) / 720;
       if (p < 1) more = true;
       if (p <= 0) continue;
@@ -168,7 +169,7 @@ export class Title {
     sound.unlock();
     const box = this.canvas.getBoundingClientRect();
     const [px, py] = [(e.clientX - box.left) * this.dpr, (e.clientY - box.top) * this.dpr];
-    const hit = this.blocks.find((b) => { const [x, y] = this.place(b); return !b.gone && performance.now() > b.t0 + 600 && px >= x && px < x + this.size && py >= y && py < y + this.size; });
+    const hit = this.blocks.find((b) => { const [x, y] = this.place(b); return !b.gone && !b.held && performance.now() > b.t0 + 600 && px >= x && px < x + this.size && py >= y && py < y + this.size; });
     if (!hit) return;
     const size = this.size / this.dpr;
     const [x, y] = [box.left + (hit.c + 0.5) * size, box.top + (this.place(hit)[1] / this.dpr) + size / 2];
