@@ -1,13 +1,16 @@
-// The test panel: a hidden screen for trying parts of the game, such as the last fight on Classic, without playing all
-// the way to them. Hold the version number at the bottom of the settings for five seconds, then enter the code.
+// The test panel: a hidden screen for trying parts of the game, such as the last fight on Classic or any boss's fight,
+// without playing all the way to them, and for listening to the champions' music. Hold the version number at the
+// bottom of the settings for five seconds, then enter the code.
 //
 // Only a salted hash of the code is kept here. The game's code is public, so this keeps players from stumbling in and
 // nothing more; all it can change is the game on the phone it runs on. Runs started here are test runs: they have a
 // save of their own, and leave the records and the achievements alone (secrets aside).
 import * as D from './demo.js';
 import * as E from './engine.js';
-import { LAST_STAGE, TOKENS, levelName } from './content.js';
-import { MAPS } from './maps.js';
+import * as music from './music.js';
+import { BOSSES, FINAL_BOSS, LAST_STAGE, TOKENS, levelName } from './content.js';
+import { CHAMPS } from './champs.js';
+import { MAP, MAPS } from './maps.js';
 import { sound } from './sound.js';
 import { dropRun, loadRun, meta, saveMeta } from './store.js';
 import { $, $$, closeCover, closeSheet, move, openCover, openSheet, toast } from './ui.js';
@@ -117,18 +120,36 @@ function keypad(app) {
 
 // ---------------------------------------------------------------- the panel
 
+/**
+ * Every boss there is to fight, in the order a run meets them: the bosses at the first stage they can turn up in,
+ * each champion on its own map, and the Block King after the last stage. `key` is how the panel remembers one.
+ */
+const FIGHTS = [
+  ...BOSSES.map((b) => ({ key: b.id, boss: b.id, name: b.name, at: [b.from, 2] })),
+  ...CHAMPS.map((c) => ({ key: `champ-${c.id}`, boss: c.id, name: c.name, map: c.map, at: [LAST_STAGE, 2] })),
+  { key: 'final', boss: FINAL_BOSS.id, name: FINAL_BOSS.name, at: [LAST_STAGE * 2, 2] },
+];
+
+/** The champion's music the panel is playing, if any, and how: angry, or a key up as on the last tray. */
+const listen = { id: null, angry: false, last: false };
+
+const attr = (text) => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+
 function panel(app) {
   const t = (meta.test ||= {});
   const pick = (t.pick ||= { map: 'classic', token: TOKENS.length, stage: LAST_STAGE, round: 2 });
   const s = D.story();
   const saved = loadRun('test');
   const map = MAPS.find((m) => m.id === pick.map) || MAPS[0];
+  const fight = FIGHTS.find((f) => f.key === pick.fight) || FIGHTS[0];
   const was = $('#cover .tm-panel')?.scrollTop || 0;
-  const toggle = (key, label) => `<button class="tm-row" data-do="flip" data-arg="${key}" data-quiet aria-label="${label.toLowerCase()}"><span data-px="${label}"></span><span data-px="${t[key] ? 'ON' : 'OFF'}" data-color="${t[key] ? '#7dff9a' : '#6b7192'}"></span></button>`;
+  const row = (what, arg, label, on, words = on ? 'ON' : 'OFF') => `<button class="tm-row" data-do="${what}" data-arg="${arg}" data-quiet aria-label="${attr(label.toLowerCase())}"><span data-px="${attr(label)}"></span><span data-px="${words}" data-color="${on ? '#7dff9a' : '#6b7192'}"></span></button>`;
+  const toggle = (key, label) => row('flip', key, label, t[key]);
   const stepper = (key, label, value) => `<div class="tm-step"><span data-px="${label}"></span>
     <button class="tm-key small" data-do="step" data-arg="${key}:-1" data-px="<" data-quiet aria-label="${label.toLowerCase()} down"></button>
-    <span class="value" data-px="${value}" data-color="#ffd23a"></span>
+    <span class="value" data-px="${attr(value)}" data-color="#ffd23a"></span>
     <button class="tm-key small" data-do="step" data-arg="${key}:1" data-px=">" data-quiet aria-label="${label.toLowerCase()} up"></button></div>`;
+  const where = `${(MAP[fight.map || pick.map] || map).name.toUpperCase()} · LEVEL ${levelName(...fight.at)}`;
   const cover = openCover('arcade', `<div class="tm tm-panel">
     <p class="tm-title" data-px="TEST MODE" data-size="5"></p>
     <p data-px="MET ${s.met}   WON ${s.won}   LOST ${s.lost}" data-size="2" data-color="#8f97b8"></p>
@@ -138,6 +159,23 @@ function panel(app) {
       <button class="tm-btn go" data-do="again" data-px="REMATCH" data-quiet></button>
       <button class="tm-btn" data-do="page" data-px="TORN PAGE" data-quiet></button>
       <button class="tm-btn red" data-do="forget" data-px="FORGET HIM" data-quiet></button>
+    </div>
+    <h3 data-px="- FIGHT A BOSS -" data-size="2.5" data-color="#ffd23a"></h3>
+    <div class="tm-list">
+      <div class="tm-pick">
+        <button class="tm-key small" data-do="step" data-arg="fight:-1" data-px="<" data-quiet aria-label="boss before"></button>
+        <span class="value" data-px="${attr(fight.name.toUpperCase())}" data-size="2.4" data-color="#ffd23a"></span>
+        <button class="tm-key small" data-do="step" data-arg="fight:1" data-px=">" data-quiet aria-label="boss after"></button>
+      </div>
+      <p class="tm-where" data-px="${attr(where)}" data-size="2" data-color="#8f97b8"></p>
+      ${stepper('token', 'TOKEN', String(pick.token))}
+      <button class="tm-btn go" data-do="fight" data-px="FIGHT" data-quiet></button>
+    </div>
+    <h3 data-px="- BOSS MUSIC -" data-size="2.5" data-color="#ffd23a"></h3>
+    <div class="tm-list">
+      ${CHAMPS.map((c) => row('tune', c.id, c.name.toUpperCase(), listen.id === c.id, listen.id === c.id ? 'STOP' : 'PLAY')).join('')}
+      ${row('mood', 'angry', 'ANGRY', listen.angry)}
+      ${row('mood', 'last', 'LAST TRAY', listen.last)}
     </div>
     <h3 data-px="- TEST RUNS -" data-size="2.5" data-color="#ffd23a"></h3>
     <div class="tm-list">
@@ -179,6 +217,7 @@ function panel(app) {
       const [key, by] = arg.split(':');
       const n = Number(by);
       if (key === 'map') pick.map = MAPS[(MAPS.indexOf(map) + n + MAPS.length) % MAPS.length].id;
+      else if (key === 'fight') pick.fight = FIGHTS[(FIGHTS.indexOf(fight) + n + FIGHTS.length) % FIGHTS.length].key;
       else if (key === 'token') pick.token = ((pick.token - 1 + n + TOKENS.length) % TOKENS.length) + 1;
       else {
         // Levels run 1-1 to 7-3, then round again.
@@ -191,22 +230,65 @@ function panel(app) {
       panel(app);
     },
     jump: () => start(app, { map: pick.map, token: pick.token, at: [pick.stage, pick.round] }),
-    resume: () => { sound.tap(); closeCover(); app.resume('test'); },
-    exit: () => { sound.back(); closeCover(); },
+    fight: () => start(app, { map: fight.map || pick.map, token: pick.token, at: fight.at, boss: fight.boss }),
+    tune: (id) => {
+      if (listen.id === id) {
+        hush(app);
+        sound.tap();
+      } else {
+        listen.id = id;
+        music.play(id, { rage: listen.angry });
+        music.last(listen.last);
+        if (!(meta.settings?.music > 0)) toast('Music is turned off in the settings.');
+        keepAnEar(app);
+      }
+      panel(app);
+    },
+    mood: (key) => {
+      listen[key] = !listen[key];
+      if (listen.id && key === 'angry') music.rage(listen.angry);
+      if (listen.id && key === 'last') music.last(listen.last);
+      sound.tap();
+      panel(app);
+    },
+    resume: () => { hush(app); sound.tap(); closeCover(); app.resume('test'); },
+    exit: () => { hush(app); sound.back(); closeCover(); },
   }, 0);
   paintAll(cover);
   const list = $('.tm-panel', cover);
   list.scrollTop = was;
 }
 
-/** Starts a test run: its own save, its own seed, at the level asked for. */
-function start(app, { map, token, at }) {
+/** The panel's music stops. If a champion's fight is on the screen, its own music comes back. */
+function hush(app) {
+  if (!listen.id) return;
+  listen.id = null;
+  music.last(false);
+  music.stop();
+  const { play, run } = app;
+  if (play?.cv && !play.root.hidden && run?.phase === 'play') music.play(play.cv.id, { rage: !!play.cv.rage });
+}
+
+/** However the panel is left, its music stops with it. */
+function keepAnEar(app) {
+  clearTimeout(keepAnEar.timer);
+  keepAnEar.timer = setTimeout(() => {
+    if (!listen.id) return;
+    if ($('#cover .tm-panel')) keepAnEar(app);
+    else hush(app);
+  }, 400);
+}
+
+/** Starts a test run: its own save, its own seed, at the level asked for, and against the boss asked for, if any. */
+function start(app, { map, token, at, boss = null }) {
   const t = meta.test || {};
+  hush(app);
   sound.tap();
   closeSheet();
   closeCover();
   dropRun('test');
-  app.start({ map, difficulty: token, at, seed: `test-${Date.now().toString(36)}`, test: { tiny: !!t.tiny, at, crowns: !!t.crowns }, crowns: !!t.crowns });
+  const test = { tiny: !!t.tiny, at, crowns: !!t.crowns, ...(boss ? { boss } : {}) };
+  app.start({ map, difficulty: token, at, seed: `test-${Date.now().toString(36)}`, test, crowns: !!t.crowns });
 }
 
 // ---------------------------------------------------------------- in a test run

@@ -1757,6 +1757,29 @@ test('his fights are counted over every map, and the test panel can fill the she
   }
 });
 
+test('a test run can ask for the boss of its first stage, and a champion asked for is not taken over', () => {
+  for (const boss of BOSSES) {
+    const at = [boss.from, 2];
+    const run = E.newRun({ seed: `ASK-${boss.id}`, map: 'classic', difficulty: 1, at, test: { tiny: true, at, boss: boss.id } });
+    assert.equal(run.boss.id, boss.id, boss.id);
+    assert.deepEqual(run.boss.quirks, [boss.id]);
+    assert.ok(run.level.quirks.includes(boss.id), 'it is in the fight');
+  }
+  const at = [2, 2];
+  const gold = E.newRun({ seed: 'ASK-GOLD', map: 'classic', difficulty: TOKENS.length, at, test: { tiny: true, at, boss: 'taxman' } });
+  assert.deepEqual([gold.boss.id, gold.boss.quirks.length], ['taxman', 2], 'with the Gold Token it still borrows a trick');
+  for (const c of CHAMPS) {
+    const last = [LAST_STAGE, 2];
+    const run = E.newRun({ seed: `ASK-${c.id}`, map: c.map, difficulty: TOKENS.length, at: last, test: { tiny: true, at: last, boss: c.id } });
+    assert.deepEqual([run.demo, run.boss.id, !!run.boss.champ, run.boss.demo], [0, c.id, true, undefined], c.id);
+    assert.ok(run.level.champ, 'the champion plays its own fight');
+  }
+  const king = E.newRun({ seed: 'ASK-KING', map: 'classic', difficulty: 1, at: [LAST_STAGE * 2, 2], test: { tiny: true, at: [LAST_STAGE * 2, 2], boss: FINAL_BOSS.id } });
+  assert.deepEqual([king.boss.id, king.boss.quirks.length, !!king.boss.champ], [FINAL_BOSS.id, 2, false], 'the Block King after the last stage');
+  const later = E.newRun({ seed: 'ASK-LATER', map: 'classic', difficulty: 1, at: [2, 0], test: { tiny: true, at: [3, 0], boss: 'taxman' } });
+  assert.ok(later.boss, 'only the stage it was asked for');
+});
+
 // ---------------------------------------------------------------- big moments and achievements
 
 /** Records as a new player has them. */

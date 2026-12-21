@@ -318,8 +318,8 @@ function wirePhone() {
   document.addEventListener('visibilitychange', () => (document.hidden ? sound.sleep() : sound.wake()));
   document.addEventListener('contextmenu', (e) => e.preventDefault());
   document.addEventListener('gesturestart', (e) => e.preventDefault());
-  // Stop the page itself from being dragged or bounced while playing.
-  document.addEventListener('touchmove', (e) => { if (!e.target.closest?.('.scroll')) e.preventDefault(); }, { passive: false });
+  // Stop the page itself from being dragged or bounced while playing. Lists that scroll still can.
+  document.addEventListener('touchmove', (e) => { if (!e.target.closest?.('.scroll, .tm')) e.preventDefault(); }, { passive: false });
 
   // Fit everything again whenever the room changes: after turning the phone, after coming back to the app,
   // or when something else moves. Watching the boxes themselves also catches changes that come without a
