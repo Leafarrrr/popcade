@@ -1,15 +1,15 @@
 // The last fight on a haunted map belongs to someone else: the cabinet's own player, the one who plays
-// the demo when nobody is at the controls. He is grey like an old recording: a hand that reaches in from the
-// edge of the screen (the user's painted gloves, in hand.js), words he types on the glass in the cabinet's
-// pixel letters, and the handprints he leaves. The rules of his fight are in engine.js. This is how it looks,
-// and what he remembers.
+// the demo when nobody is at the controls. He is grey like an old recording: a hand that comes up from below the
+// screen (the user's painted gloves, in hand.js), words he types on the glass in the cabinet's pixel letters,
+// and the handprints he leaves. The rules of his fight are in engine.js. This is how it looks, and what he
+// remembers.
 import * as E from './engine.js';
 import { INK, square } from './art.js';
 import { CHAMP } from './champs.js';
 import { FINAL_BOSS, LAST_STAGE } from './content.js';
 import { calm, clamp, out, rnd } from './fx.js';
 import { sticker, stickerImage } from './icons.js';
-import { HANDS, handPic, handReady, loadHands, paintSleeve, printArt, UNIT } from './hand.js';
+import { CUFF, handOut, handPoint, handPose, handReady, loadHands, paintArm, printArt, printScale, UNIT } from './hand.js';
 import { colOf, MAP, rowOf } from './maps.js';
 import * as music from './music.js';
 import { buzz, sound } from './sound.js';
@@ -113,6 +113,7 @@ const LETTERS = {
   '(': '..# .#. #.. #.. #.. .#. ..#',
   ')': '#.. .#. ..# ..# ..# .#. #..',
   '+': '..... ..#.. ..#.. ##### ..#.. ..#..',
+  '&': '.##.. #..#. #.#.. .#... #.#.# #..#. .##.#',
   '#': '.#.#. ##### .#.#. .#.#. ##### .#.#.',
   '>': '#... .#.. ..#. ...# ..#. .#.. #...',
   '<': '...# ..#. .#.. #... .#.. ..#. ...#',
@@ -240,11 +241,13 @@ const EASE = {
   out,
   in: (p) => p * p * p,
   linear: (p) => p,
+  back: (p) => 1 + 2.2 * (p - 1) ** 3 + 1.2 * (p - 1) ** 2, // a little past, and back
 };
 
 /**
- * Something drawn on the effects layer that goes from one state to the next: numbers move smoothly, anything
- * else changes when its move starts. `to` queues a move after the ones before it; 'hide' as `then` ends it.
+ * Something drawn on the effects layer that goes from one state to the next: numbers move smoothly, but for a
+ * pose; anything else changes when its move starts. `to` queues a move after the ones before it; 'hide' as `then`
+ * ends it.
  */
 class Actor {
   constructor(fx, paint, front = true) {
@@ -291,7 +294,7 @@ class Actor {
     if (!next || t < next.t0) return this.base;
     const p = next.ease((t - next.t0) / next.ms);
     const state = { ...this.base };
-    for (const [k, v] of Object.entries(next.state)) state[k] = typeof v === 'number' && typeof this.base[k] === 'number' ? this.base[k] + (v - this.base[k]) * p : v;
+    for (const [k, v] of Object.entries(next.state)) state[k] = typeof v === 'number' && typeof this.base[k] === 'number' && k !== 'pose' ? this.base[k] + (v - this.base[k]) * p : v;
     return state;
   }
 
@@ -353,73 +356,177 @@ class Glass {
 
 // ================================================================ his hand
 
-// How the hand looks is in hand.js: the user's four painted poses. Here it is moved.
+// How the hand looks is in hand.js: the user's painted poses, and his arm. Here it is moved, and flipped from pose to
+// pose like the frames of a cartoon. His shoulder is off the bottom of the screen (once, for a thumbs down, off the
+// top), so the arm always comes in from there, and the hand is turned along it.
+
+/** The points the moves place a hand by (hand.js), from its cuff, in hand units. */
+const GRIP = handPoint(4, 'hold'); // a block, held at the top of the fist
+const PALM = handPoint(13, 'palm'); // a slap, which lands on its own print
+const PINCH = handPoint(25, 'hold'); // a sticker, between finger and thumb
+const TIP = handPoint(27, 'tip'); // the fingertips that press it down
+const SWEEP = handPoint(17, 'mid');
+const GRAB = handPoint(23, 'hold'); // the champion, in a fist
+const KNOCK = handPoint(31, 'mid');
+const THUMB = handPoint(38, 'mid');
+
+/** A flip (see drawHand): the poses in turn, each from its time in ms, at the game's pace `q`. */
+const frames = (q, ...steps) => steps.map(([ms, n]) => [ms / q, n]);
+
+/** The pose a flip is on. Its clock starts the first time it is drawn. */
+function flipAt(flip, now, mem) {
+  if (mem.flip !== flip) Object.assign(mem, { flip, flipT0: now });
+  let pose = flip[0][1];
+  for (const [ms, n] of flip) if (now - mem.flipT0 >= ms) pose = n;
+  return pose;
+}
 
 /**
- * Draws the hand on the effects layer. State: pose (reach, grip, slap or wave), x, y (where its `at` point goes,
- * in CSS pixels), a (turn from the pose as painted), s (size), alpha, wave (how hard it waves), pinch (0 to 1:
- * it squeezes what it holds) and carry (something it holds, drawn the right way up under its fingers).
+ * Draws a hand on the effects layer. Its state, in CSS pixels where it is a place:
+ *   pose    a pose's number (hand.js), or a flip: [[ms, pose], …], each pose from its time on, timed from the first
+ *           time the flip is drawn. Poses don't blend: a new one shows when its move starts.
+ *   pin     the point of the hand that goes to x, y: one of the points above; the cuff if none
+ *   x, y    where the pin goes. With something held (`carry`) or about to be taken (`aim`), its middle: the pin
+ *           goes to its near edge, as it sticks out of the fingers the way the pose holds things (hand.js).
+ *   rx, ry  the shoulder, off the screen; with `orbit` and `ang` the pin swings round it instead of going to x, y
+ *   s       its size; a a turn on top of the arm's own
+ *   sq      squash: above 0 it is pressed flatter and wider
+ *   lift    0 to 1: what it holds is lifted off the glass, and looks a little bigger
+ *   alpha, wave (how hard it waves, from the wrist), carry (something it holds, drawn the right way up where the
+ *   fingers of the pose it is in hold things) and aim (what it is about to take: only its size counts, for the pin)
+ * The poses line up by the cuff, so the arm stays put as they change. `mem` keeps how fast it was moving, so it
+ * leans into a move and swings back after one, the flip it is on, and where what it holds is now (`held`) and how
+ * far the hand is turned (`tilt`).
  */
-function drawHand(g, st, now, dpr) {
-  const { x, y, a = 0, s = 1, pose = 'reach', alpha = 1, wave = 0, pinch = 0 } = st;
-  if (alpha <= 0.01) return;
+function drawHand(g, st, now, dpr, mem) {
+  const { s = 1, a = 0, sq = 0, alpha = 1, wave = 0 } = st;
+  let pose = Array.isArray(st.pose) ? flipAt(st.pose, now, mem) : st.pose;
+  // A wave swings the hand from the wrist; as it swings to the left, the fingers flop that way too.
+  let swing = 0;
+  if (wave > 0.01 && !calm()) {
+    const ph = Math.sin(now / 105);
+    swing = wave * ph * 0.3;
+    if (pose === 29 && wave > 0.5 && ph < -0.45) [pose, swing] = [28, swing * 0.4];
+  }
+  const P = handPose(pose);
+  if (alpha <= 0.01 || !P) return;
+  const [rx, ry] = [st.rx ?? st.x, st.ry ?? st.y + innerHeight];
+  const [x, y] = st.orbit ? [rx + Math.cos(st.ang) * st.orbit, ry + Math.sin(st.ang) * st.orbit] : [st.x, st.y];
+  const lean = sway(mem, x, y, now);
+  // The picture is turned so that its arm, which leaves the cuff straight down, points to the shoulder.
+  const turn = Math.atan2(ry - y, rx - x) - Math.PI / 2 + a + lean + swing;
+  mem.tilt = turn;
+  const k = s * UNIT;
+  const [kx, ky] = [k * (1 + sq * 0.5), k * (1 - sq)];
+  const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+  const [ux, uy] = [sin, -cos]; // the hand's up, on the screen
+  /** A point of the hand, from its cuff in hand units, on the screen, with the cuff at (cx, cy). */
+  const place = ([px, py], cx, cy) => [cx + px * kx * cos - py * ky * sin, cy + px * kx * sin + py * ky * cos];
+  // Something held sticks out of the fingers along `out`, and reaches `far` from its middle back toward the hand:
+  // the pin goes to that edge of it.
+  const held = st.carry || st.aim;
+  const [dx, dy] = handOut(pose);
+  const [vx, vy] = [dx * cos - dy * sin, dx * sin + dy * cos];
+  let far = 0;
+  if (held?.ext) {
+    const [hw, hh] = held.ext(st).map((n) => n * (1 + (st.lift || 0) * 0.08));
+    far = Math.abs(vx) * hw + Math.abs(vy) * hh;
+  }
+  const pin = st.pin || [0, 0];
+  const [cx, cy] = place([-pin[0], -pin[1]], x - vx * far, y - vy * far);
+  // What it holds goes where the pose it is in holds things, which can be a little off the pin: when the pose
+  // changes it glides there, rather than jumping.
+  const want = handPoint(pose, 'hold') || pin;
+  const [ox, oy] = [want[0] - pin[0], want[1] - pin[1]];
+  const dt = now - (mem.offT || 0);
+  if (!mem.off || dt > 150) mem.off = [ox, oy];
+  else {
+    const f = 1 - Math.exp(-dt / 45);
+    mem.off = [mem.off[0] + (ox - mem.off[0]) * f, mem.off[1] + (oy - mem.off[1]) * f];
+  }
+  mem.offT = now;
+  const [hx, hy] = place([pin[0] + mem.off[0], pin[1] + mem.off[1]], cx, cy);
+  mem.held = [hx + vx * far, hy + vy * far];
   g.save();
-  g.translate(x, y);
   g.globalAlpha = alpha;
-  st.carry?.(g, st);
-  const img = handPic(pose);
-  if (!img) { g.restore(); return; }
-  const p = HANDS[pose];
-  g.rotate(a + wave * Math.sin(now / 105) * 0.34);
-  const k = s * UNIT * (1 - pinch * 0.06);
-  g.scale(k, k);
-  g.translate(-p.at[0], -p.at[1]);
+  if (st.carry) {
+    g.save();
+    g.translate(mem.held[0], mem.held[1]);
+    st.carry(g, st);
+    g.restore();
+  }
   g.shadowColor = 'rgba(8, 10, 30, .45)';
   g.shadowBlur = 10 * dpr;
   g.shadowOffsetY = 4 * dpr;
-  // The sleeve, all the way off the screen.
-  paintSleeve(g, pose);
+  // The arm, from a little way under the cuff down to the shoulder.
+  paintArm(g, cx + ux * 16 * k, cy + uy * 16 * k, -ux, -uy, rx, ry, CUFF * 0.9 * k, CUFF * 1.15 * k, 10 * k);
+  g.translate(cx, cy);
+  g.rotate(turn);
+  g.scale(kx * P.k, ky * P.k);
+  g.translate(-P.cuff[0], -P.cuff[1]);
   // Now and then the picture slips, like a tape that is worn.
   if (!calm() && now % 1900 < 70) {
     const cuts = [0, 0.4, 0.57, 1];
     const shift = [0, 24, -12];
     for (let n = 0; n < 3; n++) {
-      const [top, bottom] = [cuts[n] * p.h, cuts[n + 1] * p.h];
-      g.drawImage(img, 0, top, p.w, bottom - top, shift[n], top, p.w, bottom - top);
+      const [top, bottom] = [cuts[n] * P.h, cuts[n + 1] * P.h];
+      g.drawImage(P.img, P.x, P.y + top, P.w, bottom - top, shift[n], top, P.w, bottom - top);
     }
-  } else g.drawImage(img, 0, 0, p.w, p.h);
+  } else g.drawImage(P.img, P.x, P.y, P.w, P.h, 0, 0, P.w, P.h);
   g.restore();
 }
 
-/**
- * Where a hand in this pose, turned by `a`, starts so that it slides in along its own arm from off the screen
- * to (x, y), and where it goes back out.
- */
-function offscreen(pose, a, x, y) {
-  const turn = HANDS[pose].arm + a;
-  const far = Math.hypot(innerWidth, innerHeight) * 0.75;
-  return { x: x + Math.cos(turn) * far, y: y + Math.sin(turn) * far };
+/** How far the hand leans: into a move as it starts, the fingers trailing, and swinging back past straight after. */
+function sway(mem, x, y, now) {
+  const dt = now - (mem.t || 0);
+  if (!mem.t || dt > 150 || Math.hypot(x - mem.x, y - mem.y) > 240) Object.assign(mem, { lean: 0, v: 0 });
+  else if (dt > 0) {
+    const want = clamp((-(x - mem.x) / dt) * 0.22, -0.4, 0.4);
+    for (let left = dt; left > 0; left -= 16) {
+      const step = Math.min(16, left);
+      mem.v += ((want - mem.lean) * 0.0004 - mem.v * 0.024) * step;
+      mem.lean += mem.v * step;
+    }
+  }
+  Object.assign(mem, { t: now, x, y });
+  return calm() ? 0 : mem.lean;
 }
 
-/** A block for the hand to carry: `cells` are its squares as [x, y] from its middle, in squares; st.size is a square. */
-const blockArt = (color, effect, cells, dpr) => (g, st) => {
-  const size = st.size;
-  const art = square({ c: color, g: effect }, size * dpr);
-  const a = g.globalAlpha;
-  g.globalAlpha = a * 0.25;
-  g.fillStyle = INK;
-  for (const [dx, dy] of cells) { g.beginPath(); g.roundRect((dx - 0.5) * size + size * 0.1, (dy - 0.5) * size + size * 0.32, size, size, size * 0.2); g.fill(); }
-  g.globalAlpha = a;
-  for (const [dx, dy] of cells) g.drawImage(art, (dx - 0.5) * size, (dy - 0.5) * size, size, size);
+/**
+ * A block for the hand to carry: `cells` are its squares as [x, y] from its middle, in squares; st.size is a
+ * square. The higher it is lifted (st.lift), the bigger it looks and the further off its shadow falls.
+ */
+const blockArt = (color, effect, cells, dpr) => {
+  const [xs, ys] = [cells.map((c) => c[0]), cells.map((c) => c[1])];
+  const [hw, hh] = [(Math.max(...xs) - Math.min(...xs) + 1) / 2, (Math.max(...ys) - Math.min(...ys) + 1) / 2];
+  const draw = (g, st) => {
+    const lift = st.lift || 0;
+    const size = st.size * (1 + lift * 0.08);
+    const art = square({ c: color, g: effect }, size * dpr);
+    const a = g.globalAlpha;
+    g.globalAlpha = a * (0.25 - lift * 0.07);
+    g.fillStyle = INK;
+    const [ox, oy] = [size * (0.1 + lift * 0.12), size * (0.32 + lift * 0.3)];
+    for (const [dx, dy] of cells) { g.beginPath(); g.roundRect((dx - 0.5) * size + ox, (dy - 0.5) * size + oy, size, size, size * 0.2); g.fill(); }
+    g.globalAlpha = a;
+    for (const [dx, dy] of cells) g.drawImage(art, (dx - 0.5) * size, (dy - 0.5) * size, size, size);
+  };
+  /** How far it reaches from its middle, across and down, at st.size. */
+  draw.ext = (st) => [hw * st.size, hh * st.size];
+  return draw;
 };
 
 /** A boss's sticker for the hand to carry, st.size wide. */
-const stickerArt = (id) => (g, st) => {
-  const img = stickerImage(id);
-  if (!img.complete || !img.naturalWidth) return;
-  const w = st.size;
-  const h = (w * img.naturalHeight) / img.naturalWidth;
-  g.drawImage(img, -w / 2, -h / 2, w, h);
+const stickerArt = (id) => {
+  const tall = () => { const img = stickerImage(id); return img.naturalWidth ? img.naturalHeight / img.naturalWidth : 1; };
+  const draw = (g, st) => {
+    const img = stickerImage(id);
+    if (!img.complete || !img.naturalWidth) return;
+    const w = st.size * (1 + (st.lift || 0) * 0.08);
+    g.drawImage(img, -w / 2, (-w * tall()) / 2, w, w * tall());
+  };
+  draw.ext = (st) => [st.size / 2, (st.size * tall()) / 2];
+  return draw;
 };
 
 /** The dark that falls over everything when the lights go out. */
@@ -433,7 +540,7 @@ function paintVeil(g, st) {
 // ================================================================ his handprint
 
 /**
- * His handprint, `size` wide around (x, y): the painted palm pressed into a patch of fog on the glass (hand.js
+ * His handprint, `size` wide around (x, y): the painted hand's outline in a patch of fog on the glass (hand.js
  * draws it). `seed` keeps each one the same every time; `k` is the canvas's pixels to a CSS pixel.
  */
 export function paintPrint(g, x, y, size, turn, alpha, seed, k = Math.min(3, window.devicePixelRatio || 1)) {
@@ -456,8 +563,14 @@ function him(play) {
   let c = cast.get(play);
   if (!c) {
     loadHands();
-    const draw = (g, st, now) => drawHand(g, st, now, play.fx.dpr);
-    c = { hand: new Actor(play.fx, draw), palm: new Actor(play.fx, draw), glass: new Glass(play.fx), veil: new Actor(play.fx, paintVeil, false) };
+    // Each hand keeps how it was moving, so it can lean into a move.
+    const hand = () => {
+      const one = new Actor(play.fx, null);
+      one.mem = {};
+      one.paintIt = (g, st, now) => drawHand(g, st, now, play.fx.dpr, one.mem);
+      return one;
+    };
+    c = { hand: hand(), palm: hand(), glass: new Glass(play.fx), veil: new Actor(play.fx, paintVeil, false) };
     cast.set(play, c);
   }
   return c;
@@ -476,6 +589,26 @@ const dim = (on) => document.body.classList.toggle('dim', on);
 
 const handSize = (play) => clamp(play.css / 32, 1, 1.6);
 const pace = (play) => play.seq.speed || 1;
+
+/** His shoulder, off the bottom of the screen, for a hand going to x: a little right of the middle, for his right hand. */
+const shoulder = (x) => ({ rx: innerWidth * 0.56 + (x - innerWidth / 2) * 0.3, ry: innerHeight + clamp(innerHeight * 0.32, 200, 420) });
+
+/**
+ * Where a hand going to (x, y) waits out of sight, and goes back to: on the way from there down to the shoulder,
+ * low enough that nothing shows. `tall` is how far it, and what it holds, reach up above (x, y).
+ */
+function below(x, y, { rx, ry }, tall) {
+  const low = innerHeight + tall + 30;
+  const t = (low - y) / Math.max(1, ry - y);
+  return { x: x + (rx - x) * t, y: low };
+}
+
+/** The same for a hand that comes down from a shoulder above the screen: `tall` is how far it reaches below (x, y). */
+function above(x, y, { rx, ry }, tall) {
+  const high = -tall - 30;
+  const t = (y - high) / Math.max(1, y - ry);
+  return { x: x + (rx - x) * t, y: high };
+}
 
 /** The glass over the board: words go in its middle. */
 function onBoard(play, glass) {
@@ -638,37 +771,44 @@ export function someone(play) {
 }
 
 /**
- * His move: the hand reaches in along its arm from the top right, grips a block in the tray from above, carries it
- * up and drops it where he likes, and goes back the way it came.
+ * His move: the hand comes up from below, flat, opens its fingers over a block in the tray and closes its fist on
+ * it, lifts it off the glass, carries it to where he likes, sets it down, lets go and goes back down.
  */
 export function myTurn(play, e) {
   const { hand } = him(play);
   const dpr = play.fx.dpr;
+  const q = pace(play);
+  const s = handSize(play);
   const [rows, cols] = [e.cells.map(rowOf), e.cells.map(colOf)];
   const [mr, mc] = [(Math.min(...rows) + Math.max(...rows) + 1) / 2, (Math.min(...cols) + Math.max(...cols) + 1) / 2];
   const art = blockArt(e.color, e.effect, e.cells.map((i) => [colOf(i) + 0.5 - mc, rowOf(i) + 0.5 - mr]), dpr);
-  const turn = 0.08;
-  let to = null;
-  play.step(560, (fast) => {
+  /** How far the block and the open fingers reach up past the block's middle. */
+  const tall = (size) => art.ext({ size })[1] + 130 * UNIT * s;
+  let [from, to, arm] = [null, null, null];
+  play.step(600, (fast) => {
     if (fast) return;
-    const [x, y] = play.slotCenter(e.slot);
-    const s = handSize(play);
-    hand.set({ ...offscreen('grip', turn, x, y), a: turn, s, pose: 'grip', pinch: 0, alpha: 1, wave: 0, size: play.traySize() / play.dpr, carry: null })
-      .to({ x, y, a: turn - 0.04 }, 560 / pace(play), 'out');
+    from = play.slotCenter(e.slot);
+    const [x, y] = from;
+    const size = play.traySize() / play.dpr;
+    arm = shoulder(x);
+    hand.set({ ...below(x, y, arm, tall(size)), ...arm, s, orbit: 0, pose: frames(q, [0, 1], [330, 2], [500, 3]), pin: GRIP, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, size, carry: null, aim: art })
+      .to({ x, y }, 600 / q, 'back');
     sound.creak();
   });
   play.step(170, (fast) => {
     play.view.tray[e.slot] = null;
     if (fast) return;
-    hand.set({ carry: art }).to({ pinch: 1 }, 90 / pace(play)).to({ pinch: 0.55 }, 80 / pace(play));
-    sound.pick();
-  });
-  play.step(620, (fast) => {
-    if (fast) return;
+    // The fist closes on it with a squeeze, and it comes up off the glass, the fist leaning back from where it goes.
     const spots = e.cells.map((i) => play.spot(i));
     const [xs, ys] = [spots.map((p) => p[0]), spots.map((p) => p[1])];
     to = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
-    hand.to({ x: to[0], y: to[1], a: turn + 0.05, size: play.css }, 620 / pace(play), 'inout');
+    const lifted = to[0] >= (from ? from[0] : to[0]) ? 5 : 6;
+    hand.set({ carry: art, pose: frames(q, [0, 4], [90, lifted]) }).to({ sq: 0.1 }, 90 / q, 'out').to({ sq: 0, lift: 1 }, 80 / q, 'out');
+    sound.pick();
+  });
+  play.step(620, (fast) => {
+    if (fast || !to) return;
+    hand.to({ x: to[0], y: to[1], size: play.css }, 500 / q, 'inout').to({ lift: 0, sq: 0.08, pose: 4 }, 110 / q, 'in');
   });
   play.step(220, (fast) => {
     for (const i of e.cells) {
@@ -676,7 +816,8 @@ export function myTurn(play, e) {
       if (!fast) play.start('drop', i, 380);
     }
     if (fast) { hand.stop(); return; }
-    hand.set({ carry: null }).to({ pinch: 0, y: (to?.[1] ?? innerHeight / 2) - 12 }, 220 / pace(play), 'out');
+    // It lets go: the fingers spring open, and relax.
+    hand.set({ carry: null, pose: frames(q, [0, 7], [110, 8]) }).to({ sq: -0.04 }, 110 / q, 'out').to({ sq: 0 }, 110 / q, 'inout');
     const n = e.cells.length;
     play.waves.push({ x: mc, y: mr, t0: performance.now(), power: 0.1 + n * 0.035 });
     sound.place(n);
@@ -684,28 +825,40 @@ export function myTurn(play, e) {
   });
   play.step(480, (fast) => {
     if (fast) { hand.stop(); return; }
-    const [x, y] = to ? [to[0], to[1] - 12] : [innerWidth / 2, innerHeight / 2];
-    hand.to({ ...offscreen('grip', turn + 0.1, x, y), a: turn + 0.1 }, 480 / pace(play), 'in', 'hide');
+    const [x, y] = to || [innerWidth / 2, innerHeight / 2];
+    hand.to({ ...below(x, y, arm || shoulder(x), tall(play.css)) }, 470 / q, 'in', 'hide');
   });
 }
 
-/** His handprint: a palm slaps the glass and leaves fog behind. */
+/**
+ * His handprint: a hand comes up from below raised high, so a little bigger, winds up, comes down with its fingers
+ * spread and slaps the board flat, holds it down, peels off and goes back down, and the fog it leaves stays. It
+ * lands right on its print, the same size and turned the same way.
+ */
 export function handprint(play, e) {
   const { palm } = him(play);
-  play.step(600, (fast) => {
+  const hit = 470; // when the hand meets the glass
+  play.step(900, (fast) => {
     const now = performance.now();
-    play.view.print = { ...e, t0: fast ? 0 : now + 150 / pace(play), gone: 0 };
+    const q = pace(play);
+    play.view.print = { ...e, t0: fast ? 0 : now + hit / q, gone: 0 };
     if (fast) return;
     const [x0, y0] = play.spot(e.at);
     const [x, y] = [x0 + (e.size / 2 - 0.5) * play.css, y0 + (e.size / 2 - 0.5) * play.css];
-    // The palm is just the size of the print it leaves, and lands right on it.
-    const s = (e.size * play.css * PRINT_SIZE * 0.9) / (452 * UNIT);
-    palm.set({ x, y, a: printTurn(e.at), s: s * 1.7, pose: 'slap', pinch: 0, alpha: 0, wave: 0, carry: null })
-      .to({ s, alpha: 1 }, 150 / pace(play), 'in')
-      .to({ s: s * 0.97 }, 110 / pace(play))
-      .to({ s: s * 0.84, alpha: 0 }, 340 / pace(play), 'out', 'hide');
-    play.until = now + 1000;
-    setTimeout(() => { if (!play.root.hidden) { sound.slap(); play.punch(4); buzz.go(30); } }, 150 / pace(play));
+    const s = printScale(e.size * play.css * PRINT_SIZE);
+    const arm = shoulder(x);
+    const turn = printTurn(e.at) - (Math.atan2(arm.ry - y, arm.rx - x) - Math.PI / 2);
+    const away = below(x, y, arm, 220 * UNIT * s * 1.3);
+    palm.set({ ...away, ...arm, s: s * 1.25, orbit: 0, pose: frames(q, [0, 9], [250, 10], [380, 11], [470, 12], [520, 13], [750, 14], [920, 15]), pin: PALM, a: turn, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null })
+      .to({ x, y: y + play.css * 0.6, s: s * 1.22, a: turn - 0.05 }, 250 / q, 'out')
+      .to({ y: y + play.css * 0.9, s: s * 1.32, a: turn - 0.12 }, 130 / q, 'inout')
+      .to({ y, s: s * 1.03, a: turn }, 90 / q, 'in')
+      .to({ s, sq: 0.06 }, 50 / q, 'out')
+      .to({ sq: 0 }, 230 / q, 'out')
+      .to({ s: s * 1.08, y: y + play.css * 0.35 }, 170 / q, 'inout')
+      .to({ ...away, s: s * 1.2 }, 330 / q, 'in', 'hide');
+    play.until = now + 1300 / q;
+    setTimeout(() => { if (!play.root.hidden) { sound.slap(); play.punch(4); buzz.go(30); } }, hit / q);
   });
 }
 
@@ -735,8 +888,8 @@ export function dawn(play) {
 }
 
 /**
- * The goal is reached: the hand brings the King's sticker back, comes up again to wave, types "good game." and
- * goes. The King wakes up confused. It all happens once a level.
+ * The goal is reached: the hand brings the King's sticker back, pinched between finger and thumb, presses it into
+ * place, comes up again to wave, types "good game." and goes. The King wakes up confused. It happens once a level.
  */
 export function won(play) {
   if (play.popped) return;
@@ -748,45 +901,57 @@ export function won(play) {
   saveMeta();
   const { hand, palm, glass } = him(play);
   const bar = play.node.bossbar;
-  let spot = null;
+  const art = stickerArt(play.run.boss.id);
+  const q = pace(play);
+  const size = handSize(play);
+  const tall = 22 + 170 * UNIT * size;
+  let [spot, arm] = [null, null];
   play.step(760, (fast) => {
     if (fast) return;
     const blank = $('.blank', bar);
     spot = blank ? middle(blank) : [innerWidth / 2, 120];
-    const s = handSize(play);
-    hand.set({ ...offscreen('grip', 0.1, spot[0], spot[1]), a: 0.1, s, pose: 'grip', pinch: 0.55, alpha: 1, wave: 0, size: 48, carry: stickerArt(play.run.boss.id) })
-      .to({ x: spot[0], y: spot[1], a: 0, size: 36 }, 760 / pace(play), 'out');
+    arm = shoulder(spot[0]);
+    hand.set({ ...below(spot[0], spot[1], arm, tall), ...arm, s: size, orbit: 0, pose: frames(q, [0, 26], [600, 25]), pin: PINCH, a: 0, sq: 0, lift: 1, alpha: 1, wave: 0, size: 44, carry: art, aim: art })
+      .to({ x: spot[0], y: spot[1], size: 36 }, 680 / q, 'out')
+      .to({ lift: 0 }, 80 / q, 'in');
   });
   play.step(240, (fast) => {
     kingBar(play, '');
     if (fast) { hand.stop(); return; }
-    hand.set({ carry: null }).to({ pinch: 0, y: (spot?.[1] ?? 120) - 10 }, 240 / pace(play));
+    // Two fingers press it down, and the hand lets go. The pin stays at the pinch, so the hand moves by as much as
+    // the pressing fingertips are from there, and they land on the sticker's middle.
+    const [x, y] = spot || [innerWidth / 2, 120];
+    const k = size * UNIT;
+    const [dx, dy] = [(TIP[0] - PINCH[0]) * k, (TIP[1] - PINCH[1]) * k];
+    hand.set({ carry: null, pose: frames(q, [0, 27], [150, 8]) }).to({ x: x - dx, y: y - dy - 18, sq: 0.12 }, 70 / q, 'out').to({ sq: 0 }, 170 / q, 'out');
     bump($('.sticker', bar), 1.3, 300);
     sound.land();
   });
   play.step(420, (fast) => {
     if (fast) { hand.stop(); return; }
-    const [x, y] = spot ? [spot[0], spot[1] - 10] : [innerWidth / 2, 110];
-    hand.to({ ...offscreen('grip', 0.06, x, y), a: 0.06 }, 420 / pace(play), 'in', 'hide');
+    const [x, y] = spot || [innerWidth / 2, 110];
+    hand.to({ ...below(x, y, arm || shoulder(x), tall) }, 420 / q, 'in', 'hide');
   });
   const per = calm() ? 0 : 90;
+  let away = null;
   play.step(1650, (fast) => {
     if (fast) { palm.stop(); glass.stop(); return; }
     const box = play.node.board.getBoundingClientRect();
-    const s = handSize(play);
     // Placed by the wrist, so the palm is a little over the board's bottom edge.
     const [x, y] = [box.left + box.width * 0.72, box.bottom + play.css * 0.9];
-    palm.set({ x: x + 30, y: innerHeight + 220, a: -0.1, s, pose: 'wave', pinch: 0, alpha: 1, wave: 0, carry: null })
-      .to({ x, y, a: 0 }, 420 / pace(play), 'out')
-      .to({ wave: 1 }, 200 / pace(play))
-      .to({ wave: 1 }, 700 / pace(play))
-      .to({ wave: 0 }, 200 / pace(play));
-    onBoard(play, glass).type('good game.', per / pace(play)).wait(900 / pace(play));
+    const up = shoulder(x);
+    away = { ...below(x, y, up, 440 * UNIT * size), a: 0.14 };
+    palm.set({ ...away, ...up, s: size, orbit: 0, pose: 29, pin: null, a: 0.12, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null })
+      .to({ x, y, a: -0.06 }, 460 / q, 'back')
+      .to({ wave: 1, a: 0 }, 200 / q)
+      .to({ wave: 1 }, 700 / q)
+      .to({ wave: 0 }, 200 / q);
+    onBoard(play, glass).type('good game.', per / q).wait(900 / q);
   });
   play.step(560, (fast) => {
     if (fast) { palm.stop(); glass.stop(); return; }
-    palm.to({ y: innerHeight + 260, a: 0.12 }, 520 / pace(play), 'in', 'hide');
-    glass.fade(420 / pace(play));
+    palm.to(away || { y: innerHeight + 260 }, 520 / q, 'in', 'hide');
+    glass.fade(420 / q);
   });
   play.step(900, (fast) => {
     kingBar(play, dazedLine(play.run));
@@ -797,21 +962,39 @@ export function won(play) {
 }
 
 /** Out of trays in his fight: GAME OVER turns into his words, and the hand sweeps the board clean. */
+/**
+ * Out of trays in his fight: GAME OVER turns into his words, with a thumbs down from above, and the hand sweeps the
+ * board clean.
+ */
 export function lost(play) {
   const s = story();
   s.lost++;
   saveMeta();
-  const { hand, glass } = him(play);
+  const { hand, palm, glass } = him(play);
   const quick = calm() ? 0 : 1;
+  const q = pace(play);
   const last = `that’s ${s.lost} for me.`;
   play.step(1600, (fast) => {
     if (fast) return;
     sound.lose();
-    onBoard(play, glass).type('GAME OVER', (55 * quick) / pace(play)).wait(560 / pace(play)).erase((42 * quick) / pace(play));
+    onBoard(play, glass).type('GAME OVER', (55 * quick) / q).wait(560 / q).erase((42 * quick) / q);
+    // The thumbs down is his thumbs up, upside down: his arm comes down from the top of the screen.
+    const box = play.node.board.getBoundingClientRect();
+    const size = handSize(play);
+    const [x, y] = [box.left + box.width * 0.76, box.top + box.height * 0.12];
+    const top = { rx: innerWidth * 0.64, ry: -clamp(innerHeight * 0.32, 200, 420) };
+    const away = above(x, y, top, 230 * UNIT * size);
+    palm.set({ ...away, ...top, s: size, orbit: 0, pose: 38, pin: THUMB, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null })
+      .to({ x, y }, 420 / q, 'back')
+      .to({ y: y + 12 }, 110 / q, 'out')
+      .to({ y }, 150 / q, 'inout')
+      .to({ y: y + 12 }, 110 / q, 'out')
+      .to({ y }, 150 / q, 'inout')
+      .to(away, 360 / q, 'in', 'hide');
   });
   play.step(1100, (fast) => {
     if (fast) return;
-    glass.type('my turn.', (115 * quick) / pace(play));
+    glass.type('my turn.', (115 * quick) / q);
   });
   play.step(1400, (fast) => {
     const board = play.view.board.slice();
@@ -819,16 +1002,26 @@ export function lost(play) {
     const left = play.view.tray.map((id, slot) => (id == null ? null : slot)).filter((slot) => slot !== null);
     play.view.tray = play.view.tray.map(() => null);
     play.swept = true;
-    if (fast) { hand.stop(); return; }
+    if (fast) { hand.stop(); palm.stop(); return; }
     for (const slot of left) play.fx.cubes(...play.slotCenter(slot), 20, 4, 5, 0.7);
+    // The arm swings across the board from a shoulder off the bottom right, the hand on its edge pushing everything
+    // off. Each square goes as the hand gets to it.
     const box = play.node.board.getBoundingClientRect();
-    const s = handSize(play) * 1.1;
-    hand.set({ x: box.right + 140, y: box.top + box.height * 0.58, a: -Math.PI / 2, s, pose: 'reach', pinch: 0, alpha: 1, wave: 0, carry: null })
-      .to({ x: box.left - 200, y: box.top + box.height * 0.46 }, 1150 / pace(play), 'inout', 'hide');
+    const arm = { rx: innerWidth + 40, ry: innerHeight + clamp(innerHeight * 0.5, 300, 520) };
+    const [mx, my] = [box.left + box.width / 2, box.top + box.height * 0.6];
+    const orbit = Math.hypot(mx - arm.rx, my - arm.ry);
+    const mid = Math.atan2(my - arm.ry, mx - arm.rx);
+    const span = (box.width / 2 + 170) / orbit;
+    const [from, until, ms] = [mid + span, mid - span * 1.1, 1150 / q];
+    hand.set({ ...arm, orbit, ang: from, s: handSize(play) * 1.1, pose: frames(q, [0, 17], [250, 18], [520, 19], [880, 20]), pin: SWEEP, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null })
+      .to({ ang: until }, ms, 'inout', 'hide');
+    const reached = (x) => {
+      for (let t = 0; t < ms; t += 8) if (arm.rx + Math.cos(from + (until - from) * EASE.inout(t / ms)) * orbit <= x + 30) return t;
+      return ms;
+    };
     board.forEach((cell, i) => {
       if (!cell) return;
-      const wait = ((play.map.w - colOf(i)) / play.map.w) * (900 / pace(play));
-      play.start('sweep', i, 700, { wait, cell, spin: -rnd(0.4, 1.3) });
+      play.start('sweep', i, 700, { wait: reached(play.spot(i)[0]), cell, spin: -rnd(0.4, 1.3) });
     });
     sound.sweep();
     buzz.go([20, 40, 20]);
@@ -836,16 +1029,16 @@ export function lost(play) {
   const per = 85 * quick;
   play.step(sayTime(['my turn.', last], per, 900) + 520, (fast) => {
     if (fast) { glass.stop(); return; }
-    glass.erase(34 / pace(play)).type(last, per / pace(play)).wait(900 / pace(play)).fade(420 / pace(play));
+    glass.erase(34 / q).type(last, per / q).wait(900 / q).fade(420 / q);
   });
 }
 
 // ================================================================ the boss screen of his fight
 
 /**
- * The boss screen of his fight. The map's champion starts to speak and is cut off, with its music, someone knocks on
- * the glass twice, and a hand takes the champion's sticker away. Its name and moves scramble, and only then can the
- * level start.
+ * The boss screen of his fight. The map's champion starts to speak and is cut off, with its music, a fist knocks on
+ * the glass twice, then opens, takes hold of the champion's sticker and pulls it away. Its name and moves scramble,
+ * and only then can the level start.
  */
 export function takeover(app, cover) {
   const { hand } = him(app.play);
@@ -878,9 +1071,29 @@ export function takeover(app, cover) {
     bubble?.remove();
     t = again ? 900 : 1150;
   }
-  // Two knocks on the glass.
-  for (const k of [0, 1]) {
-    later(t + k * 380, () => {
+  // His fist comes up from below in front of the champion and knocks on the glass twice. It is placed all along by
+  // where it will hold the champion; its knuckles are a little off that.
+  const size = clamp(innerWidth / 300, 1.1, 1.6);
+  const k = UNIT * size;
+  let [grab, arm, tall] = [null, null, 0];
+  if (!quick) {
+    later(t - 460, () => {
+      const [x, y] = middle(king);
+      arm = shoulder(x);
+      const [kx, ky] = [x - (KNOCK[0] - GRAB[0]) * k, y + 24 - (KNOCK[1] - GRAB[1]) * k];
+      const poses = [[0, 31], [460, 32], [540, 31], [840, 32], [920, 31], [1240, 21], [1640, 22], [1740, 23], [1960, 24]];
+      hand.set({ ...below(kx, ky, arm, 140 * k), ...arm, s: size, orbit: 0, pose: poses, pin: GRAB, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null })
+        .to({ x: kx, y: ky + 26 }, 420, 'out')
+        .to({ y: ky }, 40, 'in')
+        .to({ y: ky + 26 }, 240, 'out')
+        .to({ y: ky + 26 }, 100)
+        .to({ y: ky }, 40, 'in')
+        .to({ y: ky + 34 }, 320, 'out');
+      sound.creak();
+    });
+  }
+  for (const n of [0, 1]) {
+    later(t + n * 380, () => {
       scratch();
       sound.knock();
       buzz.go(40);
@@ -890,40 +1103,37 @@ export function takeover(app, cover) {
       app.fx.ring(x, y + 30, 30, 170, { width: 6, color: 'rgba(225, 230, 245, .55)', life: 0.5 });
     });
   }
-  t += 380 + 560;
+  t += 380; // the second knock
   if (!quick) {
-    // A hand reaches in from the top right and takes the champion away.
-    let grab = null;
-    later(t, () => {
+    // Then the fist opens wide, reaches for the champion's lower half, takes hold and pulls it down out of sight.
+    later(t + 380, () => {
+      const box = king.getBoundingClientRect();
       const [x, y] = middle(king);
-      const s = clamp(innerWidth / 300, 1.1, 1.6);
-      grab = [x, y + 6];
-      hand.set({ ...offscreen('grip', 0.08, x, y + 6), a: 0.08, s, pose: 'grip', pinch: 0, alpha: 1, wave: 0, carry: null })
-        .to({ x, y: y + 6, a: 0.02 }, 650, 'out');
-      sound.creak();
+      [grab, tall] = [[x, y + box.height * 0.18], box.height];
+      arm ||= shoulder(x);
+      hand.to({ x: grab[0], y: grab[1] }, 520, 'inout');
     });
-    t += 680;
-    later(t, () => {
-      hand.to({ pinch: 1 }, 100).to({ pinch: 0.55 }, 80);
+    later(t + 900, () => {
+      hand.to({ sq: 0.1 }, 100, 'out').to({ sq: 0 }, 80, 'out');
       sound.pick();
       king.style.animation = 'none';
+      king.style.zIndex = '3'; // dragged down in front of his name and his tricks, still under the hand
     });
-    t += 220;
-    later(t, () => {
+    later(t + 1120, () => {
       if (!grab) return;
-      hand.to({ ...offscreen('grip', 0.14, grab[0], grab[1]), a: 0.14 }, 720, 'in', 'hide');
-      const [x0, y0] = grab;
+      hand.to({ ...below(grab[0], grab[1], arm, tall * 0.6) }, 720, 'in', 'hide');
+      const [h0, tilt0] = [hand.mem.held || grab, hand.mem.tilt || 0];
       const follow = () => {
-        const st = hand.at();
-        if (!st || !live()) return;
-        king.style.translate = `${st.x - x0}px ${st.y - y0}px`;
-        king.style.rotate = `${st.a * 57}deg`;
+        if (!hand.at() || !live()) return;
+        const held = hand.mem.held || h0;
+        king.style.translate = `${held[0] - h0[0]}px ${held[1] - h0[1]}px`;
+        king.style.rotate = `${((hand.mem.tilt || 0) - tilt0) * 57}deg`;
         requestAnimationFrame(follow);
       };
       follow();
     });
-    t += 760;
-  }
+    t += 1120 + 760;
+  } else t += 560;
   // His name and his tricks fall apart.
   later(t, () => {
     king.style.visibility = 'hidden';
@@ -973,8 +1183,8 @@ export function titleMark(root) {
   mark.setAttribute('aria-hidden', 'true');
   mark.width = mark.height = Math.round(size * dpr);
   root.append(mark);
-  // The print is made from the painted palm, so it waits for that picture.
-  handReady('slap').then(() => {
+  // The print is made from the painted hand, so it waits for that picture.
+  handReady(13).then(() => {
     const g = mark.getContext('2d');
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, size, size);
@@ -1027,7 +1237,7 @@ export function fillPage(root) {
     paintPrint(g, w * 0.78, h * 0.42, Math.min(w, h) * 1.05, 0.4, 0.42, 3);
   };
   // The painted page once it, the letters and the palm have loaded; the plain one if the picture cannot be had.
-  Promise.all([paper.decode(), document.fonts?.ready, handReady('slap')]).then(draw, draw);
+  Promise.all([paper.decode(), document.fonts?.ready, handReady(13)]).then(draw, draw);
 }
 
 // The torn page (img/scenery/tornpage.webp, 1400 × 326): its torn top and bottom keep their shape, and the

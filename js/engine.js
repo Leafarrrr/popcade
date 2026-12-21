@@ -35,8 +35,9 @@ export function newRun(opts = {}) {
     difficulty: opts.difficulty || 1,     // the number of the token it is played with
     // Not 0 on a haunted map with the Gold Token: someone else takes the last fight. It is the number of that
     // fight, counted over every map (`opts.fight`), which decides how strong he is. The first is always on Classic.
-    demo: HAUNTED.includes(map.id) && tokenSum(opts.difficulty || 1, 'tricks') > 0 ? Math.max(1, opts.fight || 1) : 0,
-    ...(opts.test ? { test: opts.test } : {}), // a run from the test panel: { tiny, at, crowns }, kept out of the records
+    // A test run that asks for a boss fights that boss, the champion included, and he keeps out of it.
+    demo: HAUNTED.includes(map.id) && tokenSum(opts.difficulty || 1, 'tricks') > 0 && !opts.test?.boss ? Math.max(1, opts.fight || 1) : 0,
+    ...(opts.test ? { test: opts.test } : {}), // a run from the test panel: { tiny, at, crowns, boss }, kept out of the records
     rng: {
       bag: hash(`${seed}:bag`), luck: hash(`${seed}:luck`),
       shop: hash(`${seed}:shop`), fate: hash(`${seed}:fate`),
@@ -137,7 +138,9 @@ function chooseBoss(run) {
       run.metBosses = [];
       pool = BOSSES.filter((p) => p.from <= stage);
     }
-    const id = pick(run, 'fate', pool).id;
+    // The test panel can ask for the boss of a test run's first stage.
+    const asked = stage === run.test?.at?.[0] && BOSS[run.test.boss] ? run.test.boss : null;
+    const id = asked || pick(run, 'fate', pool).id;
     run.metBosses.push(id);
     run.boss = { id, quirks: [id] };
     // After the last stage every boss is twice the trouble.
