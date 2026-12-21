@@ -161,7 +161,7 @@ export class Shop {
     const colors = CARD[kind]?.colors || colorsOf(o.id);
     const label = kind === 'tile' ? buildTag(TILE[o.id]) : `<i class="what">${CARD[kind].what}</i>`;
     const pic = kind === 'tile' || kind === 'booster' ? sticker(o.id) : '';
-    return `<button class="item ${o.sold ? 'sold' : ''}" data-do="look" data-arg="card:${i}" aria-label="${it.name}, ${it.kind}, ${o.price} coins"><span class="sway" style="--d:${-i * 0.8}s"><span class="card ${look}" style="${colors}">${o.held ? '<i class="kept">Held</i>' : ''}<span class="face">${label}<span class="art${kind === 'tile' ? '' : ` fit ${kind}`}">${pic}</span><b>${it.name}</b></span></span></span>${tag(o.price, short)}</button>`;
+    return `<button class="item ${o.sold ? 'sold' : ''}" data-do="look" data-arg="card:${i}" aria-label="${it.name}, ${it.kind}, ${o.price} coins"><span class="sway" style="--d:${-i * 0.8}s"><span class="card ${look}" style="${colors}">${o.held ? '<i class="kept">Held</i>' : o.prize ? '<i class="kept prize">Prize</i>' : ''}<span class="face">${label}<span class="art${kind === 'tile' ? '' : ` fit ${kind}`}">${pic}</span><b>${it.name}</b></span></span></span>${tag(o.price, short)}</button>`;
   }
 
   paintDeck() {
@@ -198,7 +198,7 @@ export class Shop {
       if (card === 'pattern') { const lv = run.patterns[o.id]; return { name: PATTERN[o.id].name, kind: `Pattern: level ${lv} to ${lv + 1}`, cls: 'pat', text: this.tell('patterns', o.id), price: o.price }; }
       if (card === 'booster') return { name: BOOSTER[o.id].name, kind: 'Booster: one use', cls: 'boo', text: BOOSTER[o.id].text, price: o.price };
       const d = TILE[o.id];
-      return { name: d.name, kind: o.held ? 'Held for you' : '', cls: `t${d.tier}`, tags: buildTags(d, true, true), text: d.text({ n: d.n }), price: o.price };
+      return { name: d.name, kind: o.held ? 'Held for you' : o.prize ? 'The boss left it' : '', cls: `t${d.tier}`, tags: buildTags(d, true, true), text: d.text({ n: d.n }), price: o.price };
     }
     if (kind === 'power') { const d = POWER[run.offer.id]; return { name: d.name, kind: 'Blockprint: lasts the whole run', cls: 'power', text: d.text, price: E.powerPrice(run) }; }
     if (kind === 'pack') {

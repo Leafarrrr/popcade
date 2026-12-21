@@ -1,15 +1,15 @@
 // The last fight on a haunted map belongs to someone else: the cabinet's own player, the one who plays
-// the demo when nobody is at the controls. He is drawn in code, grey like an old recording: a hand that
-// reaches in from the edge of the screen, words he types on the glass in the cabinet's pixel letters,
-// and the handprints he leaves. The rules of his fight are in engine.js. This is how it looks, and what
-// he remembers.
+// the demo when nobody is at the controls. He is grey like an old recording: a hand that reaches in from the
+// edge of the screen (the user's painted gloves, in hand.js), words he types on the glass in the cabinet's
+// pixel letters, and the handprints he leaves. The rules of his fight are in engine.js. This is how it looks,
+// and what he remembers.
 import * as E from './engine.js';
 import { INK, square } from './art.js';
 import { CHAMP } from './champs.js';
 import { FINAL_BOSS, LAST_STAGE } from './content.js';
 import { calm, clamp, out, rnd } from './fx.js';
 import { sticker, stickerImage } from './icons.js';
-import { digits, paintCuff, paintHand, SPRITE } from './hand.js';
+import { HANDS, handPic, handReady, loadHands, paintSleeve, printArt, UNIT } from './hand.js';
 import { colOf, MAP, rowOf } from './maps.js';
 import * as music from './music.js';
 import { buzz, sound } from './sound.js';
@@ -353,55 +353,52 @@ class Glass {
 
 // ================================================================ his hand
 
-// How the hand looks is in hand.js, drawn to match the grey hands on the user's sheet. Here it is moved.
-
-const sprites = new Map();
-/** The hand in one pose, drawn once into a canvas SPRITE.w × SPRITE.h units. */
-function handSprite(curl, spread, palm, scale) {
-  const [c, s, k] = [Math.round(curl * 20) / 20, Math.round(spread * 10) / 10, Math.max(0.5, Math.round(scale * 10) / 10)];
-  const key = `${c}|${s}|${palm ? 1 : 0}|${k}`;
-  let sprite = sprites.get(key);
-  if (!sprite) {
-    sprite = paintHand(c, s, palm, k);
-    if (sprites.size > 200) sprites.clear();
-    sprites.set(key, sprite);
-  }
-  return sprite;
-}
+// How the hand looks is in hand.js: the user's four painted poses. Here it is moved.
 
 /**
- * Draws the hand on the effects layer. State: x, y (the grip point, in CSS pixels), a (turn: 0 is fingers up),
- * s (size), curl (0 open, 1 a fist), spread, palm (true when the palm faces out), alpha, wave (how hard it waves)
- * and carry (something it holds, drawn the right way up under its fingers).
+ * Draws the hand on the effects layer. State: pose (reach, grip, slap or wave), x, y (where its `at` point goes,
+ * in CSS pixels), a (turn from the pose as painted), s (size), alpha, wave (how hard it waves), pinch (0 to 1:
+ * it squeezes what it holds) and carry (something it holds, drawn the right way up under its fingers).
  */
 function drawHand(g, st, now, dpr) {
-  const { x, y, a = 0, s = 1, curl = 0.2, spread = 0.4, palm = false, alpha = 1, wave = 0 } = st;
+  const { x, y, a = 0, s = 1, pose = 'reach', alpha = 1, wave = 0, pinch = 0 } = st;
   if (alpha <= 0.01) return;
   g.save();
   g.translate(x, y);
   g.globalAlpha = alpha;
   st.carry?.(g, st);
+  const img = handPic(pose);
+  if (!img) { g.restore(); return; }
+  const p = HANDS[pose];
   g.rotate(a + wave * Math.sin(now / 105) * 0.34);
-  g.scale(s, s);
+  const k = s * UNIT * (1 - pinch * 0.06);
+  g.scale(k, k);
+  g.translate(-p.at[0], -p.at[1]);
   g.shadowColor = 'rgba(8, 10, 30, .45)';
   g.shadowBlur = 10 * dpr;
   g.shadowOffsetY = 4 * dpr;
   // The sleeve, all the way off the screen.
-  paintCuff(g, false);
-  const sprite = handSprite(curl, spread, palm, s * dpr);
-  const { w, h, x: gx, y: gy } = SPRITE;
+  paintSleeve(g, pose);
   // Now and then the picture slips, like a tape that is worn.
   if (!calm() && now % 1900 < 70) {
     const cuts = [0, 0.4, 0.57, 1];
-    const shift = [0, 6, -3];
-    for (let k = 0; k < 3; k++) {
-      const [top, bottom] = [cuts[k], cuts[k + 1]];
-      g.drawImage(sprite, 0, top * sprite.height, sprite.width, (bottom - top) * sprite.height, -gx + shift[k], -gy + top * h, w, (bottom - top) * h);
+    const shift = [0, 24, -12];
+    for (let n = 0; n < 3; n++) {
+      const [top, bottom] = [cuts[n] * p.h, cuts[n + 1] * p.h];
+      g.drawImage(img, 0, top, p.w, bottom - top, shift[n], top, p.w, bottom - top);
     }
-  } else g.drawImage(sprite, -gx, -gy, w, h);
-  g.shadowColor = 'transparent';
-  paintCuff(g, true);
+  } else g.drawImage(img, 0, 0, p.w, p.h);
   g.restore();
+}
+
+/**
+ * Where a hand in this pose, turned by `a`, starts so that it slides in along its own arm from off the screen
+ * to (x, y), and where it goes back out.
+ */
+function offscreen(pose, a, x, y) {
+  const turn = HANDS[pose].arm + a;
+  const far = Math.hypot(innerWidth, innerHeight) * 0.75;
+  return { x: x + Math.cos(turn) * far, y: y + Math.sin(turn) * far };
 }
 
 /** A block for the hand to carry: `cells` are its squares as [x, y] from its middle, in squares; st.size is a square. */
@@ -435,35 +432,19 @@ function paintVeil(g, st) {
 
 // ================================================================ his handprint
 
-/** A smudge of fog with a handprint in it, `size` wide around (x, y). `seed` keeps each one the same every time. */
-export function paintPrint(g, x, y, size, turn, alpha, seed) {
+/**
+ * His handprint, `size` wide around (x, y): the painted palm pressed into a patch of fog on the glass (hand.js
+ * draws it). `seed` keeps each one the same every time; `k` is the canvas's pixels to a CSS pixel.
+ */
+export function paintPrint(g, x, y, size, turn, alpha, seed, k = Math.min(3, window.devicePixelRatio || 1)) {
   if (alpha <= 0.01) return;
-  let n = (seed * 9301 + 49297) % 233280;
-  const next = () => { n = (n * 9301 + 49297) % 233280; return n / 233280; };
+  const art = printArt(size, seed, k);
+  const w = art.width / k;
   g.save();
   g.translate(x, y);
   g.rotate(turn);
-  for (let k = 0; k < 8; k++) {
-    const [ox, oy, r] = [(next() - 0.5) * 0.36 * size, (next() - 0.5) * 0.36 * size, (0.4 + next() * 0.2) * size];
-    const f = g.createRadialGradient(ox, oy, 0, ox, oy, r);
-    f.addColorStop(0, `rgba(222, 227, 240, ${0.5 * alpha})`);
-    f.addColorStop(0.62, `rgba(206, 213, 231, ${0.36 * alpha})`);
-    f.addColorStop(1, 'rgba(206, 213, 231, 0)');
-    g.fillStyle = f;
-    g.beginPath(); g.arc(ox, oy, r, 0, 7); g.fill();
-  }
-  // Where the hand pressed, the fog is thinner and greasy.
-  const u = size / 124;
-  g.globalAlpha = alpha * 0.5;
-  g.fillStyle = '#6e7690';
-  g.scale(u * 0.92, u * 0.92);
-  g.translate(0, 8);
-  g.beginPath(); g.roundRect(-27, -6, 54, 56, 18); g.fill();
-  for (const [fx, fy, t, len, w] of digits(0, 0.9, -1)) {
-    g.save(); g.translate(fx, fy); g.rotate(t);
-    g.beginPath(); g.roundRect(-w * 0.42, -len, w * 0.84, len * 0.8, w * 0.42); g.fill();
-    g.restore();
-  }
+  g.globalAlpha *= alpha;
+  g.drawImage(art, -w / 2, -w / 2, w, w);
   g.restore();
 }
 
@@ -474,6 +455,7 @@ const cast = new WeakMap();
 function him(play) {
   let c = cast.get(play);
   if (!c) {
+    loadHands();
     const draw = (g, st, now) => drawHand(g, st, now, play.fx.dpr);
     c = { hand: new Actor(play.fx, draw), palm: new Actor(play.fx, draw), glass: new Glass(play.fx), veil: new Actor(play.fx, paintVeil, false) };
     cast.set(play, c);
@@ -595,6 +577,10 @@ export function lamp(play, i, now) {
   return reached ? 'grey' : 'dark';
 }
 
+/** The print is a little bigger than the squares it hides, and each one leans its own way. */
+const PRINT_SIZE = 1.06;
+const printTurn = (at) => ((at * 37) % 29 - 14) / 60;
+
 /** Draws his handprint on the board, if there is one: it fades in, and fades out by itself. */
 export function drawPrint(play, g, now) {
   const mark = play.view.print;
@@ -607,7 +593,7 @@ export function drawPrint(play, g, now) {
   }
   const size = mark.size * cell;
   const [x, y] = [pad + (colOf(mark.at) + mark.size / 2) * cell, pad + (rowOf(mark.at) + mark.size / 2) * cell];
-  paintPrint(g, x, y, size * 1.06, ((mark.at * 37) % 29 - 14) / 60, alpha, mark.at + 1);
+  paintPrint(g, x, y, size * PRINT_SIZE, printTurn(mark.at), alpha, mark.at + 1, 1);
 }
 
 /** He arrives: the bulbs go out one by one, he types, and they come back on, grey. */
@@ -651,26 +637,30 @@ export function someone(play) {
   });
 }
 
-/** His move: the hand comes up from below, takes a block from the tray and puts it where he likes. */
+/**
+ * His move: the hand reaches in along its arm from the top right, grips a block in the tray from above, carries it
+ * up and drops it where he likes, and goes back the way it came.
+ */
 export function myTurn(play, e) {
   const { hand } = him(play);
   const dpr = play.fx.dpr;
   const [rows, cols] = [e.cells.map(rowOf), e.cells.map(colOf)];
   const [mr, mc] = [(Math.min(...rows) + Math.max(...rows) + 1) / 2, (Math.min(...cols) + Math.max(...cols) + 1) / 2];
   const art = blockArt(e.color, e.effect, e.cells.map((i) => [colOf(i) + 0.5 - mc, rowOf(i) + 0.5 - mr]), dpr);
+  const turn = 0.08;
   let to = null;
   play.step(560, (fast) => {
     if (fast) return;
     const [x, y] = play.slotCenter(e.slot);
     const s = handSize(play);
-    hand.set({ x: x + 40, y: innerHeight + 150 * s, a: 0.12, s, curl: 0.15, spread: 0.25, palm: false, alpha: 1, wave: 0, size: play.traySize() / play.dpr, carry: null })
-      .to({ x, y, a: 0.04, curl: 0.25 }, 560 / pace(play), 'out');
+    hand.set({ ...offscreen('grip', turn, x, y), a: turn, s, pose: 'grip', pinch: 0, alpha: 1, wave: 0, size: play.traySize() / play.dpr, carry: null })
+      .to({ x, y, a: turn - 0.04 }, 560 / pace(play), 'out');
     sound.creak();
   });
   play.step(170, (fast) => {
     play.view.tray[e.slot] = null;
     if (fast) return;
-    hand.set({ carry: art }).to({ curl: 0.62 }, 170 / pace(play));
+    hand.set({ carry: art }).to({ pinch: 1 }, 90 / pace(play)).to({ pinch: 0.55 }, 80 / pace(play));
     sound.pick();
   });
   play.step(620, (fast) => {
@@ -678,7 +668,7 @@ export function myTurn(play, e) {
     const spots = e.cells.map((i) => play.spot(i));
     const [xs, ys] = [spots.map((p) => p[0]), spots.map((p) => p[1])];
     to = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
-    hand.to({ x: to[0], y: to[1], a: -0.06, size: play.css }, 620 / pace(play), 'inout');
+    hand.to({ x: to[0], y: to[1], a: turn + 0.05, size: play.css }, 620 / pace(play), 'inout');
   });
   play.step(220, (fast) => {
     for (const i of e.cells) {
@@ -686,7 +676,7 @@ export function myTurn(play, e) {
       if (!fast) play.start('drop', i, 380);
     }
     if (fast) { hand.stop(); return; }
-    hand.set({ carry: null }).to({ curl: 0.12, spread: 0.7 }, 220 / pace(play));
+    hand.set({ carry: null }).to({ pinch: 0, y: (to?.[1] ?? innerHeight / 2) - 12 }, 220 / pace(play), 'out');
     const n = e.cells.length;
     play.waves.push({ x: mc, y: mr, t0: performance.now(), power: 0.1 + n * 0.035 });
     sound.place(n);
@@ -694,7 +684,8 @@ export function myTurn(play, e) {
   });
   play.step(480, (fast) => {
     if (fast) { hand.stop(); return; }
-    hand.to({ x: (to?.[0] ?? innerWidth / 2) + 40, y: innerHeight + 220, a: 0.14 }, 480 / pace(play), 'in', 'hide');
+    const [x, y] = to ? [to[0], to[1] - 12] : [innerWidth / 2, innerHeight / 2];
+    hand.to({ ...offscreen('grip', turn + 0.1, x, y), a: turn + 0.1 }, 480 / pace(play), 'in', 'hide');
   });
 }
 
@@ -707,9 +698,10 @@ export function handprint(play, e) {
     if (fast) return;
     const [x0, y0] = play.spot(e.at);
     const [x, y] = [x0 + (e.size / 2 - 0.5) * play.css, y0 + (e.size / 2 - 0.5) * play.css];
-    const s = handSize(play) * 1.3;
-    palm.set({ x, y: y + 20 * s, a: ((e.at * 37) % 29 - 14) / 60, s: s * 1.7, curl: 0, spread: 0.9, palm: true, alpha: 0, wave: 0, carry: null })
-      .to({ s, alpha: 0.95, y: y + 22 * s }, 150 / pace(play), 'in')
+    // The palm is just the size of the print it leaves, and lands right on it.
+    const s = (e.size * play.css * PRINT_SIZE * 0.9) / (452 * UNIT);
+    palm.set({ x, y, a: printTurn(e.at), s: s * 1.7, pose: 'slap', pinch: 0, alpha: 0, wave: 0, carry: null })
+      .to({ s, alpha: 1 }, 150 / pace(play), 'in')
       .to({ s: s * 0.97 }, 110 / pace(play))
       .to({ s: s * 0.84, alpha: 0 }, 340 / pace(play), 'out', 'hide');
     play.until = now + 1000;
@@ -762,27 +754,29 @@ export function won(play) {
     const blank = $('.blank', bar);
     spot = blank ? middle(blank) : [innerWidth / 2, 120];
     const s = handSize(play);
-    hand.set({ x: spot[0] - 30, y: -180 * s, a: Math.PI + 0.15, s, curl: 0.62, spread: 0.4, palm: false, alpha: 1, wave: 0, size: 48, carry: stickerArt(play.run.boss.id) })
-      .to({ x: spot[0], y: spot[1], a: Math.PI, size: 36 }, 760 / pace(play), 'out');
+    hand.set({ ...offscreen('grip', 0.1, spot[0], spot[1]), a: 0.1, s, pose: 'grip', pinch: 0.55, alpha: 1, wave: 0, size: 48, carry: stickerArt(play.run.boss.id) })
+      .to({ x: spot[0], y: spot[1], a: 0, size: 36 }, 760 / pace(play), 'out');
   });
   play.step(240, (fast) => {
     kingBar(play, '');
     if (fast) { hand.stop(); return; }
-    hand.set({ carry: null }).to({ curl: 0.15, spread: 0.8 }, 240 / pace(play));
+    hand.set({ carry: null }).to({ pinch: 0, y: (spot?.[1] ?? 120) - 10 }, 240 / pace(play));
     bump($('.sticker', bar), 1.3, 300);
     sound.land();
   });
   play.step(420, (fast) => {
     if (fast) { hand.stop(); return; }
-    hand.to({ y: -260, a: Math.PI - 0.1 }, 420 / pace(play), 'in', 'hide');
+    const [x, y] = spot ? [spot[0], spot[1] - 10] : [innerWidth / 2, 110];
+    hand.to({ ...offscreen('grip', 0.06, x, y), a: 0.06 }, 420 / pace(play), 'in', 'hide');
   });
   const per = calm() ? 0 : 90;
   play.step(1650, (fast) => {
     if (fast) { palm.stop(); glass.stop(); return; }
     const box = play.node.board.getBoundingClientRect();
     const s = handSize(play);
-    const [x, y] = [box.left + box.width * 0.72, box.bottom - play.css * 0.6];
-    palm.set({ x: x + 30, y: innerHeight + 200, a: -0.1, s, curl: 0, spread: 0.15, palm: true, alpha: 1, wave: 0, carry: null })
+    // Placed by the wrist, so the palm is a little over the board's bottom edge.
+    const [x, y] = [box.left + box.width * 0.72, box.bottom + play.css * 0.9];
+    palm.set({ x: x + 30, y: innerHeight + 220, a: -0.1, s, pose: 'wave', pinch: 0, alpha: 1, wave: 0, carry: null })
       .to({ x, y, a: 0 }, 420 / pace(play), 'out')
       .to({ wave: 1 }, 200 / pace(play))
       .to({ wave: 1 }, 700 / pace(play))
@@ -791,7 +785,7 @@ export function won(play) {
   });
   play.step(560, (fast) => {
     if (fast) { palm.stop(); glass.stop(); return; }
-    palm.to({ y: innerHeight + 240, a: 0.12 }, 520 / pace(play), 'in', 'hide');
+    palm.to({ y: innerHeight + 260, a: 0.12 }, 520 / pace(play), 'in', 'hide');
     glass.fade(420 / pace(play));
   });
   play.step(900, (fast) => {
@@ -829,7 +823,7 @@ export function lost(play) {
     for (const slot of left) play.fx.cubes(...play.slotCenter(slot), 20, 4, 5, 0.7);
     const box = play.node.board.getBoundingClientRect();
     const s = handSize(play) * 1.1;
-    hand.set({ x: box.right + 140, y: box.top + box.height * 0.58, a: -Math.PI / 2, s, curl: 0.1, spread: 0.2, palm: false, alpha: 1, wave: 0, carry: null })
+    hand.set({ x: box.right + 140, y: box.top + box.height * 0.58, a: -Math.PI / 2, s, pose: 'reach', pinch: 0, alpha: 1, wave: 0, carry: null })
       .to({ x: box.left - 200, y: box.top + box.height * 0.46 }, 1150 / pace(play), 'inout', 'hide');
     board.forEach((cell, i) => {
       if (!cell) return;
@@ -898,26 +892,26 @@ export function takeover(app, cover) {
   }
   t += 380 + 560;
   if (!quick) {
-    // A hand comes up from below the screen and takes the King away.
+    // A hand reaches in from the top right and takes the champion away.
     let grab = null;
     later(t, () => {
       const [x, y] = middle(king);
       const s = clamp(innerWidth / 300, 1.1, 1.6);
-      hand.set({ x: x + 30, y: innerHeight + 260, a: 0.1, s, curl: 0.2, spread: 0.35, palm: false, alpha: 1, wave: 0, carry: null })
-        .to({ x, y: y + 18, a: 0.02 }, 650, 'out');
+      grab = [x, y + 6];
+      hand.set({ ...offscreen('grip', 0.08, x, y + 6), a: 0.08, s, pose: 'grip', pinch: 0, alpha: 1, wave: 0, carry: null })
+        .to({ x, y: y + 6, a: 0.02 }, 650, 'out');
       sound.creak();
-      grab = [x, y + 18];
     });
     t += 680;
     later(t, () => {
-      hand.to({ curl: 0.66 }, 180);
+      hand.to({ pinch: 1 }, 100).to({ pinch: 0.55 }, 80);
       sound.pick();
       king.style.animation = 'none';
     });
     t += 220;
     later(t, () => {
       if (!grab) return;
-      hand.to({ x: grab[0] - 30, y: innerHeight + 300, a: -0.12 }, 720, 'in', 'hide');
+      hand.to({ ...offscreen('grip', 0.14, grab[0], grab[1]), a: 0.14 }, 720, 'in', 'hide');
       const [x0, y0] = grab;
       const follow = () => {
         const st = hand.at();
@@ -978,10 +972,14 @@ export function titleMark(root) {
   mark.className = 'smudge';
   mark.setAttribute('aria-hidden', 'true');
   mark.width = mark.height = Math.round(size * dpr);
-  const g = mark.getContext('2d');
-  g.scale(dpr, dpr);
-  paintPrint(g, size / 2, size / 2, size * 0.92, -0.32, 1, 7);
   root.append(mark);
+  // The print is made from the painted palm, so it waits for that picture.
+  handReady('slap').then(() => {
+    const g = mark.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, size, size);
+    paintPrint(g, size / 2, size / 2, size * 0.76, -0.32, 1, 7);
+  });
 }
 
 // ================================================================ the sticker book
@@ -1026,10 +1024,10 @@ export function fillPage(root) {
       page.classList.add('painted');
       g.globalCompositeOperation = 'source-atop'; // the fog only on the paper, not past its torn edges
     }
-    paintPrint(g, w * 0.78, h * 0.42, Math.min(w, h) * 1.05, 0.4, 0.75, 3);
+    paintPrint(g, w * 0.78, h * 0.42, Math.min(w, h) * 1.05, 0.4, 0.42, 3);
   };
-  // The painted page once it and the letters have loaded; the plain one if the picture cannot be had.
-  Promise.all([paper.decode(), document.fonts?.ready]).then(draw, draw);
+  // The painted page once it, the letters and the palm have loaded; the plain one if the picture cannot be had.
+  Promise.all([paper.decode(), document.fonts?.ready, handReady('slap')]).then(draw, draw);
 }
 
 // The torn page (img/scenery/tornpage.webp, 1400 × 326): its torn top and bottom keep their shape, and the

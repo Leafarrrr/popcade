@@ -29,7 +29,12 @@ const SHOUT = {             // the colors of the burst behind each pattern's nam
 const KIND = { points: ['#ffffff', '#8fdcff'], boost: ['#ffffff', '#ffb0a8'], times: ['#fff6b0', '#ffc41c'], coin: ['#fff6b0', '#ffd21c'] };
 const NONE = new Set();
 /** What a crown that wants a block asks for. */
-const ASK = { brush: 'Tap the block to paint.', tweezers: 'Tap the block to shrink.', cubby: 'Tap the block to put away.' };
+const ASK = {
+  brush: 'Tap the block to paint.', tweezers: 'Tap the block to shrink.', cubby: 'Tap the block to put away.',
+  paintballoon: 'Tap a block: its color is the one that changes.', whiteglove: 'Tap the block the hand should play.',
+};
+/** What a crown that asks for a color says it does with it. */
+const PICK = { easel: 'Every block in your trays takes this color, for this level.', lootbag: 'Every square of this color comes off the board.' };
 /** What a toast adds when a crown took its booster slot with it, in the shop's words. */
 const slotSale = (n) => (n ? ` It gave a booster slot, so ${n > 1 ? `${n} boosters` : 'a booster'} sold for 1 coin${n > 1 ? ' each' : ''}.` : '');
 
@@ -741,7 +746,7 @@ export class Play {
     if (!n) return;
     const size = this.traySize();
     const slot = width / n;
-    const first = E.hasQuirk(run, 'peekaboo') ? v.tray.findIndex((id) => id != null) : -1;
+    const first = E.peeking(run) ? v.tray.findIndex((id) => id != null) : -1;
     v.tray.forEach((id, i) => {
       if (id == null || this.drag?.slot === i || this.back?.slot === i) return;
       const p = (now - (v.born[i] || 0)) / 480;
@@ -1034,7 +1039,7 @@ export class Play {
     const { name } = TILE[me.id];
     const go = (target) => this.act(() => E.tapTile(run, uid, target));
     if (!how.target) { if (!go()) sound.deny(); return; }
-    if (how.target === 'color') { this.pickColor(name, 'Every block in your trays takes this color, for this level.', go); return; }
+    if (how.target === 'color') { this.pickColor(name, PICK[me.id] || PICK.easel, go); return; }
     this.ask({ name, ask: ASK[me.id] || 'Tap a block in your tray.', target: 'shape' }, (slot) => {
       if (how.target !== 'paint') return go(slot);
       if (!E.canPlay(run, slot)) return false;
@@ -1673,7 +1678,7 @@ export class Play {
       this.box = null;
       if (C.sprouted(this, e)) return;
       for (const i of e.cells) this.fx.stars(...this.spot(i), 6, { power: 0.9, size: 13, colors: e.kind === 'slime' ? ['#d8ff5c', '#8ed11a'] : ['#fff', '#ffe14a'] });
-      if (e.kind === 'slime') { sound.splat(); bump($('.sticker', this.node.bossbar), 1.5, 360); } else sound.grow();
+      if (e.kind === 'slime') { sound.splat(); if (!e.uid) bump($('.sticker', this.node.bossbar), 1.5, 360); } else sound.grow();
       move(this.tileNode(e.uid), [{ transform: 'none' }, { transform: 'translateY(-12px) scale(1.2)' }, { transform: 'none' }], { duration: 300 });
     });
   }
@@ -2106,6 +2111,65 @@ export class Play {
   on_someone() { D.someone(this); }
   /** He plays one of the player's blocks. */
   on_myturn(e) { D.myTurn(this, e); }
+
+  // ============================================================ the bosses' crowns
+
+  /** White Glove: a helping hand carries the block to the best spot, the way his does. */
+  on_helped(e) {
+    this.step(0, (fast) => { if (!fast) bump(this.tileNode(e.uid), 1.3, 300); });
+    D.myTurn(this, e);
+  }
+
+  /** Watering Can: the score grows a little after a tray. */
+  on_grow(e) {
+    this.step(460, (fast) => {
+      this.setScore(e.score, !fast);
+      if (fast) return;
+      const node = this.tileNode(e.uid);
+      const [x, y] = middle(this.node.score);
+      if (node) {
+        bump(node, 1.25, 300);
+        const [cx, cy] = middle(node);
+        this.fx.orb(cx, cy - 10, x, y, { color: '#63d6ff', size: 20, life: 0.3, bend: rnd(-30, 30) });
+      }
+      this.fx.label(x, y + 30, `+${fmt(e.gain)}`, { size: 24, colors: ['#e8fbff', '#63d6ff'], rise: 16, life: 0.9 });
+      sound.grow();
+    });
+  }
+
+  /** Loot Bag: every square of one color comes off the board, and every 2 pay a coin. */
+  on_loot(e) {
+    this.step(620, (fast) => {
+      const { view: v, fx } = this;
+      this.box = null;
+      const bag = this.tileNode(e.uid);
+      const [bx, by] = bag ? middle(bag) : middle(this.node.coins);
+      e.cells.forEach((i, n) => {
+        const cell = v.board[i];
+        v.board[i] = null;
+        if (!cell || fast) return;
+        this.start('pop', i, 260, { cell });
+        fx.orb(...this.spot(i), bx, by, { color: paintOf(cell.c).lite, size: 18, life: 0.4, wait: n * 25, bend: rnd(-50, 50) });
+      });
+      if (fast) { this.setCoins(e.coins); return; }
+      fx.boom(...this.center(), 'Stolen!', { color: '#3a9b3a', lite: '#b8f5a0', size: Math.min(42, innerWidth / 8.6), life: 0.9 });
+      if (bag) move(bag, [{ transform: 'none' }, { transform: 'translateY(-14px) scale(1.3) rotate(-10deg)', offset: 0.4 }, { transform: 'none' }], { duration: 520, delay: 300 });
+      sound.fly();
+      buzz.go([20, 30, 30]);
+      if (e.gain) setTimeout(() => this.payCoin(bx, by, e.gain, e.coins), 420);
+      else this.setCoins(e.coins);
+    });
+  }
+
+  /** Grabby Glove: what it grabbed for this level. */
+  on_grab(e) {
+    this.step(0, (fast) => {
+      this.paintShelf();
+      if (fast) return;
+      toast(`Your Grabby Glove grabbed ${TILE[e.id].name}!`, 3000);
+      bump(this.tileNode(e.uid), 1.3, 320);
+    });
+  }
   /** His hand slaps the glass. */
   on_print(e) { D.handprint(this, e); }
   on_unprint() { D.unprint(this); }

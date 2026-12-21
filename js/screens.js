@@ -5,6 +5,7 @@ import {
   BOOSTER, BOSSES, BOSS_TALK, COLORS, EFFECT, FINAL_BOSS, GAME_VERSION, LAST_STAGE, PATTERNS, POWER, POWERS, TOKENS, levelName, tokenRules,
 } from './content.js';
 import * as C from './champ-view.js';
+import { CHAMPS } from './champs.js';
 import * as D from './demo.js';
 import * as music from './music.js';
 import { FEAT, FEATS, FEAT_GROUPS, earned } from './feats.js';
@@ -16,7 +17,8 @@ import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
 import { SPEEDS, dailyText, eraseAll, isOpen, loadRun, meta, saveMeta, today, topToken } from './store.js';
 import { BUILDS, TILE, TILES } from './tiles.js';
-import { $, $$, bump, buildTags, chip, closeCover, closeSheet, coverOpen, fmt, fmtBoost, middle, move, openCover, openSheet, plural, toast, words } from './ui.js';
+import { $, $$, bossName, bump, buildTags, chip, closeCover, closeSheet, coverOpen, fmt, fmtBoost, middle, move, openCover, openSheet, plural, toast, words } from './ui.js';
+import { isLocked, lockText } from './unlocks.js';
 
 const when = (run) => levelName(run.stage, run.round);
 // The mockups set level names with an en dash ("5–2"). Only where the round type is used: the title letters have no en dash.
@@ -707,19 +709,26 @@ function gameData() {
 
 export function book() {
   const have = TILES.filter((t) => meta.tiles.includes(t.id)).length;
-  const bosses = [...BOSSES, FINAL_BOSS];
+  // Every boss, then the champions of the maps (the Block King is Classic's).
+  const bosses = [...BOSSES, FINAL_BOSS, ...CHAMPS.filter((c) => c.id !== FINAL_BOSS.id)];
   const beaten = bosses.filter((b) => meta.bosses.includes(b.id)).length;
   const blank = '<span class="tile blank">?</span>';
-  // The crowns by build, rarest last: a duo has a shelf of its own, and so do the wild ones.
+  // A locked crown shows its padlock, found before or not: tap it to read what opens it.
+  const cell = (t) => {
+    if (isLocked(meta, t.id)) return `<button data-lock="${t.id}" aria-label="A locked crown"><span class="tile blank lock">${padlock()}</span></button>`;
+    return meta.tiles.includes(t.id) ? `<button data-tile="${t.id}" aria-label="${t.name}">${chip(t.id, `t${t.tier}`)}</button>` : blank;
+  };
+  // The crowns by build, rarest last: a duo has a shelf of its own, and so do the wild ones and the bosses' crowns.
   const shelves = [
-    ...BUILDS.map((b) => [b.name, TILES.filter((t) => t.builds?.length === 1 && t.builds[0] === b.id), b.colors]),
-    ['Duos', TILES.filter((t) => t.builds?.length > 1), ['#fff', '#cfd8ff']],
-    ['Wild', TILES.filter((t) => !t.builds?.length), ['#fff3a6', '#ff8fd6']],
+    ...BUILDS.map((b) => [b.name, TILES.filter((t) => !t.boss && t.builds?.length === 1 && t.builds[0] === b.id), b.colors]),
+    ['Duos', TILES.filter((t) => !t.boss && t.builds?.length > 1), ['#fff', '#cfd8ff']],
+    ['Wild', TILES.filter((t) => !t.boss && !t.builds?.length), ['#fff3a6', '#ff8fd6']],
+    ['Boss crowns', TILES.filter((t) => t.boss), ['#ffb3c0', '#d61f45']],
   ];
   const paper = openSheet('Stickers', `<div class="scroll book">
     ${shelves.map(([name, list, [a, b]]) => {
     const sorted = [...list].sort((x, y) => x.tier - y.tier);
-    return `<h3><span class="bt" style="--a:${a};--b:${b}">${name}</span><small>${list.filter((t) => meta.tiles.includes(t.id)).length} of ${list.length}</small></h3><div class="wall">${sorted.map((t) => (meta.tiles.includes(t.id) ? `<button data-tile="${t.id}" aria-label="${t.name}">${chip(t.id, `t${t.tier}`)}</button>` : blank)).join('')}</div>`;
+    return `<h3><span class="bt" style="--a:${a};--b:${b}">${name}</span><small>${list.filter((t) => meta.tiles.includes(t.id)).length} of ${list.length}</small></h3><div class="wall">${sorted.map(cell).join('')}</div>`;
   }).join('')}
     <h3>Bosses beaten<small>${beaten} of ${bosses.length}</small></h3><div class="wall four">${bosses.map((b) => (meta.bosses.includes(b.id) ? `<button data-boss="${b.id}" aria-label="${b.name}">${sticker(b.id)}</button>` : blank)).join('')}</div>
     ${D.tornPage()}</div><div class="foot"></div>`, { onDismiss: () => {}, cls: 'tall' });
@@ -737,9 +746,17 @@ export function book() {
     chosen.classList.add('on');
     bump(chosen, 1.2);
     sound.tap();
-    const { tile, boss } = chosen.dataset;
+    const { tile, boss, lock } = chosen.dataset;
+    if (lock) {
+      const d = TILE[lock];
+      $('.foot', paper).innerHTML = d.hidden
+        ? `<p><b>???<span class="kind">Locked</span></b><span class="deed">${words(lockText(lock, bossName))}</span></p>`
+        : `<p><b>${d.name}<span class="kind">Locked</span></b>${buildTags(d, true, true)}${words(d.text({ n: d.n ?? 0 }))}<span class="deed">${padlock()}${words(lockText(lock, bossName))}</span></p>`;
+      return;
+    }
     const d = tile ? TILE[tile] : bosses.find((b) => b.id === boss);
-    $('.foot', paper).innerHTML = `<p><b>${d.name}${tile ? '' : '<span class="kind">Boss</span>'}</b>${tile ? buildTags(d, true, true) : ''}${words(tile ? d.text({ n: d.n ?? 0 }) : d.book || d.text)}</p>`;
+    const about = tile ? d.text({ n: d.n ?? 0 }) : d.book || d.text || `The champion of ${MAP[d.map].name}.`;
+    $('.foot', paper).innerHTML = `<p><b>${d.name}${tile ? '' : `<span class="kind">${d.map ? 'Champion' : 'Boss'}</span>`}</b>${tile ? buildTags(d, true, true) : ''}${words(about)}</p>`;
   };
   paper.addEventListener('click', (e) => { if (!e.target.closest('.foot')) choose(e.target.closest('.wall button')); });
   choose(null);
@@ -814,6 +831,30 @@ export function featBanner(id, done = () => {}) {
   };
   node.addEventListener('click', close);
   setTimeout(close, 3300);
+}
+
+/** A banner from the top for a crown just opened, like an achievement's. `done` runs once it has gone. */
+export function crownBanner(id, done = () => {}) {
+  const d = TILE[id];
+  if (!d) { done(); return; }
+  const node = document.createElement('button');
+  node.className = 'featpop crownpop';
+  node.type = 'button';
+  node.setAttribute('aria-live', 'polite');
+  const why = d.boss ? `It can turn up in the shop now, and it waits there after every win over ${d.hidden ? 'him' : bossName(d.boss)}.` : 'It can turn up in the shop now.';
+  node.innerHTML = `<span class="award">${chip(id, `t${d.tier}`)}</span><span class="what"><small>Crown unlocked!</small><b>${d.name}</b><em>${why}</em></span>`;
+  document.body.append(node);
+  sound.achieve();
+  buzz.go([12, 40, 18]);
+  let gone = false;
+  const close = () => {
+    if (gone) return;
+    gone = true;
+    node.classList.add('out');
+    setTimeout(() => { node.remove(); done(); }, calm() ? 0 : 320);
+  };
+  node.addEventListener('click', close);
+  setTimeout(close, 3600);
 }
 
 export function help(back = () => {}) {

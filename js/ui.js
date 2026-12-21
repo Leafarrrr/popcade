@@ -1,6 +1,7 @@
 // Small helpers shared by every screen, and the two things that can lie over one:
 // a sheet (a panel with a sign on top) and a cover (the whole screen in one color).
-import { BOOSTER } from './content.js';
+import { BOOSTER, BOSS, FINAL_BOSS } from './content.js';
+import { CHAMP } from './champs.js';
 import { SLOT_MOVE, isWorn, moveTile, pocketSize, shelfSize } from './engine.js';
 import { BACK, icon, painted, sticker } from './icons.js';
 import { buzz, sound } from './sound.js';
@@ -55,8 +56,12 @@ export function buildTags(def, helps = true, rarity = false) {
   const tag = (k) => `<i class="bt" style="--a:${BUILD[k].colors[0]};--b:${BUILD[k].colors[1]}">${BUILD[k].name}</i>`;
   const list = def.builds?.length ? def.builds.map(tag).join('') : '<i class="bt wild">Wild</i>';
   const tier = rarity ? `<i class="bt rar t${def.tier}">Rarity: ${TIERS[def.tier]}</i>` : '';
-  return `<span class="builds">${tier}${list}${helps && def.helps ? `<i class="bt helps">also helps ${BUILD[def.helps].name}</i>` : ''}</span>`;
+  const boss = def.boss ? `<i class="bt from">From ${bossName(def.boss)}</i>` : '';
+  return `<span class="builds">${tier}${boss}${list}${helps && def.helps ? `<i class="bt helps">also helps ${BUILD[def.helps].name}</i>` : ''}</span>`;
 }
+
+/** Who leaves a boss crown behind, by name. He has none. */
+export const bossName = (id) => (id === 'demo' ? '???' : CHAMP[id]?.name || BOSS[id]?.name || (id === FINAL_BOSS.id ? FINAL_BOSS.name : id));
 
 // ---------------------------------------------------------------- moving things
 
@@ -87,18 +92,19 @@ function press(e, root, actions) {
  */
 // Badges for what a champion is doing to a crown or a booster.
 const INKY = 'stroke="#14184a" stroke-width="2.4" stroke-linejoin="round"';
-const HEART_PATH = 'M12 21C5 16 2 12 2 8.5A4.8 4.8 0 0 1 12 6a4.8 4.8 0 0 1 10 2.5C22 12 19 16 12 21z';
+
 const WHY = {
-  cage: `<rect x="4" y="10" width="16" height="11" rx="3" fill="#ffc41c" ${INKY}/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" ${INKY}/>`,
-  coffee: `<path d="M4 9h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z" fill="#fff" ${INKY}/><path d="M17 11h1.5a2.5 2.5 0 0 1 0 5H17" fill="none" ${INKY}/><path d="M9 7c0-2 2-2 2-4M13 7c0-2 2-2 2-4" fill="none" stroke="#14184a" stroke-width="1.8" stroke-linecap="round"/>`,
-  love: `<path d="${HEART_PATH}" fill="#ff4fa3" ${INKY}/>`,
   hail: `<path d="M3 18l1.5-10 5 5L12 5l2.5 8 5-5L21 18z" fill="#ffc41c" ${INKY}/>`,
   spark: `<path d="M13 2L5 13h6l-2 9 9-12h-6z" fill="#fb3b50" ${INKY}/>`,
   splash: `<path d="M12 2c3 5 7 9 7 13a7 7 0 0 1-14 0c0-4 4-8 7-13z" fill="#1eb2ff" ${INKY}/>`,
   stash: `<path d="M3 21v-7a9 9 0 0 1 18 0v7z" fill="#3a1f2b" ${INKY}/><circle cx="9.5" cy="15" r="1.6" fill="#fff"/><circle cx="14.5" cy="15" r="1.6" fill="#fff"/>`,
   box: `<path d="M3 9l4-5 3 4h4l3-4 4 5v12H3z" fill="#fff6e8" ${INKY}/><path d="M8 14q1.5 1.5 3 0M13 14q1.5 1.5 3 0" fill="none" stroke="#14184a" stroke-width="1.8" stroke-linecap="round"/>`,
 };
-const why = (kind) => `<svg class="why ${kind}" viewBox="0 0 24 24" aria-hidden="true">${WHY[kind]}</svg>`;
+// A crown in the King's cage, on Rivet's coffee break or reading Sweetheart's Valentine wears the painted prop.
+const WHY_PROP = { cage: 'cage', coffee: 'coffee', love: 'valentine' };
+const why = (kind) => (WHY_PROP[kind]
+  ? `<img class="why ${kind}" src="img/props/${WHY_PROP[kind]}.webp" alt="" draggable="false">`
+  : `<svg class="why ${kind}" viewBox="0 0 24 24" aria-hidden="true">${WHY[kind]}</svg>`);
 
 export function fillShelf(node, run) {
   // A champion at work can be keeping crowns from working, and boosters in its hole or under its cat.

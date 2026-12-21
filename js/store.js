@@ -33,6 +33,7 @@ const FRESH = {
   seen: {},                                    // hints already shown
   feats: {},                                   // achievement -> the date it was earned
   fresh: [],                                   // achievements not looked at yet
+  freed: [],                                   // locked crowns opened, by a deed or by beating their boss (unlocks.js)
   count: {},                                   // totals across runs, such as lines cleared
   // Volume and shake in percent, speed as how many times faster scoring plays.
   settings: { volume: 80, music: 70, shake: 100, speed: 1, calm: false, buzz: true, symbols: false },
