@@ -1030,7 +1030,7 @@ body.dim #sky::after { opacity: 1; }
 #cover.arcade { justify-content: flex-start; padding-top: calc(20px + var(--safe-top)); background: #05060f; }
 #cover.arcade .rays { display: none; }
 #cover.arcade::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(transparent 0 2px, rgba(0, 0, 0, .3) 2px 3px); pointer-events: none; }
-.tm { display: flex; flex-direction: column; align-items: center; gap: 13px; width: min(344px, 100%); min-width: 0; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 10px; }
+.tm { display: flex; flex-direction: column; align-items: center; gap: 13px; width: min(344px, 100%); min-width: 0; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; padding-bottom: 10px; }
 .tm-pad { margin-block: auto; }
 .tm canvas { display: block; image-rendering: pixelated; }
 .tm p, .tm h3 { margin: 0; }
@@ -1050,6 +1050,9 @@ body.dim #sky::after { opacity: 1; }
 .tm-row { grid-template-columns: 1fr auto; justify-items: start; gap: 10px; min-height: 48px; }
 .tm-step { display: grid; grid-template-columns: 1fr 42px minmax(92px, auto) 42px; align-items: center; gap: 8px; }
 .tm-step .value { display: grid; place-items: center; }
+.tm-pick { display: grid; grid-template-columns: 42px 1fr 42px; align-items: center; gap: 8px; }
+.tm-pick .value { display: grid; place-items: center; min-height: 44px; }
+.tm-where { display: grid; place-items: center; margin: -2px 0 2px; }
 .tm-menu { gap: 10px; padding: 2px 4px 4px; }
 
 /* A test run's own menu: a tab on the left edge. */
