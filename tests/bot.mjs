@@ -260,6 +260,27 @@ function tapCrowns(run) {
     const slot = f.tray.findIndex((id, s) => E.canPlay(run, s) && E.pieceOf(run, id).color !== color);
     if (slot >= 0) return !!E.tapTile(run, brush.uid, { slot, color });
   }
+  // The bosses' crowns.
+  const glove = tapOf(run, 'whiteglove');
+  if (glove) {
+    const slot = f.tray.findIndex((id, s) => E.canPlay(run, s));
+    if (slot >= 0 && E.tapTile(run, glove.uid, slot)) return true;
+  }
+  const loot = tapOf(run, 'lootbag');
+  if (loot && f.board.filter(Boolean).length * 2 > E.mapOf(run).cells.length) {
+    const counts = [0, 1, 2, 3, 4].map((k) => f.board.filter((t) => t && t.c === k && !t.k).length);
+    const color = counts.indexOf(Math.max(...counts));
+    if (counts[color] && E.tapTile(run, loot.uid, color)) return true;
+  }
+  const balloon = tapOf(run, 'paintballoon');
+  if (balloon) {
+    const counts = [0, 1, 2, 3, 4].map((k) => run.bag.filter((p) => p.color === k).length);
+    const color = counts.indexOf(Math.max(...counts));
+    const slot = f.tray.findIndex((id) => id != null && E.pieceOf(run, id).color !== color);
+    if (slot >= 0 && E.tapTile(run, balloon.uid, { slot, color })) return true;
+  }
+  const top = tapOf(run, 'top');
+  if (top && f.trayNo % 3 === 0 && E.tapTile(run, top.uid)) return true;
   return false;
 }
 
