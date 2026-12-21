@@ -25,7 +25,7 @@ Runs are saved on your phone. On an iPhone, the home screen app and Safari keep 
 - A full row or column pops and scores **Points × Boost**. Points come from the squares. Boost comes from how many lines you pop at once.
 - Pop again with one of your next two blocks to grow your **combo**, which adds Boost to every clear.
 - Reach the goal, then **cash in** for a coin per unused tray, or keep going. Double the goal is a **Superpop**, and it wins a free booster.
-- Every third level is a **boss** with a nasty trick. The last one on each map is that map's **champion**, with its own story, music and moving background, and a new move for every token you climb.
+- Every third level is a **boss** with a nasty trick. The last one on each map is that map's **champion**, with its own story, music and moving background, and new moves for every token you climb.
 - Don't like a block? Tap **Swap**, then tap the block to trade it. You usually get three swaps a level.
 - **Boosters** are one-time helpers, such as a hammer that smashes a 3×3 hole. Two fit beside your crowns, and every run starts with one.
 
@@ -34,7 +34,7 @@ Runs are saved on your phone. On an iPhone, the home screen app and Safari keep 
 Every run starts with two choices:
 
 - **A map.** Eight boards with their own shape and twist. The Skyscraper is narrow and tall, lines on the Donut jump over a hole, and the Heart has short lines but room for only four crowns. Four are open from the start, and the rest open as you play.
-- **A token.** Eight levels of challenge that add up: fewer swaps, higher goals, higher prices, stones on the board, and in the end bosses with two tricks. Every map starts with only the White Token. Win a run on a map with the hardest token you have there to open the next one, for that map.
+- **A token.** Five levels of challenge that add up: fewer swaps, higher goals, higher prices, stones on the board, and in the end bosses with two tricks. Every map starts with only the White Token. Win a run on a map with the hardest token you have there to open the next one, for that map.
 
 ### The shop
 
