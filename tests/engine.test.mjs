@@ -4,7 +4,8 @@ import * as E from '../js/engine.js';
 import { SHAPES, SHAPE_IDS } from '../js/shapes.js';
 import {
   BASE_SHELF, BASE_SWAPS, BASE_TRAYS, BOOSTER, BOOSTERS, BOSSES, CHAOS, EFFECTS, FINAL_PAIRS, MIN_BAG, PACK, PACKS, PACK_SIZE, PACK_SIZES,
-  GAME_VERSION, LAST_STAGE, PATTERNS, POWERS, ROUND_PAY, TOKENS, goalFor, openTo, packName, packText, tokenRules, tokenSum,
+  GAME_VERSION, LAST_STAGE, PATTERNS, POWERS, ROUND_PAY, TOKEN, TOKENS, fromEight, goalFor, movesWith, openTo, packName, packText,
+  tokenOfMove, tokenRules, tokenSum,
 } from '../js/content.js';
 import { BOSS_CROWN, BUILDS, RARITIES, TILE, TILES, tileCost } from '../js/tiles.js';
 import { CHAMPS } from '../js/champs.js';
@@ -218,35 +219,92 @@ test('a run saved before there were maps goes on with the classic board', () => 
 
 // ---------------------------------------------------------------- tokens
 
-test('every token adds one rule to the ones before it', () => {
+test('every map has 5 tokens, and every token adds rules to the ones before it', () => {
   const level = (n) => { const run = E.newRun({ seed: 'TOKEN', difficulty: n }); E.light(run); return run; };
   const [trays, swaps, stones] = [(n) => level(n).level.trayMax, (n) => level(n).level.swaps, (n) => level(n).level.board.filter((s) => s?.k === 'stone').length];
-  assert.deepEqual([1, 2, 8].map(swaps), [3, 2, 2]);
-  assert.deepEqual([1, 3, 6, 7, 8].map((n) => goalFor(1, 0, n)), [800, 920, 920, 1000, 1000]);
-  assert.deepEqual([3, 4, 8].map((n) => E.priceOf(level(n), 4)), [4, 5, 5]);
-  assert.deepEqual([4, 5, 8].map(stones), [0, 2, 2]);
-  assert.deepEqual([5, 6, 8].map(trays), [8, 7, 7]);
+  assert.deepEqual(TOKENS.map((t) => t.name), ['White Token', 'Green Token', 'Purple Token', 'Black Token', 'Gold Token']);
   assert.deepEqual(TOKENS.map((t) => t.n), TOKENS.map((_, i) => i + 1));
+  assert.deepEqual(TOKENS.map((t) => TOKEN[t.id]), TOKENS.map((t) => t.n));
+  // Each is as hard as the token of its color was when there were 8: White 1, Green 3, Purple 5, Black 7 and Gold 8.
+  assert.deepEqual([1, 2, 5].map(swaps), [3, 2, 2]);
+  assert.deepEqual([1, 2, 3, 4, 5].map((n) => goalFor(1, 0, n)), [800, 920, 920, 1000, 1000]);
+  assert.deepEqual([2, 3, 5].map((n) => E.priceOf(level(n), 4)), [4, 5, 5]);
+  assert.deepEqual([2, 3, 5].map(stones), [0, 2, 2]);
+  assert.deepEqual([3, 4, 5].map(trays), [8, 7, 7]);
+  assert.deepEqual([1, 2, 3, 4, 5].map((n) => tokenSum(n, 'tricks')), [0, 0, 0, 0, 1]);
   assert.deepEqual(tokenRules(1), []);
-  assert.equal(tokenRules(3).length, 2);
-  assert.equal(tokenRules(8).length, 6, 'the Black Token takes the place of the Green one');
+  assert.deepEqual(tokenRules(2), ['\u22121 swap', 'Goals +15%']);
+  assert.deepEqual(tokenRules(5), ['\u22121 swap', 'Prices +1', '2 stones', '\u22121 tray', 'Goals +30%', 'Double bosses'], 'Goals +30% takes the place of Goals +15%');
   // A map starts with only the first token, and every win with its hardest one opens the next, up to the last.
-  assert.deepEqual([undefined, 0, 1, 2, 7, 8].map((won) => openTo(won)), [1, 1, 2, 3, 8, 8]);
-  // The words say the same as the numbers.
+  assert.deepEqual([undefined, 0, 1, 2, 4, 5].map((won) => openTo(won)), [1, 1, 2, 3, 5, 5]);
+  // The words say the same as the numbers: a rule for each change, with its number in it.
+  const WORD = { swaps: 'swap', trays: 'tray', markup: 'Prices', stones: 'stones', goal: 'Goals', tricks: 'Double' };
   for (const t of TOKENS) {
-    if (t.mods?.goal) assert.match(t.rule, new RegExp(`\\+${Math.round(tokenSum(t.n, 'goal') * 100)}%`));
-    for (const key of ['swaps', 'trays', 'markup', 'stones']) if (t.mods?.[key]) assert.ok(t.rule.includes(String(Math.abs(t.mods[key]))), t.name);
+    assert.equal((t.rules || []).length, Object.keys(t.mods || {}).length, t.name);
+    for (const [key, value] of Object.entries(t.mods || {})) {
+      const rule = t.rules.find((r) => r.includes(WORD[key]));
+      assert.ok(rule, `${t.name}: ${key}`);
+      if (key === 'goal') assert.ok(rule.includes(`+${Math.round(tokenSum(t.n, 'goal') * 100)}%`), rule);
+      else if (key !== 'tricks') assert.ok(rule.includes(String(Math.abs(value))), rule);
+    }
   }
+});
+
+test('a champion brings one move with the White Token, two more with each token after it, and all seven with the Black', () => {
+  assert.deepEqual(TOKENS.map((t) => movesWith(t.n)), [1, 3, 5, 7, 7]);
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map(tokenOfMove), [1, 2, 2, 3, 3, 4, 4]);
+  for (const c of CHAMPS) assert.equal(c.moves.length, movesWith(TOKENS.length), c.id);
+  const at = [LAST_STAGE, 2];
+  for (const { n } of TOKENS.filter((t) => t.n < TOKEN.gold)) {
+    const run = E.newRun({ seed: `MOVES${n}`, map: 'tower', difficulty: n, at });
+    assert.deepEqual(E.champMoves(run), CHAMPS.find((c) => c.map === 'tower').moves.slice(0, movesWith(n)), `token ${n}`);
+    assert.deepEqual(run.level.champ?.moves, E.champMoves(run), `token ${n}: the fight has them too`);
+  }
+});
+
+test('saves from the time of 8 tokens count with the 5 of now, and are changed only once', async () => {
+  const load = async (kept) => {
+    globalThis.localStorage = { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = String(v); }, removeItem: (k) => { delete kept[k]; } };
+    return import(`../js/store.js?case=${Math.random()}`);
+  };
+  // White, Blue, Green, Red, Purple, Orange, Black, Gold: a win counts as the hardest kept token at or below it.
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7, 8].map(fromEight), [0, 1, 1, 2, 2, 3, 3, 4, 5]);
+  const won = { classic: 8, tower: 7, donut: 6, heart: 5, crossroads: 4, zigzag: 3, jumbo: 2, jackpot: 1 };
+  const kept = { 'popcade.meta': JSON.stringify({ won, last: { map: 'donut', difficulty: 7 }, wins: 36 }) };
+  const store = await load(kept);
+  assert.deepEqual(store.meta.won, { classic: 5, tower: 4, donut: 3, heart: 3, crossroads: 2, zigzag: 2, jumbo: 1, jackpot: 1 });
+  // No map shuts a token it had open: the hardest open one was the Gold, the Gold, the Black…
+  assert.deepEqual(Object.keys(won).map(store.topToken), [5, 5, 4, 4, 3, 3, 2, 2]);
+  assert.deepEqual([store.meta.last, store.meta.wins, store.meta.tokens], [{ map: 'donut', difficulty: TOKEN.black }, 36, 5]);
+  assert.equal(JSON.parse(kept['popcade.meta']).tokens, 5, 'kept on the phone at once');
+  // The token chosen last becomes the one that the win before it opens now: Blue the Green, Red the Purple, Orange the Black.
+  for (const [old, now] of [[1, 1], [2, 2], [3, 2], [4, 3], [5, 3], [6, 4], [7, 4], [8, 5]]) {
+    const again = await load({ 'popcade.meta': JSON.stringify({ won: {}, last: { map: 'classic', difficulty: old } }) });
+    assert.equal(again.meta.last.difficulty, now, `old token ${old}`);
+  }
+  // Loaded again, nothing changes twice.
+  assert.deepEqual((await load(kept)).meta.won, store.meta.won);
+  // A new player starts with nothing to change, and nothing is written for them.
+  const empty = {};
+  assert.deepEqual([(await load(empty)).meta.won, Object.keys(empty)], [{}, []]);
+  // A run saved before goes on with the kept token at or below its own, and a won one shows the token its win opens now.
+  const old = E.newRun({ seed: 'OLD', map: 'classic', difficulty: 1 });
+  E.light(old);
+  const runs = { 'popcade.run': JSON.stringify({ ...old, v: 3, difficulty: 7, opened: 8 }), 'popcade.test': JSON.stringify({ ...old, v: 3, difficulty: 2 }) };
+  const later = await load(runs);
+  assert.deepEqual(['v', 'difficulty', 'opened'].map((k) => later.loadRun('run')[k]), [E.SAVE_VERSION, TOKEN.black, TOKEN.gold]);
+  assert.deepEqual(['v', 'difficulty', 'opened'].map((k) => later.loadRun('test')[k]), [E.SAVE_VERSION, TOKEN.white, undefined]);
+  delete globalThis.localStorage;
 });
 
 test('with the Gold Token every boss has two different tricks', () => {
   for (let i = 0; i < 40; i++) {
-    const run = E.newRun({ seed: `gold${i}`, difficulty: 8 });
+    const run = E.newRun({ seed: `gold${i}`, difficulty: TOKEN.gold });
     assert.equal(new Set(run.boss.quirks).size, 2);
     assert.equal(run.boss.quirks[0], run.boss.id);
     assert.equal(E.bossLines(run).length, 2);
     assert.ok(E.bossLines(run).every((line) => !/[{}]/.test(line)), E.bossLines(run).join());
-    assert.equal(E.newRun({ seed: `gold${i}`, difficulty: 7 }).boss.quirks.length, 1);
+    assert.equal(E.newRun({ seed: `gold${i}`, difficulty: TOKEN.black }).boss.quirks.length, 1);
   }
 });
 
@@ -1901,7 +1959,7 @@ test('achievements come from the run as it stands', () => {
 
 test('records kept before achievements earn them, once', () => {
   // Smiley was taken out in 2.7.1, and old saves still have its wins.
-  const meta = { ...freshMeta(), wins: 2, bosses: ['sticky', 'king'], best: { score: 5e4, clear: 12000, stage: 10 }, lines: 5, won: { classic: 3, smiley: 1 }, daily: { '2026-12-01': { won: false } } };
+  const meta = { ...freshMeta(), wins: 2, bosses: ['sticky', 'king'], best: { score: 5e4, clear: 12000, stage: 10 }, lines: 5, won: { classic: 2, smiley: 1 }, daily: { '2026-12-01': { won: false } } };
   const got = checkFeats(meta, null, [], { when: '2026-12-19' });
   assert.deepEqual(got.sort(), ['boss', 'clear10k', 'daily', 'endless', 'firstpop', 'goal', 'green', 'king', 'megapop', 'quad'].sort());
   assert.ok(Object.values(meta.feats).every((when) => when === '2026-12-19'));
@@ -2279,6 +2337,27 @@ test('stuck against the clock, the board shakes loose for a twentieth of the goa
   setTray(normal, ['q3', 'q3', 'q3']);
   paint(normal, CHECKERS);
   assert.equal(E.jam(normal), null, 'only against the clock');
+});
+
+test('stuck against the clock with no room even on an empty board, the tray goes and the next one comes', () => {
+  const run = lastFight('GRIDLOCK', { map: 'crossroads', difficulty: TOKEN.black });
+  E.light(run);
+  const f = run.level;
+  const c = f.champ;
+  assert.equal(c.id, 'stoplight');
+  // No coins for the Toll Booth, so the middle is shut, and in a rush hour the top and bottom arms are red: only the
+  // left and right arms are open, 2 squares wide. A block 3 wide fits nowhere, even on an empty board.
+  run.coins = 0;
+  c.paid = -1;
+  c.red = ['top', 'bottom'];
+  c.blocked = E.mapOf(run).cells.filter((i) => E.rowOf(i) < 2 || E.rowOf(i) > 5);
+  setTray(run, ['t1']);
+  const no = f.trayNo;
+  assert.ok(E.isStuck(run));
+  const ev = E.jam(run);
+  assert.ok(ev.some((e) => e.t === 'scrap'), 'the tray goes');
+  assert.ok(f.trayNo > no, 'and the next one comes');
+  assert.deepEqual([run.phase, E.isStuck(run), f.jams], ['play', false, 1]);
 });
 
 test('each time he comes back he has new tricks, and once he has quit a run for you, any of them', () => {

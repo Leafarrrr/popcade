@@ -3,7 +3,7 @@
 // Most are earned in a run, from the events a move returns and from the run as it is after it.
 // Some follow from records the game kept before there were achievements, so a player who already
 // beat the Block King has that one from the start. They change nothing in the game itself.
-import { BOSSES, FINAL_BOSS } from './content.js';
+import { BOSSES, FINAL_BOSS, TOKEN } from './content.js';
 import { MAPS } from './maps.js';
 import { TILE, TILES } from './tiles.js';
 
@@ -60,9 +60,9 @@ export const FEATS = [
   { id: 'tour', group: 'book', name: 'World Tour', text: 'Beat the Block King on 5 maps.', pic: ['icon', 'finish'], count: (m) => [wonOn(m), 5] },
   { id: 'endless', group: 'book', name: 'Never Stop', text: 'Reach stage 10.', pic: ['icon', 'trophy'], tag: '10' },
 
-  { id: 'green', group: 'tokens', name: 'Green Light', text: 'Win with the Green Token.', pic: ['token', 3] },
-  { id: 'purple', group: 'tokens', name: 'Purple Reign', text: 'Win with the Purple Token.', pic: ['token', 5] },
-  { id: 'gold', group: 'tokens', name: 'Gold Standard', text: 'Win with the Gold Token.', pic: ['token', 8] },
+  { id: 'green', group: 'tokens', name: 'Green Light', text: 'Win with the Green Token.', pic: ['token', TOKEN.green] },
+  { id: 'purple', group: 'tokens', name: 'Purple Reign', text: 'Win with the Purple Token.', pic: ['token', TOKEN.purple] },
+  { id: 'gold', group: 'tokens', name: 'Gold Standard', text: 'Win with the Gold Token.', pic: ['token', TOKEN.gold] },
   { id: 'daily', group: 'tokens', name: 'Daily Popper', text: 'Finish a daily run.', pic: ['icon', 'daily'] },
   { id: 'dailywin', group: 'tokens', name: 'Daily Champ', text: 'Beat the Block King in a daily run.', pic: ['icon', 'daily'], tag: '★' },
 
@@ -173,9 +173,9 @@ export function check(meta, run = null, events = [], { open = () => false, when 
   earn('explorer', MAPS.every(open));
   earn('tour', wonOn(meta) >= 5);
   earn('endless', meta.best.stage >= 10);
-  earn('green', topWin(meta) >= 3);
-  earn('purple', topWin(meta) >= 5);
-  earn('gold', topWin(meta) >= 8);
+  earn('green', topWin(meta) >= TOKEN.green);
+  earn('purple', topWin(meta) >= TOKEN.purple);
+  earn('gold', topWin(meta) >= TOKEN.gold);
   earn('daily', Object.keys(meta.daily).length > 0);
   earn('dailywin', Object.values(meta.daily).some((d) => d?.won));
   earn('knock', (meta.story?.won || 0) > 0);

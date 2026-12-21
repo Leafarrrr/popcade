@@ -7,7 +7,7 @@
 //   [p:..] points   [b:..] boost   [x:..] boost multiplier   [g:..] coins   [k:..] keyword
 
 // The version of the game, shown faintly in the settings. sw.js and package.json say the same.
-export const GAME_VERSION = '2.11.0';
+export const GAME_VERSION = '2.12.0';
 
 import { CHAMPS } from './champs.js';
 
@@ -245,20 +245,32 @@ for (const c of CHAMPS) BOSS_TALK[c.id] ||= [c.hello, c.bye];
 
 // ---------------------------------------------------------------- tokens
 //
-// The token you play with sets how hard a run is. Each one has a rule of its own, on top of the
-// rules of every token before it. `rule` is the same in a few words; `over` is the token whose
-// rule it takes the place of.
+// The token you play with sets how hard a run is. Each one has rules of its own, on top of the
+// rules of every token before it. `rules` says them in a few words; `over` is a rule of an earlier
+// token that one of these takes the place of. `moves` is how many moves a champion brings.
+//
+// Every map has 5 tokens since 2.12. Before, it had 8: White, Blue, Green, Red, Purple, Orange, Black
+// and Gold, one rule each. The 5 kept are each exactly as hard as before, and Blue's, Red's and
+// Orange's rules now come with the token after them.
 
 export const TOKENS = [
-  { n: 1, name: 'White Token', text: 'The normal game.' },
-  { n: 2, name: 'Blue Token', rule: '\u22121 swap', text: '1 fewer swap every level.', mods: { swaps: -1 } },
-  { n: 3, name: 'Green Token', rule: 'Goals +15%', text: 'Goals are 15% higher.', mods: { goal: 0.15 } },
-  { n: 4, name: 'Red Token', rule: 'Prices +1', text: 'Everything in the shop costs 1 more.', mods: { markup: 1 } },
-  { n: 5, name: 'Purple Token', rule: '2 stones', text: 'Every level starts with 2 stones on the board.', mods: { stones: 2 } },
-  { n: 6, name: 'Orange Token', rule: '\u22121 tray', text: '1 fewer tray every level.', mods: { trays: -1 } },
-  { n: 7, name: 'Black Token', rule: 'Goals +30%', over: 3, text: 'Goals are 30% higher.', mods: { goal: 0.15 } },
-  { n: 8, name: 'Gold Token', rule: 'Double bosses', text: 'Every boss has a second trick.', mods: { tricks: 1 } },
+  { n: 1, id: 'white', name: 'White Token', moves: 1, text: 'The normal game.' },
+  { n: 2, id: 'green', name: 'Green Token', moves: 3, rules: ['\u22121 swap', 'Goals +15%'], text: '1 fewer swap every level, and goals are 15% higher.', mods: { swaps: -1, goal: 0.15 } },
+  { n: 3, id: 'purple', name: 'Purple Token', moves: 5, rules: ['Prices +1', '2 stones'], text: 'Everything in the shop costs 1 more, and every level starts with 2 stones on the board.', mods: { markup: 1, stones: 2 } },
+  { n: 4, id: 'black', name: 'Black Token', moves: 7, rules: ['\u22121 tray', 'Goals +30%'], over: 'Goals +15%', text: '1 fewer tray every level, and goals are 30% higher.', mods: { trays: -1, goal: 0.15 } },
+  { n: 5, id: 'gold', name: 'Gold Token', moves: 7, rules: ['Double bosses'], text: 'Every boss has a second trick.', mods: { tricks: 1 } },
 ];
+/** A token's number by its id, for example `TOKEN.gold`. */
+export const TOKEN = Object.fromEntries(TOKENS.map((t) => [t.id, t.n]));
+/**
+ * A token from the time of 8 tokens, as one of the 5: the hardest kept one at or below it. The kept ones were the
+ * 1st, 3rd, 5th, 7th and 8th, and each is as hard as it was, so a win never counts for more than it was.
+ */
+export const fromEight = (n) => [0, 1, 1, 2, 2, 3, 3, 4, 5][Math.max(0, Math.min(8, Math.floor(Number(n) || 0)))];
+/** How many of its moves a champion brings with token `n`. */
+export const movesWith = (n) => TOKENS[Math.max(1, Math.min(TOKENS.length, n || 1)) - 1].moves;
+/** The token that brings a champion's move number `k`, counted from 0. */
+export const tokenOfMove = (k) => (TOKENS.find((t) => t.moves > k) || TOKENS[TOKENS.length - 1]).n;
 /**
  * The hardest token open on a map whose hardest win was with token `won`. Every map starts with only the
  * first token, and a win with the hardest one open there opens the next, on that map alone.
@@ -268,4 +280,8 @@ export const openTo = (won = 0) => Math.min(TOKENS.length, won + 1);
 /** What token `n` and all those before it add to something, for example the trays of a level. */
 export const tokenSum = (n, key) => TOKENS.slice(0, n).reduce((sum, t) => sum + (t.mods?.[key] || 0), 0);
 /** The rules in force with token `n`, in a few words each. */
-export const tokenRules = (n) => TOKENS.slice(0, n).filter((t) => t.rule && !TOKENS.slice(t.n, n).some((later) => later.over === t.n)).map((t) => t.rule);
+export const tokenRules = (n) => {
+  const used = TOKENS.slice(0, n);
+  const gone = used.map((t) => t.over).filter(Boolean);
+  return used.flatMap((t) => t.rules || []).filter((rule) => !gone.includes(rule));
+};

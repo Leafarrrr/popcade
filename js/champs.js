@@ -1,12 +1,13 @@
-// The champions: every map has a boss of its own for the last fight of a run, 7-3. A champion has one
-// move for each token the run is played with, and the moves stack: one with the White Token, all seven
-// with the Black Token. With the Gold Token someone else takes the fight. The rules are in engine.js.
+// The champions: every map has a boss of its own for the last fight of a run, 7-3. A champion brings more
+// moves with each token the run is played with, and the moves stack: one with the White Token, three with
+// the Green, five with the Purple and all seven with the Black. With the Gold Token someone else takes the
+// fight. The rules are in engine.js, and how many moves each token brings is in content.js (TOKENS).
 //
 // The moves follow one pattern on every map, so a player learns what each token brings:
 //   1 White   a signature move              5 Purple  stones of its own kind
-//   2 Blue    a second move on a timer      6 Orange  at half the goal, a move gets stronger
+//   2 Green   a second move on a timer      6 Black   at half the goal, a move gets stronger
 //   3 Green   it punishes a habit           7 Black   one big move on the last tray
-//   4 Red     it goes after crowns, boosters, Blockprints or coins
+//   4 Purple  it goes after crowns, boosters, Blockprints or coins
 
 export const CHAMPS = [
   {

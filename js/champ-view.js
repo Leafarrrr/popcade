@@ -5,7 +5,7 @@
 import * as E from './engine.js';
 import { CHAMP, MOVES, RAGES } from './champs.js';
 import { FONT, INK, PAINT, blockCanvas, heart, prop, sparkle } from './art.js';
-import { BLUE, BOSS, BOSSES, POWER, PATTERN, RED, TOKENS } from './content.js';
+import { BLUE, BOSS, BOSSES, POWER, PATTERN, RED, TOKEN, TOKENS, tokenOfMove } from './content.js';
 import { calm, clamp, coinArt, out, rnd } from './fx.js';
 import { sticker, stickerImage, tokenArt } from './icons.js';
 import { buzz, sound } from './sound.js';
@@ -15,8 +15,9 @@ import * as arena from './arena.js';
 import * as music from './music.js';
 
 const TAU = Math.PI * 2;
-/** The color of each token, for the move it brings. */
-export const HUE = ['#ffffff', '#2f9dff', '#30c552', '#fb3b50', '#a34ffc', '#ff8c1a', '#252c58'];
+/** The color of each move: the color of the token that brings it. */
+const TOKEN_HUE = { white: '#ffffff', green: '#30c552', purple: '#a34ffc', black: '#252c58', gold: '#ffc41c' };
+export const HUE = Array.from({ length: 7 }, (_, k) => TOKEN_HUE[TOKENS[tokenOfMove(k) - 1].id]);
 const CREAM = '#fff6e8';
 const SKIN = '#ffd7b0';
 
@@ -164,18 +165,23 @@ export function showMoves(run) {
   const have = E.champMoves(run).length;
   const rows = def.moves.map((m, k) => {
     const on = k < have;
-    return `<li class="${on ? 'on' : 'off'}">${tokenArt(k + 1)}<div><b>${on ? MOVES[m].name : '???'}</b><span>${on ? MOVES[m].text : `Comes with the ${TOKENS[k].name}.`}</span></div></li>`;
+    const n = tokenOfMove(k);
+    return `<li class="${on ? 'on' : 'off'}">${tokenArt(n)}<div><b>${on ? MOVES[m].name : '???'}</b><span>${on ? MOVES[m].text : `Comes with the ${TOKENS[n - 1].name}.`}</span></div></li>`;
   }).join('');
   openSheet(def.name, `<ol class="movelist ${def.id}">${rows}</ol>`, { onDismiss: () => {}, cls: 'movesheet' });
 }
 
-/** The moves on the boss screen before the fight, in the champion's own style, with the newest one spelled out. */
+/**
+ * The moves on the boss screen before the fight, in the champion's own style, with the newest spelled out: the
+ * ones the run's token brings (two with each token after the White), or with the Gold Token, which brings none, the last.
+ */
 export function introMoves(run) {
   const def = CHAMP[run.boss.id];
   const have = E.champMoves(run);
-  const last = have[have.length - 1];
-  const list = have.map((m, k) => `<li class="${m === last ? 'new' : ''}" style="--tok:${HUE[k]};--i:${k}">${MOVES[m].name}</li>`).join('');
-  return `<div class="moves ${def.id}"><ol>${list}</ol><p><b>${have.length > 1 ? 'New! ' : ''}${MOVES[last].name}:</b> ${MOVES[last].text}</p></div>`;
+  const fresh = have.filter((m, k) => k > 0 && tokenOfMove(k) === run.difficulty);
+  const told = fresh.length ? fresh : have.slice(-1);
+  const list = have.map((m, k) => `<li class="${told.includes(m) ? 'new' : ''}" style="--tok:${HUE[k]};--i:${k}">${MOVES[m].name}</li>`).join('');
+  return `<div class="moves ${def.id}"><ol>${list}</ol>${told.map((m) => `<p><b>${fresh.length ? 'New! ' : ''}${MOVES[m].name}:</b> ${MOVES[m].text}</p>`).join('')}</div>`;
 }
 /** Just the names, for the card of the stage. */
 export const moveNames = (run) => E.champMoves(run).map((m) => MOVES[m].name).join(' · ');
@@ -2079,7 +2085,7 @@ export function lost(play) {
 /** The player beat the champion. After a win with the Black Token it whispers something about the Gold one. */
 export function won(play) {
   const v = play.cv;
-  if (!v || play.run.difficulty < 7) return;
+  if (!v || play.run.difficulty < TOKEN.black) return;
   const def = CHAMP[v.id];
   setTimeout(() => { if (play.cv === v && !play.root.hidden) say(play, def.hint, { whisper: true, ms: 4200 }); }, calm() ? 600 : 3400);
 }

@@ -573,7 +573,7 @@ img.art { display: block; object-fit: contain; -webkit-user-select: none; user-s
 .dots i.shut { background: rgba(14, 18, 84, .22); }
 .dots i.on { background: #fff; transform: scale(1.4); }
 .token { display: block; width: 100%; height: auto; overflow: visible; }
-.tokens { flex: none; display: grid; grid-template-columns: repeat(8, 1fr); width: min(376px, 100%); }
+.tokens { flex: none; display: grid; grid-template-columns: repeat(5, 1fr); width: min(290px, 100%); }
 .tokens button { position: relative; padding: 5px 3px; transition: transform .22s var(--bounce); perspective: 200px; }
 .tokens .on { transform: translateY(-3px) scale(1.2); z-index: 1; }
 .tokens .on .token { filter: drop-shadow(0 0 5px #fff) drop-shadow(0 0 2px #fff); }
