@@ -1,5 +1,5 @@
 // What is kept on the phone: the run in progress, records, unlocks and settings.
-import { LAST_STAGE, openTo } from './content.js';
+import { LAST_STAGE, fromEight, openTo } from './content.js';
 import { isValidSave } from './engine.js';
 import { MAP, MAPS } from './maps.js';
 
@@ -34,6 +34,7 @@ const FRESH = {
   feats: {},                                   // achievement -> the date it was earned
   fresh: [],                                   // achievements not looked at yet
   freed: [],                                   // locked crowns opened, by a deed or by beating their boss (unlocks.js)
+  tokens: 5,                                   // how many tokens every map has: 8 before 2.12, when `won` counted out of 8
   count: {},                                   // totals across runs, such as lines cleared
   // Volume and shake in percent, speed as how many times faster scoring plays.
   settings: { volume: 80, music: 70, shake: 100, speed: 1, calm: false, buzz: true, symbols: false },
@@ -43,7 +44,8 @@ export const SPEEDS = [1, 1.5, 2, 3];
 // Version 2.0 had difficulties instead of tokens. Version 2.1 kept one row of tokens for all the maps, with the
 // first three open from the start. Now every map has a row of its own. Tokens past those three that no map's
 // wins explain were opened in 2.0, which only had the classic board, so that is where they stay open.
-const { difficulty = 1, token = Math.max(3, difficulty + 1), ...saved } = read('meta') || {};
+const stored = read('meta');
+const { difficulty = 1, token = Math.max(3, difficulty + 1), ...saved } = stored || {};
 // Music came in 2.9. Someone who had turned the sound all the way down gets no music either.
 if (saved.settings && !('music' in saved.settings) && (saved.settings.sound === false || Number(saved.settings.volume) === 0)) saved.settings.music = 0;
 export const meta = {
@@ -53,6 +55,15 @@ export const meta = {
   settings: { ...FRESH.settings, ...saved.settings },
 };
 if (token > 3 && Math.max(0, ...Object.values(meta.won)) < token - 1) meta.won.classic = token - 1;
+// Before 2.12 every map had 8 tokens: White, Blue, Green, Red, Purple, Orange, Black and Gold. Now it has the White,
+// Green, Purple, Black and Gold, each as hard as it was. A win counts as the hardest of them at or below it, so no map
+// shuts a token it had open, and the token chosen last becomes the one the win before it opens now.
+if (stored && saved.tokens !== 5) {
+  for (const map of Object.keys(meta.won)) meta.won[map] = fromEight(meta.won[map]);
+  if (meta.last?.difficulty) meta.last.difficulty = nextOfEight(meta.last.difficulty);
+  meta.tokens = 5;
+  write('meta', meta);
+}
 // Before 2.3 sound was on or off, and scoring normal or fast.
 {
   const s = meta.settings;
@@ -65,6 +76,9 @@ if (token > 3 && Math.max(0, ...Object.values(meta.won)) < token - 1) meta.won.c
 }
 export const saveMeta = () => write('meta', meta);
 
+/** A token from the time of 8 tokens that opened after a win with the one before it: the token that win opens now. */
+function nextOfEight(n) { return openTo(fromEight(n - 1)); }
+
 /** The hardest token that can be played on this map. */
 export const topToken = (map) => openTo(meta.won[map]);
 
@@ -72,6 +86,13 @@ export const topToken = (map) => openTo(meta.won[map]);
 
 export function loadRun(slot) {
   const run = read(slot);
+  // A run saved before 2.12 counts its token out of 8: it goes on with the hardest of the 5 at or below it. The
+  // token a won run opened is the one that win opens now.
+  if (run?.v === 3) {
+    run.difficulty = Math.max(1, fromEight(run.difficulty));
+    if (run.opened) run.opened = nextOfEight(run.opened);
+    run.v = 4;
+  }
   if (!isValidSave(run)) return null;
   // Bullseye and Smiley were taken out in 2.7.1. Both were 8 by 8, so a run on one goes on, on the Classic board.
   if (!MAP[run.map]) run.map = 'classic';

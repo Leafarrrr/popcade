@@ -60,8 +60,8 @@ export function buildTags(def, helps = true, rarity = false) {
   return `<span class="builds">${tier}${boss}${list}${helps && def.helps ? `<i class="bt helps">also helps ${BUILD[def.helps].name}</i>` : ''}</span>`;
 }
 
-/** Who leaves a boss crown behind, by name. He has none. */
-export const bossName = (id) => (id === 'demo' ? '???' : CHAMP[id]?.name || BOSS[id]?.name || (id === FINAL_BOSS.id ? FINAL_BOSS.name : id));
+/** Who leaves a boss crown behind, by name. He has none, in his fights or in his own game. */
+export const bossName = (id) => (id === 'demo' || id === 'proto' ? '???' : CHAMP[id]?.name || BOSS[id]?.name || (id === FINAL_BOSS.id ? FINAL_BOSS.name : id));
 
 // ---------------------------------------------------------------- moving things
 

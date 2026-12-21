@@ -24,7 +24,7 @@ const PAINTED = new Set(`
   walkie waterpistol windup wishbone wishingstar wrecker yoyo
   gluepot slimejar shoes lootbag pickaxe blindfold top shades pictureframe yolk wateringcan giantsack
   tophat gavel popper glove skeletonkey scepter thermos sugarbowl locket trafficlight paintballoon
-  cardboardbox loadeddice whiteglove
+  cardboardbox loadeddice whiteglove playertwo
 `.trim().split(/\s+/));
 
 // The painted pictures, one file each. What has none keeps its drawing from stickers.js.
@@ -143,14 +143,11 @@ export function packArt(kind, size = 'normal') {
 
 // ---------------------------------------------------------------- tokens
 
-// For each token: its inner disc, its rim, its side, the notches and the star.
+// For each token, White, Green, Purple, Black and Gold: its inner disc, its rim, its side, the notches and the star.
 const TOKEN_LOOK = [
   ['#ffffff', '#e3eafb', '#8f9fca', '#4f7dff', '#9db0de'],
-  ['#b5f0ff', '#2f9dff', '#0a4fae', '#ffffff', '#1a7be0'],
   ['#c6ff9c', '#30c552', '#0a6d31', '#ffffff', '#1ba045'],
-  ['#ffc0b4', '#fb3b50', '#8f0f33', '#ffffff', '#d81f42'],
   ['#e9c8ff', '#a34ffc', '#541aa6', '#ffffff', '#7d2ddb'],
-  ['#ffe0a3', '#ff8c1a', '#a84300', '#ffffff', '#e86a00'],
   ['#4d5688', '#252c58', '#0a0d2b', '#ffd23a', '#ffd23a'],
   ['#fff8c4', '#ffc41c', '#a85f00', '#ffffff', '#ee8d00'],
 ];

@@ -2,7 +2,7 @@
 import * as E from './engine.js';
 import { PAINT, blockCanvas, mapCanvas, patternCanvas, square } from './art.js';
 import {
-  BOOSTER, BOSSES, BOSS_TALK, COLORS, EFFECT, FINAL_BOSS, GAME_VERSION, LAST_STAGE, PATTERNS, POWER, POWERS, TOKENS, levelName, tokenRules,
+  BOOSTER, BOSSES, BOSS_TALK, COLORS, EFFECT, FINAL_BOSS, GAME_VERSION, LAST_STAGE, PATTERNS, POWER, POWERS, TOKEN, TOKENS, levelName, tokenRules,
 } from './content.js';
 import * as C from './champ-view.js';
 import { CHAMPS } from './champs.js';
@@ -79,8 +79,8 @@ export function install(app) {
 // ================================================================ a new run
 
 const tokenOf = (n) => TOKENS[n - 1];
-/** The rules of token `n`, as a row of little labels. The newest one stands out. */
-const pills = (n) => tokenRules(n).map((rule) => `<i class="${rule === tokenOf(n).rule ? 'new' : ''}">${rule}</i>`).join('');
+/** The rules of token `n`, as a row of little labels. Its own new ones stand out. */
+const pills = (n) => tokenRules(n).map((rule) => `<i class="${tokenOf(n).rules?.includes(rule) ? 'new' : ''}">${rule}</i>`).join('');
 
 /** Every run starts here: choose a map, then a token. Each map opens its tokens one by one. */
 export function setup(app) {
@@ -162,13 +162,13 @@ export function setup(app) {
       b.classList.toggle('locked', locked(n));
       b.setAttribute('aria-label', `${tokenOf(n).name}${locked(n) ? ', locked' : ''}`);
     }
-    const { name, rule, text: normal } = tokenOf(token);
+    const { name, rules = [], text: normal } = tokenOf(token);
     if (list[k].proto) {
       $('.rules', cover).innerHTML = `<span class="nothing">?</span><div><h3>No tokens</h3><p>One fight. 20 minutes on the clock. No crowns, no boosters, no swaps.</p></div>`;
       paintStart();
       return;
     }
-    $('.rules', cover).innerHTML = `${tokenArt(token)}<div><h3>${name}</h3><p>${locked(token) ? `<i class="new">${rule}</i><span>Win with the ${tokenOf(token - 1).name} on ${list[k].name} to open it.</span>` : pills(token) || normal}</p></div>`;
+    $('.rules', cover).innerHTML = `${tokenArt(token)}<div><h3>${name}</h3><p>${locked(token) ? `${rules.map((rule) => `<i class="new">${rule}</i>`).join('')}<span>Win with the ${tokenOf(token - 1).name} on ${list[k].name} to open it.</span>` : pills(token) || normal}</p></div>`;
     paintStart();
   };
   const paintStart = () => $('[data-do="go"]', cover).classList.toggle('off', !!blocked());
@@ -917,7 +917,7 @@ export function help(back = () => {}) {
     ['magnet', 'The shop', 'The two cards on top are mostly crowns, now and then an effect, a pattern or a booster. Can’t afford one yet? Hold it for 1 coin and it waits for you in the next shop. The Blockprint lasts the whole run.'],
     ['pack', 'Packs', 'A pack lets you pick a block, an effect, a pattern to level up, a booster, a crown or a chaos booster. A Chunk pack shows 5 to pick from, and a Cluster pack lets you take 2 of its 5. A Crown Pack opens even with a full shelf: sell a crown to make room.'],
     ['slimeball', 'Bosses', 'The third level of every stage is a boss with a trick up its sleeve. Beat the Block King in stage 7 to win the run.'],
-    ['token', 'Maps and tokens', 'Every run starts with a map and a token. Maps are boards with their own shape and rules, and more of them open as you get further. Each token makes the game harder. Every map starts with only the White Token: win a run with the hardest token you have on a map to open the next one there.'],
+    ['token', 'Maps and tokens', 'Every run starts with a map and a token. Maps are boards with their own shape and rules, and more of them open as you get further. Every map has 5 tokens, and each one makes the game harder. Each map starts with only the White Token: win a run with the hardest token you have on a map to open the next one there.'],
   ];
   const paper = openSheet('How to play', `<div class="scroll">${parts.map(([art, name, text]) => `<section class="tip"><span class="pic" data-art="${art}"></span><span><h3>${name}</h3><p>${text}</p></span></section>`).join('')}</div><button class="candy go" data-do="ok"><span>Got it</span></button>`, { onDismiss: back, cls: 'tall', actions: { ok: () => { closeSheet(); back(); } } });
   const art = {
@@ -925,7 +925,7 @@ export function help(back = () => {}) {
     eq: () => '<span class="eq"><b class="p">40</b><b class="b">5</b></span>',
     lamps: () => '<span class="lamps"><i class="on"></i><i></i></span>',
     swap: () => icon('swap'),
-    token: () => tokenArt(3),
+    token: () => tokenArt(TOKEN.green),
     pack: () => `<span class="pack">${packArt('tiles', 'cluster')}</span>`,
   };
   for (const node of $$('[data-art]', paper)) {

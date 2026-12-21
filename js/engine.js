@@ -13,14 +13,15 @@ import {
   ALL_COLORS, BASE_POCKETS, BASE_SHELF, BASE_SWAPS, BASE_TRAYS, COLORS, PACK, PACKS, PACK_SIZE, PACK_SIZES, FINAL_BOSS, FINAL_PAIRS,
   EFFECTS, LAST_STAGE, MIN_BAG, BOSS, BOSSES, PATTERN, PATTERNS, PATTERN_PRICE, POWER, POWERS, POWER_COST, ROUND_PAY,
   COMBO_GRACE, BOOSTERS, BOOSTER, CHAOS, SHOP_CARDS, SQUARE_POINTS, STAR_TIMES, SHOP_LEAN, MONUMENT_CHANCE, HOLD_PRICE, HAUNTED, RED, BLUE,
-  fmtTimes, patternFor, goalFor, tokenSum,
+  fmtTimes, patternFor, goalFor, movesWith, tokenSum,
 } from './content.js';
 import { CHAMP, CHAMP_OF_MAP, FINALES, MOVES, RAGES } from './champs.js';
 import { BOSS_CROWN, BUILDS, RARITIES, TILE, TILES, tileCost } from './tiles.js';
 import { MAP, SIZE, at, colOf, rowOf } from './maps.js';
 
 export { at, colOf, rowOf };
-export const SAVE_VERSION = 3;
+// 4 since 2.12, when every map went from 8 tokens to 5: a run counts its token out of 5. store.js turns a saved 3 into a 4.
+export const SAVE_VERSION = 4;
 
 // ================================================================ setup
 
@@ -180,10 +181,10 @@ export function bossLines(run) {
 }
 
 export const bossName = (boss) => (CHAMP[boss.id] && boss.champ ? CHAMP[boss.id].name : boss.id === FINAL_BOSS.id ? FINAL_BOSS.name : BOSS[boss.id].name);
-/** The moves the champion of this run brings to its fight: one for each token, up to seven. */
+/** The moves the champion of this run brings to its fight: one with the White Token, two more with each token after it, all seven with the Black. */
 export const champMoves = (run) => {
   const def = CHAMP[run.boss?.id];
-  return def && run.boss.champ ? def.moves.slice(0, clampN(run.difficulty, 1, def.moves.length)) : [];
+  return def && run.boss.champ ? def.moves.slice(0, movesWith(run.difficulty)) : [];
 };
 
 /** The goal of a level in this stage. */
@@ -1515,7 +1516,7 @@ function newChamp(run, moves = null) {
   const def = CHAMP_OF_MAP[run.map] || CHAMP_OF_MAP.classic;
   return {
     id: def.id,
-    moves: moves || def.moves.slice(0, clampN(run.difficulty, 1, def.moves.length)), // or the ones he stole, in the Prototype
+    moves: moves || def.moves.slice(0, movesWith(run.difficulty)), // or the ones he stole, in the Prototype
     next: {}, plan: [], rage: false, done: false, blocked: [],
     guards: [], cage: null, freed: null, coffee: null, nap: null, stretch: null,
     lights: 0, red: [], door: 0, way: null, nextWay: null, paid: 0,
@@ -2852,6 +2853,13 @@ export function jam(run) {
   f.jams = (f.jams || 0) + 1;
   const ev = [{ t: 'jam', loss, score: f.score, cells, fake }];
   advance(run, ev);
+  // The tray stays, unless even the empty board has no room for it: the Crossroads' lights and toll can shut all but
+  // two thin strips. Then it goes and the next one comes, with new lights, until one has a block that fits.
+  for (let n = 0; n < 8 && run.phase === 'play' && isStuck(run); n++) {
+    ev.push({ t: 'scrap' });
+    f.need = 0;
+    advance(run, ev);
+  }
   return ev;
 }
 
