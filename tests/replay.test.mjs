@@ -21,7 +21,8 @@ const look = (run) => {
 function apply(v, events, map) {
   for (const e of events) {
     switch (e.t) {
-      case 'place': case 'myturn':
+      // A White Glove plays one of your blocks, the way he plays his.
+      case 'place': case 'myturn': case 'helped':
         v.tray[e.slot] = null;
         for (const i of e.cells) v.board[i] = { c: e.color, g: e.effect };
         break;
@@ -51,6 +52,9 @@ function apply(v, events, map) {
         e.cells.forEach((i, n) => { v.board[i] = e.kind === 'square' ? { c: e.colors[n] } : { c: -1, k: e.kind, ...(e.kind === 'stone' ? { hp: 2 } : {}) }; });
         break;
       case 'smash': for (const i of e.cells) v.board[i] = null; break;
+      // A Loot Bag takes every square of one color, and a Watering Can grows the score.
+      case 'loot': for (const i of e.cells) v.board[i] = null; v.coins = e.coins; break;
+      case 'grow': v.score = e.score; break;
       case 'paint': for (const i of e.cells) if (v.board[i]) v.board[i].c = e.color; break;
       case 'turn': {
         const next = v.board.map(() => null);
@@ -74,6 +78,14 @@ function apply(v, events, map) {
       case 'shrunk': v.tray = [...e.tray]; break;
       case 'sacrifice': v.tiles = v.tiles.split(',').map((uid) => (Number(uid) === e.uid ? String(e.fresh) : uid)).join(); v.coins = e.coins; break;
       case 'midas': for (const i of e.cells) v.board[i].g = 'gem'; break;
+      // The map champions' moves (js/champ-view.js). The rest of them change nothing the screen counts.
+      case 'champRise': v.board = e.board.map((cell) => (cell ? { ...cell } : null)); v.cat = e.cat; v.x = e.x; break;
+      case 'champEat': for (const i of e.cells) v.board[i] = null; break;
+      case 'champTraffic': e.cells.forEach((i, k) => { v.board[i] = e.board[k] ? { ...e.board[k] } : null; }); break;
+      case 'champPaint': e.cells.forEach((i, n) => { if (v.board[i]) v.board[i] = { ...v.board[i], c: e.colors[n] }; }); break;
+      case 'champSwat': v.tray[e.slot] = null; break;
+      case 'champToll': v.coins = e.coins; break;
+      case 'champCash': v.coins = e.left; break;
       default:
     }
   }
