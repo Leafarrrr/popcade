@@ -52,6 +52,11 @@ const icePop = (main, light, dark) => `<g transform="translate(32 32) rotate(17)
   ${dot(42, 40, 1.8, light)}${dot(22.5, 41, 1.5, light)}</g>`;
 
 export const STICKERS = {
+  // An arcade's second-player panel: a stick and two buttons, and a big 2.
+  playertwo: `<g transform="rotate(-8 32 32)">${rect(5, 24, 54, 34, 9, K)}${rect(5, 24, 54, 30, 9, '#3a3f58')}${rect(9, 28, 46, 3, 1.5, '#565c78')}
+    ${tube('M20 44V27', Sd, 4.5)}${dot(20, 24, 7.5, Rd)}${dot(20, 23, 7, R)}${dot(17.5, 20.5, 2.4, Rl)}
+    ${dot(36, 42, 5.5, Bd)}${dot(36, 40.5, 5.5, B)}${dot(34.5, 39, 1.6, Bl)}${dot(49, 38, 5.5, Yd)}${dot(49, 36.5, 5.5, Y)}${dot(47.5, 35, 1.6, Yl)}
+    ${tube('M33.5 7.5c2.5-5.5 13-5 12.5 1.5-.4 5.5-12.5 10-12.5 14h13.5', Yd, 6.5)}${tube('M33.5 6.5c2.5-5.5 13-5 12.5 1.5-.4 5.5-12.5 10-12.5 14h13.5', Y, 4.5)}</g>`,
   bubblewrap: `<g transform="rotate(-9 32 32)"><rect x="9" y="9" width="46" height="46" rx="9" fill="${B}"/>
     ${[19, 32, 45].flatMap((y) => [19, 32, 45].map((x) => (x === 32 && y === 45
     ? `${dot(x, y, 5.5, Bd)}${line(`M${x - 2} ${y - 1.5}l4 3M${x + 2} ${y - 1.5}l-4 3`, Bl, 1.8)}`

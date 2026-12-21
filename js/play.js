@@ -14,7 +14,7 @@ import * as D from './demo.js';
 import * as C from './champ-view.js';
 import { meta } from './store.js';
 import { TILE } from './tiles.js';
-import { $, bump, fillShelf, fmt, fmtBoost, middle, move, toast, wireShelf } from './ui.js';
+import { $, bump, coverOpen, fillShelf, fmt, fmtBoost, middle, move, sheetOpen, toast, wireShelf } from './ui.js';
 
 const FRAME = 14;           // the strip of bulbs around the board, in CSS pixels
 const LIFT = 58;            // gap between a finger and the block above it
@@ -38,6 +38,15 @@ const PICK = { easel: 'Every block in your trays takes this color, for this leve
 /** What a toast adds when a crown took its booster slot with it, in the shop's words. */
 const slotSale = (n) => (n ? ` It gave a booster slot, so ${n > 1 ? `${n} boosters` : 'a booster'} sold for 1 coin${n > 1 ? ' each' : ''}.` : '');
 
+/** One step of a show. A step that goes wrong is left out: the rest of the show, and the game, go on. */
+function run(fn, fast) {
+  try {
+    fn(fast);
+  } catch (err) {
+    console.error(err);
+  }
+}
+
 /** Runs steps one after another, each followed by a pause. */
 class Sequence {
   constructor(done) { this.steps = []; this.busy = false; this.speed = 1; this.done = done; }
@@ -51,7 +60,7 @@ class Sequence {
     const step = this.steps.shift();
     if (!step) { this.busy = false; this.done(); return; }
     this.busy = true;
-    step[1](false);
+    run(step[1], false);
     this.timer = setTimeout(() => this.next(), step[0] / this.speed);
   }
 
@@ -61,7 +70,7 @@ class Sequence {
     const rest = this.steps;
     this.steps = [];
     this.busy = false;
-    for (const [, fn] of rest) fn(true);
+    for (const [, fn] of rest) run(fn, true);
   }
 
   clear() { clearTimeout(this.timer); this.steps = []; this.busy = false; }
@@ -145,6 +154,7 @@ export class Play {
     this.setScore(run.level.score);
     this.sync();
     this.layout();
+    this.clockOn();
   }
 
   /** Stop everything: another screen is taking over. */
@@ -155,10 +165,63 @@ export class Play {
     this.fx.held = null;
     cancelAnimationFrame(this.counting);
     clearTimeout(this.blink);
+    clearInterval(this.ticker);
     this.burn(false);
     this.hint('');
     D.quiet(this);
     C.quiet(this);
+  }
+
+  // ============================================================ the clock
+
+  /**
+   * The last fight is against the clock. It runs only while the player can play: not while anything is being shown,
+   * a sheet or a cover is up, or the game is in the background.
+   */
+  clockOn() {
+    clearInterval(this.ticker);
+    this.ticked = this.saved = performance.now();
+    this.shownSecs = -1;
+    if (this.run.level.clock) this.ticker = setInterval(() => this.runClock(), 200);
+  }
+
+  /** Is the clock stopped now? */
+  clockStill() {
+    const { run } = this;
+    return run.phase !== 'play' || this.root.hidden || this.seq.busy || document.hidden || sheetOpen() || coverOpen() || !!this.fx.wipe || !!this.still;
+  }
+
+  runClock() {
+    const now = performance.now();
+    const ms = Math.min(1000, now - this.ticked); // a page in the background, or a slow phone, doesn't lose time
+    this.ticked = now;
+    const f = this.run?.level;
+    if (!f?.clock) { clearInterval(this.ticker); return; }
+    if (this.clockStill()) { this.paintClock(); return; }
+    const events = E.tick(this.run, ms);
+    if (events) { this.act(() => events); return; }
+    this.paintClock();
+    if (now - this.saved > 5000) { this.saved = now; this.app.save(); }
+  }
+
+  /** The time left, in minutes and seconds, with a bar that drains. It goes red for the last 30 seconds. */
+  paintClock() {
+    const c = this.run.level.clock;
+    const node = $('.clock', this.node.trays);
+    if (!c || !node) return;
+    const secs = Math.ceil(c.left / 1000);
+    node.style.setProperty('--left', (c.left / c.total).toFixed(4));
+    node.classList.toggle('still', this.clockStill() && this.run.phase === 'play');
+    if (secs === this.shownSecs) return;
+    const was = this.shownSecs;
+    this.shownSecs = secs;
+    $('b', node).textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+    node.classList.toggle('low', c.left <= E.STRETCH_MS);
+    if (was > secs && secs <= 10 && secs > 0) {
+      bump(node, 1.18, 260);
+      sound.tick?.(secs);
+      buzz.go(8);
+    }
   }
 
   /** Copy the engine's state to the screen. */
@@ -174,6 +237,8 @@ export class Play {
     v.no = f.trayNo;
     v.max = f.trayMax;
     v.swaps = f.swaps;
+    v.binned = !!f.binned && f.binned === f.trayNo; // he threw the Swap button away
+    v.hold = !!f.hold && f.hold === f.trayNo; // his hand is on the tray
     v.left = f.trayMax ? f.deck.length : run.bag.length; // before the level starts every block is in the bag
     v.coins = run.coins;
     this.coinSeen = ++this.coinNo;
@@ -244,7 +309,18 @@ export class Play {
     // Out of swaps, a Coin Slot still swaps for a coin, and a Forklift swaps big blocks for free.
     const more = (E.hasTile(run, 'coinslot') && v.coins > 0) || E.hasTile(run, 'forklift');
     n.bin.classList.toggle('off', E.hasQuirk(run, 'sticky') || (v.swaps <= 0 && !more));
+    n.bin.classList.toggle('gone', !!v.binned);
     n.left.textContent = v.left;
+    n.score.dataset.goal = fmt(this.aimFor); // with the goal bar knocked off, the goal shows under the score
+    if (run.level.clock) {
+      // Against the clock: the time instead of the trays.
+      if (!$('.clock', n.trays)) n.trays.innerHTML = '<span class="clock" role="timer" aria-label="Time left"><b></b><i></i></span>';
+      this.shownSecs = -1;
+      this.paintClock();
+      n.goal.textContent = fmt(this.aimFor);
+      n.goalbar.classList.toggle('twice', run.level.over);
+      return;
+    }
     const left = Math.max(0, v.max - v.no);
     const pips = v.max <= 14 ? `<span class="pips">${Array.from({ length: v.max }, (_, i) => `<i class="${i + 1 < v.no ? 'used' : i + 1 === v.no ? 'now' : ''}"></i>`).join('')}</span>` : '';
     n.trays.innerHTML = !v.max ? '' : run.level.over && run.phase !== 'cleared'
@@ -469,21 +545,70 @@ export class Play {
 
   /** Middle of a square, in page coordinates. */
   spot(i) {
-    const box = this.box || this.node.board.getBoundingClientRect();
-    return [box.left + FRAME + (E.colOf(i) + 0.5) * this.css, box.top + FRAME + (E.rowOf(i) + 0.5) * this.css];
+    return this.fromBoard(FRAME + (E.colOf(i) + 0.5) * this.css, FRAME + (E.rowOf(i) + 0.5) * this.css);
   }
 
   /** The square at a point on the page, or -1. */
   cellAt(x, y) {
-    const box = this.node.board.getBoundingClientRect();
-    const [c, r] = [Math.floor((x - box.left - FRAME) / this.css), Math.floor((y - box.top - FRAME) / this.css)];
+    const [bx, by] = this.toBoard(x, y);
+    const [c, r] = [Math.floor((bx - FRAME) / this.css), Math.floor((by - FRAME) / this.css)];
     return c >= 0 && c < this.map.w && this.map.on[E.at(r, c)] ? E.at(r, c) : -1;
   }
 
   /** The middle of the board, in page coordinates. */
   center() {
-    const box = this.node.board.getBoundingClientRect();
-    return [box.left + box.width / 2, box.top + box.height / 2];
+    const { board } = this.node;
+    return this.fromBoard(board.offsetWidth / 2, board.offsetHeight / 2);
+  }
+
+  /**
+   * In 3D the board lies back, and a point on it isn't where it was laid out. These turn a point on the board, in CSS
+   * pixels from its top-left corner as laid out, into a point on the page and back, through its tilt.
+   */
+  tilt() {
+    const { board, wrap } = this.node;
+    if (!this.root.classList.contains('threed')) return null;
+    const style = getComputedStyle(board);
+    if (!style.transform || style.transform === 'none') return null;
+    const box = wrap.getBoundingClientRect();
+    const [ox, oy] = style.transformOrigin.split(' ').map(parseFloat);
+    return { m: new DOMMatrix(style.transform), left: box.left + board.offsetLeft, top: box.top + board.offsetTop, ox, oy };
+  }
+
+  fromBoard(bx, by) {
+    const t = this.tilt();
+    if (!t) {
+      const box = this.box || this.node.board.getBoundingClientRect();
+      return [box.left + bx, box.top + by];
+    }
+    const p = t.m.transformPoint(new DOMPoint(bx - t.ox, by - t.oy, 0, 1));
+    return [t.left + t.ox + p.x / p.w, t.top + t.oy + p.y / p.w];
+  }
+
+  toBoard(x, y) {
+    const t = this.tilt();
+    if (!t) {
+      const box = this.node.board.getBoundingClientRect();
+      return [x - box.left, y - box.top];
+    }
+    // The flat board is the plane z = 0: solve the tilt's projection backwards for the point on it.
+    const { m } = t;
+    const [sx, sy] = [x - t.left - t.ox, y - t.top - t.oy];
+    const [a, b, e] = [m.m11 - sx * m.m14, m.m21 - sx * m.m24, sx * m.m44 - m.m41];
+    const [c, d, f] = [m.m12 - sy * m.m14, m.m22 - sy * m.m24, sy * m.m44 - m.m42];
+    const det = a * d - b * c || 1e-9;
+    return [(e * d - b * f) / det + t.ox, (a * f - e * c) / det + t.oy];
+  }
+
+  /** "the game needs an update": the board lies back in 3D, and its squares stand up off it. */
+  setThreed(on, fast = false) {
+    const { classList } = this.root;
+    if (classList.contains('threed') === on) return;
+    if (fast) classList.add('snap');
+    classList.toggle('threed', on);
+    if (fast) requestAnimationFrame(() => classList.remove('snap'));
+    this.depth = on ? (calm() ? 0.5 : 1) : 0;
+    this.wake();
   }
 
   // ============================================================ drawing
@@ -634,6 +759,11 @@ export class Play {
         } else if (a.kind === 'sweep') {
           // Swept off the board by a hand, from right to left.
           dx -= p * p * 12; dy += p * p * 2.5 - Math.sin(Math.PI * p) * 0.7; spin = a.spin * p * 2.4;
+        } else if (a.kind === 'rewind') {
+          // A placement played backwards: it stretches up off the board and is gone, back to the tray.
+          const k = clamp(p, 0, 1);
+          dy -= 0.8 * k * k; sy *= 1 + 0.3 * Math.sin(Math.PI * k) - 0.9 * k ** 3; sx *= 1 - 0.25 * Math.sin(Math.PI * k) - 0.7 * k ** 3;
+          spin = -a.spin * k; shine = 0.6 * k;
         }
       }
       for (const w of this.waves) {
@@ -647,9 +777,21 @@ export class Play {
 
       const [w, h] = [cell * sx, cell * sy];
       const x = pad + (c + 0.5 + dx) * cell;
-      const y = pad + (r + 0.5 + dy) * cell + ((1 - sy) * cell * (a?.kind === 'drop' ? 1 : 0)) / 2;
+      let y = pad + (r + 0.5 + dy) * cell + ((1 - sy) * cell * (a?.kind === 'drop' ? 1 : 0)) / 2;
       if (spin) { g.save(); g.translate(x, y); g.rotate(spin); g.translate(-x, -y); }
+      if (this.depth) {
+        // In 3D every square is a little box: its front shows under it, and it stands up off the board.
+        const up = cell * 0.17 * this.depth;
+        g.fillStyle = paintOf(what.k === 'crown' ? 'gilt' : what.c).deep;
+        g.beginPath(); g.roundRect(x - w / 2 + 1, y - h / 2, w - 2, h, cell * 0.2); g.fill();
+        g.globalAlpha = 0.35; g.fillStyle = '#000';
+        g.beginPath(); g.roundRect(x - w / 2 + 1, y - h / 2 + h * 0.55, w - 2, h * 0.45, cell * 0.2); g.fill();
+        g.globalAlpha = 1;
+        y -= up;
+      }
       g.drawImage(square(what, cell), x - w / 2, y - h / 2, w, h);
+      if (what.k === 'crown') this.drawGrabbed(g, what, x, y, w, now);
+      if (what.p2) D.markP2(g, x, y - h * 0.04, w);
       if (over) { g.globalAlpha = over; g.drawImage(square({ c: this.drag.piece.color, g: what.g }, cell), x - w / 2, y - h / 2, w, h); g.globalAlpha = 1; }
       if (shine > 0.01) {
         g.globalAlpha = Math.min(1, shine); g.fillStyle = '#fff';
@@ -691,6 +833,17 @@ export class Play {
       if (img.complete && img.naturalWidth) g.drawImage(img, pad + (E.colOf(v.cat) + 0.5) * cell - s / 2, pad + (E.rowOf(v.cat) + 0.5) * cell - (s * tall) / 2, s, s * tall);
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  /** A crown he set on the board, on its square, bobbing a little. */
+  drawGrabbed(g, what, x, y, w, now) {
+    const tile = this.run.tiles.find((t) => t.uid === what.uid);
+    const img = tile && stickerImage(tile.id);
+    if (!img?.complete || !img.naturalWidth) return;
+    const s = w * (0.84 + 0.04 * Math.sin(now / 260 + what.uid));
+    const tall = img.naturalHeight / img.naturalWidth;
+    g.drawImage(img, x - s / 2, y - (s * tall) / 2, s, s * tall);
+    this.until = Math.max(this.until, now + 100);
   }
 
   /** The squares of the full lines a Volcano Kit is holding back, as the screen shows them now. */
@@ -747,6 +900,7 @@ export class Play {
     const size = this.traySize();
     const slot = width / n;
     const first = E.peeking(run) ? v.tray.findIndex((id) => id != null) : -1;
+    const held = v.hold ? v.tray.findIndex((id) => id != null) : -1; // his hand is on every block after this one
     v.tray.forEach((id, i) => {
       if (id == null || this.drag?.slot === i || this.back?.slot === i) return;
       const p = (now - (v.born[i] || 0)) / 480;
@@ -770,10 +924,35 @@ export class Play {
       g.globalAlpha = solid;
       const art = square({ c: piece.color, g: piece.effect }, size);
       for (const [r, c] of shape.cells) g.drawImage(art, x + c * size, y + r * size, size, size);
+      if (held >= 0 && i > held) this.drawPinned(g, Math.min(slot, height), now, i);
       g.restore();
       g.globalAlpha = 1;
     });
     C.drawTray(this, g, now);
+  }
+
+  /** His grey fingertips pressing down on a block of the tray: it's his until the ones before it are placed. */
+  drawPinned(g, s, now, i) {
+    g.globalAlpha = 0.5;
+    g.fillStyle = '#20243a';
+    g.beginPath(); g.roundRect(-s * 0.42, -s * 0.42, s * 0.84, s * 0.84, s * 0.16); g.fill();
+    g.globalAlpha = 1;
+    const press = Math.sin(now / 260 + i) * s * 0.012;
+    g.lineJoin = 'round';
+    g.lineWidth = Math.max(2, s * 0.03);
+    g.strokeStyle = INK;
+    for (let k = 0; k < 4; k++) {
+      const fx = (k - 1.5) * s * 0.15;
+      const top = -s * (0.06 + (k === 1 || k === 2 ? 0.08 : 0)) + press;
+      g.save();
+      g.translate(fx, 0);
+      g.rotate(-0.08 + k * 0.05);
+      g.fillStyle = '#e6e9f2';
+      g.beginPath(); g.roundRect(-s * 0.06, top, s * 0.12, s * 0.62, [s * 0.06, s * 0.06, 0, 0]); g.fill(); g.stroke();
+      g.fillStyle = '#c3c9da';
+      g.beginPath(); g.roundRect(-s * 0.04, top + s * 0.03, s * 0.08, s * 0.06, s * 0.03); g.fill();
+      g.restore();
+    }
   }
 
   /** Can this block go anywhere, also after turning it with a Fidget Spinner? */
@@ -858,7 +1037,10 @@ export class Play {
     const id = this.run.level.tray[i];
     if (id == null || this.view.tray[i] !== id) { this.seq.speed = 4; return; }
     if (!E.canPlay(this.run, i)) {
-      if (this.run.phase === 'play') { sound.deny(); toast(E.champHeld(this.run).includes(i) ? 'Sweetheart is holding that one! Clear a line to free it.' : 'Place the first block to see the next one.'); }
+      if (this.run.phase === 'play') {
+        sound.deny();
+        toast(E.champHeld(this.run).includes(i) ? 'Sweetheart is holding that one! Clear a line to free it.' : this.view.hold ? 'He’s holding the rest. One at a time.' : 'Place the first block to see the next one.');
+      }
       return;
     }
     e.preventDefault();
@@ -894,9 +1076,9 @@ export class Play {
     const shape = SHAPES[d.piece.shape];
     if (d.moved > 6) {
       const at = this.held(performance.now(), true);
-      const box = this.node.board.getBoundingClientRect();
-      const x = (at.x - box.left - FRAME) / this.css - shape.w / 2;
-      const y = (at.y - box.top - FRAME) / this.css - shape.h / 2;
+      const [bx, by] = this.toBoard(at.x, at.y);
+      const x = (bx - FRAME) / this.css - shape.w / 2;
+      const y = (by - FRAME) / this.css - shape.h / 2;
       let best = null;
       for (let r = Math.floor(y - 1); r <= y + 2; r++) {
         for (let c = Math.floor(x - 1); c <= x + 2; c++) {
@@ -939,8 +1121,8 @@ export class Play {
 
     if (!cancelled && ghost) {
       const shape = SHAPES[piece.shape];
-      const box = this.node.board.getBoundingClientRect();
-      go({ tx: box.left + FRAME + (ghost.c + shape.w / 2) * this.css, ty: box.top + FRAME + (ghost.r + shape.h / 2) * this.css, tsize: this.css, ms: 62, land: true });
+      const [tx, ty] = this.fromBoard(FRAME + (ghost.c + shape.w / 2) * this.css, FRAME + (ghost.r + shape.h / 2) * this.css);
+      go({ tx, ty, tsize: this.css, ms: 62, land: true });
       this.act(() => E.place(this.run, slot, ghost.r, ghost.c));
       return;
     }
@@ -1521,6 +1703,7 @@ export class Play {
       if (e.times !== 1) fx.label(x, y - 4, `×${Math.round(e.times * 100) / 100}`, { size: 24, colors: KIND.times });
       else if (e.dBoost) fx.label(x, y - 4, `+${e.dBoost}`, { size: 20, colors: KIND.boost });
       else if (e.dPoints >= 15) fx.label(x, y - 4, `+${e.dPoints}`, { size: 18, colors: KIND.points });
+      else if (e.dPoints < 0) fx.label(x, y - 4, `−${-e.dPoints}`, { size: 18, colors: ['#ffe3e7', '#ff8a9e', '#ff3b50'] }); // Player 2's squares
       if (e.coin) this.payCoin(x, y, e.coin, e.coins);
       for (const uid of e.by) move(this.tileNode(uid), [{ transform: 'none' }, { transform: 'translateY(-6px) scale(1.08)' }, { transform: 'none' }], { duration: 150 });
     });
@@ -1580,7 +1763,7 @@ export class Play {
       move(this.node.points, [{ transform: 'none' }, { transform: 'translateX(-12px) rotate(-3deg)' }], { duration: 110, easing: 'ease-out' });
       move(this.node.boost, [{ transform: 'none' }, { transform: 'translateX(12px) rotate(3deg)' }], { duration: 110, easing: 'ease-out' });
     });
-    const share = e.gain / this.run.level.goal;
+    const share = Math.max(0, e.gain) / this.run.level.goal;
     const oneShot = e.gain > 0 && share >= 1; // this clear alone is worth the whole goal
     this.step(470, (fast) => {
       const { view: v, fx } = this;
@@ -1601,7 +1784,8 @@ export class Play {
       fx.stars(x, y, 12 + Math.round(share * 16), { power: 1.5 + share, size: 20, five: share > 0.2 });
       const size = clamp(36 + Math.log10(1 + share * 12) * 28, 36, 66);
       const [tx, ty] = middle(this.node.score);
-      fx.number(clamp(x, 0, innerWidth), y + 4, `+${fmt(e.gain)}`, tx, ty, { size, wait: 0.34, fly: 0.2, done: () => {
+      // Player 2's grey squares can make a clear take points away.
+      fx.number(clamp(x, 0, innerWidth), y + 4, `${e.gain < 0 ? '−' : '+'}${fmt(Math.abs(e.gain))}`, tx, ty, { size, wait: 0.34, fly: 0.2, ...(e.gain < 0 ? { colors: ['#ffe3e7', '#ff8a9e', '#ff3b50'] } : {}), done: () => {
         fx.ring(tx, ty, 20, 110, { color: oneShot ? '#ff8a1a' : '#ffe14a', width: 10 });
         fx.stars(tx, ty, 10, { power: 1.4 });
         if (oneShot && !this.root.hidden) this.ignite();
@@ -2032,6 +2216,7 @@ export class Play {
 
   /** The goal is reached. On the very last tray that is a Clutch, with its own words and sound. */
   on_hit(e) {
+    // A clutch: the goal on the last tray, or against the clock in the last ten seconds (the last tray's worth).
     const clutch = e.spare === 0;
     // Beating him: the lights come back first, the King's sticker after.
     const his = D.isHis(this.run);
@@ -2043,7 +2228,7 @@ export class Play {
       this.party = now + (clutch ? 3000 : 2600);
       this.view.board.forEach((cell, i) => { if (cell) this.start('hop', i, 520, { wait: (this.map.h - 1 - E.rowOf(i) + E.colOf(i)) * 42 }); });
       if (clutch) {
-        this.fx.boom(...this.center(), 'Clutch!', { sub: 'Goal on your last tray', color: '#ff3d7f', lite: '#ffd0e2', size: Math.min(70, innerWidth / 5.6), life: 1.7 });
+        this.fx.boom(...this.center(), 'Clutch!', { sub: e.clock ? 'Goal with seconds to spare' : 'Goal on your last tray', color: '#ff3d7f', lite: '#ffd0e2', size: Math.min(70, innerWidth / 5.6), life: 1.7 });
         this.fx.confetti(150);
         this.fx.flash(0.45);
         this.punch(10);
@@ -2108,7 +2293,94 @@ export class Play {
   // ============================================================ the last fight on a haunted map
 
   /** He arrives as the level starts. */
-  on_someone() { D.someone(this); }
+  on_someone(e) { D.someone(this, e); }
+
+  // ============================================================ against the clock
+
+  /** Time comes or goes: an extra tray is 10 seconds. */
+  on_clock(e) {
+    this.step(e.n ? 420 : 0, (fast) => {
+      this.shownSecs = -1;
+      this.paintClock();
+      if (fast || !e.n) return;
+      const node = $('.clock', this.node.trays) || this.node.trays;
+      const [x, y] = middle(node);
+      this.fx.label(x, y - 26, `${e.n > 0 ? '+' : '−'}${Math.abs(e.n) * 10}s`, { size: 28, colors: e.n > 0 ? ['#fff', '#a8ecff'] : ['#ffe3e7', '#ff8a9e'], life: 1.1 });
+      if (e.n > 0) { this.fx.stars(x, y, 10, { power: 1.2 }); sound.deal(); } else { this.fx.cubes(x, y, 30, 0, 6, 0.8); sound.back(); }
+      bump(node, e.n > 0 ? 1.25 : 0.8, 360);
+    });
+  }
+
+  /** The last 30 seconds: the clock goes red, and the champion's music hurries. */
+  on_stretch() {
+    this.step(0, (fast) => {
+      this.shownSecs = -1;
+      this.paintClock();
+      C.sync(this);
+      if (fast) return;
+      const node = $('.clock', this.node.trays) || this.node.trays;
+      const [x, y] = middle(node);
+      this.fx.label(x, y - 34, '30 seconds!', { size: 26, colors: ['#fff3b0', '#ff5a3c'], life: 1.4, rise: 20 });
+      bump(node, 1.3, 420);
+      sound.deny();
+      buzz.go([20, 40, 20]);
+    });
+  }
+
+  on_timeup() {
+    this.step(900, (fast) => {
+      if (fast) return;
+      this.fx.boom(...this.center(), 'Time’s up!', { color: '#fb3b50', lite: '#ffd0d6', size: Math.min(58, innerWidth / 6.4), life: 1.2 });
+      this.punch(6);
+      buzz.go([40, 30, 60]);
+    });
+  }
+
+  /**
+   * Stuck against the clock: the board shakes loose and every square tumbles off it, for a tenth of the goal. Stuck
+   * this early in the Prototype, he pretends it's over first.
+   */
+  on_jam(e) {
+    if (e.fake) D.fakeOver(this);
+    this.step(950, (fast) => {
+      const board = this.view.board.slice();
+      this.view.board.fill(null);
+      this.view.combo = 0;
+      this.idleCall();
+      if (fast) return;
+      e.cells.forEach((i) => { const cell = board[i]; if (cell) this.start('fall', i, 900, { wait: (this.map.h - 1 - E.rowOf(i)) * 45 + rnd(0, 120), cell }); });
+      this.punch(7);
+      sound.lose();
+      buzz.go([30, 20, 50]);
+      if (e.loss > 0) {
+        const [x, y] = middle(this.node.score);
+        this.fx.label(x, y + 30, `−${fmt(e.loss)}`, { size: 34, colors: ['#ffe3e7', '#ff5a6e'], life: 1.4, rise: 22 });
+      }
+      this.fx.label(...this.center(), 'Shaken loose!', { size: 30, colors: ['#fff', '#ffb0a8'], life: 1.2, rise: 16 });
+    });
+    this.step(200, (fast) => this.setScore(e.score, !fast));
+  }
+
+  // ---- his tricks: demo.js shows them
+  on_rew(e) { D.rew(this, e); }
+  on_moveit(e) { D.moveIt(this, e); }
+  on_crowngrab(e) { D.grabCrown(this, e); }
+  on_crownback(e) { D.crownBack(this, e); }
+  on_binned(e) { D.binned(this, e); }
+  on_unbinned(e) { D.unbinned(this, e); }
+  on_player2(e) { D.player2(this, e); }
+  on_hold(e) { D.hold(this, e); }
+  on_letgo(e) { D.letGo(this, e); }
+  on_slam(e) { D.slam(this, e); }
+  on_tswap(e) { D.traySwap(this, e); }
+  on_threed(e) { D.threeD(this, e); }
+  on_shake(e) { D.shake(this, e); }
+  on_fakewin(e) { D.fakeWin(this, e); }
+  on_ragequit(e) { D.rageQuit(this, e); }
+  on_remap(e) { D.remap(this, e); }
+  on_steal(e) { D.steal(this, e); }
+  on_unsteal(e) { D.unsteal(this, e); }
+  on_tricks(e) { D.tricks(this, e); }
   /** He plays one of the player's blocks. */
   on_myturn(e) { D.myTurn(this, e); }
 

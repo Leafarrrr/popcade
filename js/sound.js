@@ -122,7 +122,7 @@ export const sound = {
     else if (kind === 'points') { bell(note(step), { v: 0.15 }); bloop(note(step, 261.6), { v: 0.1 }); } else { bell(note(step + 2), { v: 0.14 }); tone({ f: note(step + 2, 261.6), decay: 0.12, v: 0.06, type: 'square' }); }
   },
   /** Points and Boost smash together. power: the share of the goal it was worth. */
-  slam(power) {
+  slam(power = 1) {
     const p = Math.min(1, power);
     kick(0.6 + p * 0.3); clap(0.24 + p * 0.2);
     hiss({ type: 'lowpass', f: 900 + p * 2600, to: 200, q: 0.4, decay: 0.2 + p * 0.35, v: 0.2 + p * 0.2 });
@@ -146,7 +146,7 @@ export const sound = {
   land() { kick(0.28); bloop(330, { v: 0.14 }); },
   wipe() { for (let i = 0; i < 9; i++) bloop(300 + i * 70, { wait: i * 0.045, v: 0.08 }); },
   wipeOut() { for (let i = 0; i < 7; i++) bloop(820 - i * 70, { wait: i * 0.04, v: 0.06 }); },
-  rattle(step) { hiss({ f: 2600 + step * 260, q: 2.5, decay: 0.035, v: 0.16 }); tone({ f: 190 + step * 24, decay: 0.05, v: 0.14, type: 'triangle' }); },
+  rattle(step = 0) { hiss({ f: 2600 + step * 260, q: 2.5, decay: 0.035, v: 0.16 }); tone({ f: 190 + step * 24, decay: 0.05, v: 0.14, type: 'triangle' }); },
   rip() { hiss({ f: 1400, to: 7000, q: 0.7, attack: 0.01, decay: 0.28, v: 0.4 }); kick(0.5, 0.1); chord([0, 4, 7, 9], { wait: 0.12, v: 0.09, gap: 0.03 }); },
   flip(i) { hiss({ f: 3000, q: 1.4, decay: 0.05, v: 0.2 }); bell(note(4 + i * 2), { wait: 0.06, v: 0.12 }); },
   level(step = 0) { [4, 5, 7, 9].forEach((n, i) => bell(note(n + step), { wait: i * 0.06, v: 0.13, decay: 0.3 })); },
@@ -246,6 +246,20 @@ export const sound = {
   /** A champion gets angry. */
   rage() { tone({ f: 120, to: 62, glide: 0.6, attack: 0.03, decay: 0.7, v: 0.16, type: 'sawtooth' }); hiss({ type: 'lowpass', f: 500, to: 2200, attack: 0.1, decay: 0.6, v: 0.25 }); kick(0.7); kick(0.5, 0.3); },
 };
+
+// A sound is never worth stopping the game for: one that can't play (a number it can't use, a browser that says
+// no) is left out, and the show goes on without it.
+for (const [name, d] of Object.entries(Object.getOwnPropertyDescriptors(sound))) {
+  if (typeof d.value !== 'function') continue;
+  const play = d.value;
+  sound[name] = function (...args) {
+    try {
+      return play.apply(this, args);
+    } catch {
+      return undefined;
+    }
+  };
+}
 
 /** For the music: the same speakers and the same noise, once sound has started. */
 export const audio = {

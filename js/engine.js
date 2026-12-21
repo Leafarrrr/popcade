@@ -36,7 +36,8 @@ export function newRun(opts = {}) {
     // Not 0 on a haunted map with the Gold Token: someone else takes the last fight. It is the number of that
     // fight, counted over every map (`opts.fight`), which decides how strong he is. The first is always on Classic.
     // A test run that asks for a boss fights that boss, the champion included, and he keeps out of it.
-    demo: HAUNTED.includes(map.id) && tokenSum(opts.difficulty || 1, 'tricks') > 0 && !opts.test?.boss ? Math.max(1, opts.fight || 1) : 0,
+    demo: map.proto || (HAUNTED.includes(map.id) && tokenSum(opts.difficulty || 1, 'tricks') > 0 && !opts.test?.boss) ? Math.max(1, opts.fight || 1) : 0,
+    ...(map.proto ? { proto: true } : {}), // the Prototype: one fight against him, and nothing else
     ...(opts.test ? { test: opts.test } : {}), // a run from the test panel: { tiny, at, crowns, boss }, kept out of the records
     rng: {
       bag: hash(`${seed}:bag`), luck: hash(`${seed}:luck`),
@@ -73,14 +74,22 @@ export function newRun(opts = {}) {
     },
   };
 
+  // Which of his meetings this fight is (MEETINGS): its number, up to the last. Once he has quit a run for you
+  // (`opts.quit`), any of them, and he doesn't quit again.
+  if (run.demo) {
+    run.meet = run.demo <= MEETING_COUNT ? run.demo : opts.quit ? 1 + rollInt(run, 'fate', MEETING_COUNT) : MEETING_COUNT;
+    if (opts.quit) run.quitted = true;
+  }
+
   const colors = map.colors || ALL_COLORS;
   const spread = shuffle(run, 'bag', map.bag.map((_, i) => colors[i % colors.length]));
   map.bag.forEach((shape, i) => addShape(run, { shape, color: spread[i], effect: null }));
   if (map.tile) addTile(run, map.tile);
   run.boosters = pickSome(run, 'luck', BOOSTERS, map.boosters ?? 1);
 
-  // The test panel can start a run at any stage and round.
-  if (opts.at) [run.stage, run.round] = opts.at;
+  // The test panel can start a run at any stage and round. The Prototype is only its last fight.
+  if (map.proto) [run.stage, run.round] = [LAST_STAGE, 2];
+  else if (opts.at) [run.stage, run.round] = opts.at;
   chooseBoss(run);
   prepare(run);
   return run;
@@ -129,7 +138,7 @@ function chooseBoss(run) {
   if (stage === LAST_STAGE) {
     // The last fight of a run is the map's champion. With the Gold Token it comes, but someone else plays it.
     run.boss = { id: (CHAMP_OF_MAP[run.map] || CHAMP_OF_MAP.classic).id, quirks: [], champ: true };
-    if (run.demo > 0) run.boss.demo = run.demo;
+    if (run.demo > 0) Object.assign(run.boss, { demo: run.demo, meet: run.meet || 1 });
   } else if (stage % LAST_STAGE === 0) {
     run.boss = { id: FINAL_BOSS.id, quirks: [...pick(run, 'fate', FINAL_PAIRS)] };
   } else {
@@ -180,8 +189,10 @@ export const champMoves = (run) => {
 /** The goal of a level in this stage. */
 export function goalOf(run, round) {
   if (run.test?.tiny) return 200 + round * 150; // the test panel's tiny goals
+  if (run.proto) return PROTO_GOAL;
   let goal = goalFor(run.stage, round, run.difficulty);
   if (round === 2 && run.boss.quirks.includes('giant')) goal = Math.round(goal * 1.5);
+  if (round === 2 && againstClock(run)) goal = roundGoal(goal * (run.boss.demo > 0 ? CLOCK_GOAL.demo : CLOCK_GOAL.champ));
   return hasTile(run, 'giantsack') ? roundGoal(goal * 1.25) : goal; // a Giant's Sack pays for a bigger goal
 }
 
@@ -189,7 +200,8 @@ export function goalOf(run, round) {
 function prepare(run) {
   // In his fight the King's tricks are only for show: these are the real ones.
   const his = run.round === 2 && run.boss.demo > 0;
-  const quirks = run.round !== 2 ? [] : his ? [...HIS_TRICKS] : [...run.boss.quirks];
+  const quirks = run.round !== 2 ? [] : his ? hisTricks(run) : [...run.boss.quirks];
+  const clock = run.round === 2 && againstClock(run) ? clockFor(run) : 0;
   const goal = goalOf(run, run.round);
   run.phase = 'ready';
   run.level = {
@@ -211,6 +223,8 @@ function prepare(run) {
     prev: null, streak: null, drum: 0,
     waiting: 0,         // full lines a Volcano Kit holds back
     champ: run.round === 2 && run.boss.champ && !his ? newChamp(run) : null, // the map's champion, in the last fight
+    clock: clock ? { total: clock, left: clock, stretch: false } : null, // the last fight is against the clock, in ms
+    proto: run.proto ? { act: -1, skew: 0, stolen: [], tricks: [] } : null, // what he does in the Prototype now
   };
 }
 
@@ -224,7 +238,8 @@ export function power(run, id) {
 }
 export const mapOf = (run) => MAP[run.map] || MAP.classic;
 export const emptyBoard = (run) => mapOf(run).on.map(() => null);
-const activeTiles = (run) => run.tiles.filter((t) => !t.lent && !t.off); // `off`: a champion has put it out of work
+// `off`: a champion has put it out of work. `grabbed`: he has set it on the board.
+const activeTiles = (run) => run.tiles.filter((t) => !t.lent && !t.off && !t.grabbed);
 export const hasQuirk = (run, id) => run.level.quirks.includes(id);
 export const pieceOf = (run, id) => run.bag.find((p) => p.id === id) || null;
 
@@ -238,6 +253,12 @@ export function acting(run, mine = activeTiles(run)) {
   mine.forEach((me, k) => {
     const def = TILE[me.id];
     if (!def.copies) { out.push([def, me]); return; }
+    // Player Two: every other crown on the shelf works twice.
+    if (def.copies === 'all') {
+      out.push([def, me]);
+      for (const other of mine) if (other !== me && !TILE[other.id].copies) out.push([TILE[other.id], other]);
+      return;
+    }
     // A Grabby Glove works as the crown it grabbed, a Locket as the last crown sold.
     if (def.copies === 'grab' || def.copies === 'kept') {
       if (me.copy && TILE[me.copy]) out.push([TILE[me.copy], copyOf(me, me.copy)]);
@@ -480,9 +501,10 @@ export const peeking = (run) => hasQuirk(run, 'peekaboo') || hasTile(run, 'blind
 
 /** Peekaboo makes you play the tray in order. */
 export function canPlay(run, slot) {
-  const { tray } = run.level;
+  const { tray, hold, trayNo } = run.level;
   if (run.phase !== 'play' || tray[slot] == null || champHeld(run).includes(slot)) return false;
-  return !peeking(run) || tray.findIndex((id) => id != null) === slot;
+  // Peekaboo, a Blindfold and his hand on the tray: one block at a time, left to right.
+  return !(peeking(run) || hold === trayNo) || tray.findIndex((id) => id != null) === slot;
 }
 
 /** True when no shape the player can reach fits anywhere. */
@@ -504,7 +526,7 @@ export function isStuck(run) {
 /** Periscope: the blocks the next tray will bring, as far as the bag can tell. */
 export function peek(run) {
   const f = run.level;
-  if (run.phase !== 'play' || f.trayNo >= f.trayMax || !hasTile(run, 'periscope')) return [];
+  if (run.phase !== 'play' || (!f.clock && f.trayNo >= f.trayMax) || !hasTile(run, 'periscope')) return [];
   return f.deck.slice(-(handSize(run) + sumMods(run, 'deal'))).reverse();
 }
 
@@ -517,7 +539,7 @@ export function light(run) {
   run.phase = 'play';
   dropTemps(run);
   champSetup(run);
-  if (hasQuirk(run, 'myturn')) ev.push({ t: 'someone', fight: run.boss.demo });
+  if (hasQuirk(run, 'his')) ev.push({ t: 'someone', fight: run.boss.demo, meet: run.boss.meet, proto: !!run.proto });
 
   if (hasQuirk(run, 'snatcher') && run.tiles.length) {
     const prize = run.tiles.reduce((a, b) => (tileCost(b.id) > tileCost(a.id) ? b : a));
@@ -528,13 +550,16 @@ export function light(run) {
   for (const me of run.tiles) if (me.id === 'glove' && !me.lent) grab(run, ev, me);
   for (const [def, me] of acting(run)) def.start?.(run, me);
   f.trayMax = trayCount(run);
-  // Running Shoes: the trays the last level didn't use.
-  if (run.carryTrays && hasTile(run, 'shoes')) {
-    f.trayMax += run.carryTrays;
-    ev.push({ t: 'trays', no: 0, max: f.trayMax, n: run.carryTrays });
+  if (f.clock) {
+    // Against the clock, the trays a level gets on top of its own are time: 10 seconds each.
+    const extra = f.trayMax - BASE_TRAYS - (mapOf(run).trays || 0) - tokenSum(run.difficulty, 'trays');
+    f.clock.total = f.clock.left = Math.max(60000, clockFor(run) + extra * TRAY_MS);
+    clockTrays(run);
   }
+  // Running Shoes: the trays the last level didn't use.
+  if (run.carryTrays && hasTile(run, 'shoes')) addTrays(run, ev, run.carryTrays);
   run.carryTrays = 0;
-  f.swaps = swapCount(run);
+  f.swaps = run.proto ? 0 : swapCount(run);
   f.glued = hasTile(run, 'gluepot') ? swapCount(run, false) : 0;
   f.grace = graceSize(run);
   f.deck = shuffle(run, 'bag', run.bag.map((p) => p.id));
@@ -586,11 +611,18 @@ function drawShape(f, run) {
 function deal(run, ev) {
   const f = run.level;
   f.trayNo++;
+  if (f.clock) clockTrays(run);
   f.trayClears = 0;
   // His handprint fades by itself.
   if (f.print && (f.hit || f.trayNo > f.print.until)) {
     f.print = null;
     ev.push({ t: 'unprint' });
+  }
+  // His remote: instead of a new tray the last one again, and the board and the score as they were before it.
+  if (rewinds(run)) {
+    rewTray(run, ev);
+    if (hasTile(run, 'timemachine')) f.snap = snapshot(run);
+    return;
   }
   const hand = handSize(run);
   f.tray = [];
@@ -618,6 +650,7 @@ function deal(run, ev) {
   ev.push({ t: 'deal', tray: [...f.tray], no: f.trayNo, max: f.trayMax });
   if (!f.hit) stranger(run, ev);
   if (!f.hit) champTurn(run, ev);
+  if (hasQuirk(run, 'his')) f.rew = keepTray(run);
   // A Time Machine goes back to the tray as it was dealt, after his move: it can't undo that.
   if (hasTile(run, 'timemachine')) f.snap = snapshot(run);
 }
@@ -676,7 +709,7 @@ export function place(run, slot, r, c) {
  */
 export function swapWay(run, slot) {
   const f = run.level;
-  if (run.phase !== 'play' || hasQuirk(run, 'sticky')) return null;
+  if (run.phase !== 'play' || hasQuirk(run, 'sticky') || f.binned === f.trayNo) return null; // he threw the Swap button away
   const piece = slot == null || f.tray[slot] == null ? null : pieceOf(run, f.tray[slot]);
   if (piece && SHAPES[piece.shape].size >= 5 && hasTile(run, 'forklift')) return 'free';
   const fee = swapFee(run);
@@ -725,10 +758,11 @@ export function rotate(run, slot) {
   return [{ t: 'rotate', slot }];
 }
 
-/** Give up on the shapes left in this tray. Only allowed when none of them fit. */
+/** Give up on the shapes left in this tray. Only allowed when none of them fit. Against the clock, it costs score instead (jam). */
 export function scrapTray(run) {
   if (!isStuck(run)) return null;
   const f = run.level;
+  if (f.clock) return jam(run);
   const ev = [{ t: 'scrap' }];
   f.need = 0;
   advance(run, ev);
@@ -738,7 +772,11 @@ export function scrapTray(run) {
 // Runs the turn forward until the player has something to do.
 function advance(run, ev) {
   const f = run.level;
+  crownsHome(run, ev);
+  let steps = 0;
   while (run.phase === 'play') {
+    // Against the clock trays never run out: a bag with nothing left to deal would go round for ever.
+    if (++steps > 400) { gameOver(run, ev); return; }
     if (checkGoal(run, ev)) return;
     if (f.step === 'place') {
       if (f.need > 0 && f.tray.some((id) => id != null)) {
@@ -757,8 +795,8 @@ function advance(run, ev) {
     } else if (f.step === 'quirks') {
       f.step = 'deal';
       bossTurn(run, ev);
-    } else if (f.trayNo < f.trayMax) {
-      deal(run, ev);
+    } else if (f.clock || f.trayNo < f.trayMax) {
+      deal(run, ev); // against the clock, trays never run out
     } else if (f.waiting && hasTile(run, 'volcano')) {
       erupt(run, ev); // lines still waiting pop before the level ends
     } else if (!f.hit && !f.snoozed && hasTile(run, 'snooze')) {
@@ -788,6 +826,12 @@ function gameOver(run, ev) {
 function rescue(run, ev) {
   const f = run.level;
   if (!isStuck(run)) return false;
+  // His hand on the tray lets go when the block it leaves you doesn't fit.
+  if (f.hold === f.trayNo) {
+    f.hold = 0;
+    ev.push({ t: 'letgo' });
+    return true;
+  }
   if (f.net !== f.trayNo && hasTile(run, 'safetynet')) {
     f.net = f.trayNo;
     const { rows, cols } = fullestLines(run, 3);
@@ -808,7 +852,15 @@ function rescue(run, ev) {
 function checkGoal(run, ev) {
   const f = run.level;
   champRage(run, ev);
+  if (hisTwist(run, ev) && run.phase !== 'play') return true;
   if (f.score >= f.goal) champStop(run, ev);
+  // Against the clock the goal ends the level at once.
+  if (f.clock && !f.hit && f.score >= f.goal) {
+    f.hit = true;
+    ev.push({ t: 'hit', spare: f.trayMax - f.trayNo, clock: true });
+    finish(run, ev);
+    return true;
+  }
   if (f.score >= f.goal * 2) {
     f.hit = true;
     f.superpop = true;
@@ -888,17 +940,399 @@ function bossTurn(run, ev) {
 
 // ================================================================ the last fight on a haunted map
 //
-// Someone else is playing. Every second tray he takes one of your blocks and puts it where he likes,
-// and every third he leaves a handprint on the glass that hides part of the board for two trays.
-// Nothing stops either, and both end once the goal is reached.
+// Someone else is playing. Each time you meet him (his meeting, `run.boss.meet`) he brings something new, from
+// MEETINGS: his turn and his handprint; moving your blocks, and rewinding a tray; your crowns set on the board; the
+// Swap button thrown away; Player 2's grey blocks; his hand on your tray, and the goal shaken back to half; the game
+// in 3D, and a win that isn't one; slams and swapped blocks, and near the end he quits the run for you. After that
+// there is the Prototype, where he uses all of it. Nothing stops any of it but the goal.
 
-const HIS_TRICKS = ['myturn', 'handprint'];
+const MEETINGS = [
+  null,
+  ['myturn', 'handprint'],
+  ['moveit', 'rewind'],
+  ['crowns', 'myturn'],
+  ['nobin', 'myturn'],
+  ['player2'],
+  ['hold', 'shake'],
+  ['threed', 'fakewin', 'myturn'],
+  ['slam', 'trayswap', 'ragequit'],
+];
+export const MEETING_COUNT = MEETINGS.length - 1;
 const PRINT = 4; // the handprint covers 4 by 4 squares
+const QUIT_AT = 0.9; // how near the goal he quits the run for you, the last time
 
+/** His fight's quirks: 'his', then his tricks for this meeting. The Prototype's change as it goes (protoTurn). */
+function hisTricks(run) {
+  if (run.proto) return ['his', 'proto'];
+  const meet = clampN(run.boss.meet || 1, 1, MEETING_COUNT);
+  return ['his', ...MEETINGS[meet].filter((q) => q !== 'ragequit' || !run.quitted)];
+}
+
+/** Does he do this now? In the Prototype what he does changes every two minutes. */
+const does = (run, q) => (run.level.proto ? run.level.proto.tricks.includes(q) : hasQuirk(run, q));
+
+/** His tricks, as a tray is dealt. */
 function stranger(run, ev) {
   const f = run.level;
-  if (hasQuirk(run, 'myturn') && f.trayNo % 2 === 0) myTurn(run, ev);
-  if (hasQuirk(run, 'handprint') && f.trayNo % 3 === 0) handprint(run, ev);
+  if (!hasQuirk(run, 'his')) return;
+  const t = f.trayNo;
+  if (f.binned && f.binned < t) {
+    f.binned = 0;
+    ev.push({ t: 'unbinned' });
+  }
+  if (run.proto) protoTurn(run, ev);
+  const has = (q) => does(run, q);
+  if (has('threed') && !f.threed && t >= 2) threeD(run, ev);
+  if (has('myturn') && t % (has('handprint') ? 2 : 3) === 0) myTurn(run, ev);
+  if (has('handprint') && t % 3 === 0) handprint(run, ev);
+  if (has('moveit') && t % 2 === 0) moveIt(run, ev);
+  if (has('crowns') && t % 3 === 2) grabCrown(run, ev);
+  if (has('nobin') && t % 3 === 1 && t > 1) noBin(run, ev);
+  if (has('player2') && t % 2 === 0) player2(run, ev);
+  if (has('hold') && t % 2 === 1 && t > 1) holdTray(run, ev);
+  if (has('slam') && t % 3 === 0) slam(run, ev);
+  if (has('trayswap') && t % 3 === 1 && t > 1) traySwap(run, ev);
+}
+
+/** Every 4th tray his remote rewinds the tray before, instead of dealing a new one. */
+function rewinds(run) {
+  const f = run.level;
+  return does(run, 'rewind') && !f.hit && f.rew?.no === f.trayNo - 1 && f.trayNo % 4 === 0 && f.rew.tray.filter((id) => id != null).length >= 2;
+}
+
+/** What his remote goes back to: the board, the score and the tray as the tray was dealt. */
+function keepTray(run) {
+  const f = run.level;
+  return { no: f.trayNo, board: f.board.map((cell) => cell && { ...cell }), score: f.score, combo: f.combo, grace: f.grace, misses: f.misses, tray: [...f.tray], need: f.need };
+}
+
+/** REW: the tray again, its blocks back, the board and the score as they were. "i hope you remember where you put them." */
+function rewTray(run, ev) {
+  const f = run.level;
+  const back = f.rew;
+  f.rew = null;
+  const ids = back.tray.filter((id) => id != null && pieceOf(run, id));
+  f.used = f.used.filter((id) => !ids.includes(id));
+  f.deck = f.deck.filter((id) => !ids.includes(id));
+  for (const id of f.tray) if (id != null && !ids.includes(id)) toss(run, id);
+  f.board = back.board.map((cell) => cell && { ...cell });
+  Object.assign(f, { score: back.score, combo: back.combo, grace: back.grace, misses: back.misses });
+  f.tray = back.tray.map((id) => (ids.includes(id) ? id : null));
+  f.need = Math.min(back.need, ids.length);
+  f.step = 'place';
+  tintTray(run);
+  ev.push({ t: 'rew', board: f.board.map((cell) => cell && { ...cell }), score: f.score, combo: f.combo, grace: f.grace, tray: [...f.tray], no: f.trayNo });
+}
+
+/** Your blocks on the board, as near as it can tell: squares side by side of one color, put down on the same tray. */
+function blocksOn(run) {
+  const f = run.level;
+  const map = mapOf(run);
+  const mine = (cell) => !!cell && cell.c >= 0 && !cell.k && !cell.p2 && !cell.hp;
+  const seen = new Set();
+  const out = [];
+  for (const i of map.cells) {
+    const cell = f.board[i];
+    if (seen.has(i) || !mine(cell)) continue;
+    const group = [i];
+    seen.add(i);
+    for (let k = 0; k < group.length; k++) {
+      for (const j of map.beside[group[k]]) {
+        const other = f.board[j];
+        if (!seen.has(j) && mine(other) && other.c === cell.c && other.g === cell.g && other.t === cell.t) {
+          seen.add(j);
+          group.push(j);
+        }
+      }
+    }
+    out.push(group);
+  }
+  return out;
+}
+
+/** The shape of some squares: each one's row and column in the smallest box around them, in the same order. */
+function relOf(cells) {
+  const [r0, c0] = [Math.min(...cells.map(rowOf)), Math.min(...cells.map(colOf))];
+  return cells.map((i) => [rowOf(i) - r0, colOf(i) - c0]);
+}
+
+const fullCount = (run, board) => { const { rows, cols } = fullLines(run, board); return rows.length + cols.length; };
+
+/** Where squares in this shape fit snuggest, against the edges and other squares, never finishing a line: lists of spaces in the order of `rel`. `skip`: spaces (in the same order) the shape may not go back to. */
+function snugSpots(run, rel, skip = null) {
+  const f = run.level;
+  const { h, w, on } = mapOf(run);
+  const [tall, wide] = [Math.max(...rel.map((p) => p[0])) + 1, Math.max(...rel.map((p) => p[1])) + 1];
+  const shut = blocked(run);
+  const before = fullCount(run, f.board);
+  let best = -1;
+  let spots = [];
+  for (let r = 0; r + tall <= h; r++) {
+    for (let c = 0; c + wide <= w; c++) {
+      const cells = rel.map(([y, x]) => at(r + y, c + x));
+      if (cells.some((i) => !on[i] || f.board[i] || shut.includes(i))) continue;
+      if (skip && cells.every((i, k) => i === skip[k])) continue; // where it already was
+      const board = f.board.slice();
+      for (const i of cells) board[i] = { c: 0 };
+      if (fullCount(run, board) > before) continue;
+      const n = snug(run, cells);
+      if (n > best) { best = n; spots = []; }
+      if (n === best) spots.push(cells);
+    }
+  }
+  return spots;
+}
+
+/** "i think that block would go better here": he lifts one of your blocks off the board and sets it down somewhere snug. */
+function moveIt(run, ev) {
+  const f = run.level;
+  const old = f.board;
+  for (const from of shuffle(run, 'fate', blocksOn(run).filter((g) => g.length >= 2))) {
+    const board = old.slice();
+    for (const i of from) board[i] = null;
+    f.board = board;
+    // The snuggest spot other than where it was: when it already sat snuggest, the next best.
+    const spots = snugSpots(run, relOf(from), from);
+    if (!spots.length) { f.board = old; continue; }
+    const to = pick(run, 'fate', spots);
+    from.forEach((i, k) => { board[to[k]] = old[i]; });
+    ev.push({ t: 'moveit', from, to, cells: from.map((i) => ({ ...old[i] })) });
+    return true;
+  }
+  f.board = old;
+  return false;
+}
+
+/** He takes one of your crowns off the shelf and sets it on the board as a square. Clear its line and it comes back. */
+function grabCrown(run, ev) {
+  const f = run.level;
+  const mine = activeTiles(run);
+  const shut = blocked(run);
+  const before = fullCount(run, f.board);
+  const gaps = mapOf(run).cells.filter((i) => {
+    if (f.board[i] || shut.includes(i)) return false;
+    const board = f.board.slice();
+    board[i] = { c: 0 };
+    return fullCount(run, board) === before;
+  });
+  if (!mine.length || !gaps.length) return false;
+  const tile = pick(run, 'fate', mine);
+  const i = pick(run, 'fate', gaps);
+  tile.grabbed = true;
+  tile.spot = i;
+  f.board[i] = { c: -1, g: null, k: 'crown', uid: tile.uid, t: f.trayNo };
+  ev.push({ t: 'crowngrab', uid: tile.uid, id: tile.id, i });
+  return true;
+}
+
+/** A crown he set on the board comes back once its square is gone, whatever took it. */
+function crownsHome(run, ev) {
+  const f = run.level;
+  for (const tile of run.tiles) {
+    if (!tile.grabbed) continue;
+    const i = f.board.findIndex((cell) => cell?.k === 'crown' && cell.uid === tile.uid);
+    if (i >= 0) { tile.spot = i; continue; }
+    ev.push({ t: 'crownback', uid: tile.uid, id: tile.id, i: tile.spot ?? -1 });
+    delete tile.grabbed;
+    delete tile.spot;
+  }
+}
+
+/** He throws the Swap button away, for this tray. */
+function noBin(run, ev) {
+  const f = run.level;
+  if (f.binned === f.trayNo || (f.swaps <= 0 && !hasTile(run, 'coinslot') && !hasTile(run, 'forklift'))) return false;
+  f.binned = f.trayNo;
+  ev.push({ t: 'binned' });
+  return true;
+}
+
+/** Player 2 has joined: a grey block of his own, put down snug. Its squares take points off a clear instead of adding them. */
+const PLAYER2 = ['h2', 'v2', 'h3', 'v3', 'c1', 'c2', 'c3', 'c4', 'q2', 't1', 'l1', 'j2'];
+function player2(run, ev) {
+  const f = run.level;
+  for (const id of shuffle(run, 'fate', PLAYER2)) {
+    const spots = snugSpots(run, SHAPES[id].cells);
+    if (!spots.length) continue;
+    const cells = pick(run, 'fate', spots);
+    for (const i of cells) f.board[i] = { c: -1, g: null, p2: true, t: f.trayNo };
+    ev.push({ t: 'player2', cells, shape: id });
+    return true;
+  }
+  return false;
+}
+
+/** His hand on your tray: you get its blocks one at a time, left to right. */
+function holdTray(run, ev) {
+  const f = run.level;
+  if (f.tray.filter((id) => id != null).length < 2) return false;
+  f.hold = f.trayNo;
+  ev.push({ t: 'hold' });
+  return true;
+}
+
+/** He slams one side of the board, and every square slides away from it as far as it can. Lines it finishes pop. */
+function slam(run, ev) {
+  const f = run.level;
+  for (const side of shuffle(run, 'fate', ['left', 'right', 'top', 'bottom'])) {
+    const moves = slide(run, side);
+    if (moves.length < 3) continue;
+    const old = f.board;
+    const board = old.slice();
+    for (const [from] of moves) board[from] = null;
+    for (const [from, to] of moves) board[to] = old[from];
+    f.board = board;
+    ev.push({ t: 'slam', side, moves });
+    settle(run, ev, { cells: [] });
+    return true;
+  }
+  return false;
+}
+
+/** Where every square goes when the board is slammed on this side: a list of [from, to]. Slammed on the right, they go left. */
+function slide(run, side) {
+  const map = mapOf(run);
+  const { board } = run.level;
+  const shut = new Set(blocked(run));
+  const toStart = side === 'right' || side === 'bottom';
+  const moves = [];
+  for (const line of side === 'left' || side === 'right' ? map.rows : map.cols) {
+    const room = line.filter((i) => !shut.has(i));
+    const full = room.filter((i) => board[i]);
+    const land = toStart ? room.slice(0, full.length) : room.slice(room.length - full.length);
+    full.forEach((from, k) => { if (land[k] !== from) moves.push([from, land[k]]); });
+  }
+  return moves;
+}
+
+/** "i didn't like that one": he swaps a block of the new tray for another one from the bag. */
+function traySwap(run, ev) {
+  const f = run.level;
+  const slots = f.tray.map((id, slot) => (id == null ? -1 : slot)).filter((slot) => slot >= 0);
+  if (!slots.length) return false;
+  const slot = pick(run, 'fate', slots);
+  const old = f.tray[slot];
+  const was = pieceOf(run, old).shape;
+  const pool = [...f.deck, ...f.used].filter((id) => pieceOf(run, id) && pieceOf(run, id).shape !== was);
+  if (!pool.length) return false;
+  const id = pick(run, 'fate', pool);
+  f.deck = f.deck.filter((x) => x !== id);
+  f.used = f.used.filter((x) => x !== id);
+  toss(run, old);
+  f.tray[slot] = id;
+  tintTray(run);
+  ev.push({ t: 'tswap', slot, id, old });
+  return true;
+}
+
+/** "the game needs an update": 3D from here on. Only the look changes. */
+function threeD(run, ev, on = true) {
+  run.level.threed = on;
+  ev.push({ t: 'threed', on });
+}
+
+/**
+ * What he does as the score nears the goal: shakes it back to half (meeting 6, and once in the Prototype), puts on a
+ * win that isn't one and a round 2 (meeting 7), or quits the run for you (meeting 8). True if he did something.
+ */
+function hisTwist(run, ev) {
+  const f = run.level;
+  if (!f.clock || f.hit || !hasQuirk(run, 'his')) return false;
+  if (hasQuirk(run, 'ragequit') && !f.quit && f.score >= f.goal * QUIT_AT) {
+    f.quit = true;
+    run.phase = 'over';
+    run.stats.score = Math.max(run.stats.score, f.score);
+    returnTiles(run);
+    untintAll(run);
+    dropTemps(run);
+    ev.push({ t: 'ragequit' });
+    return true;
+  }
+  const shake = run.proto ? f.score >= f.goal * 0.7 : f.score >= f.goal && hasQuirk(run, 'shake');
+  if (shake && !f.shaken) {
+    f.shaken = true;
+    f.score = Math.floor(f.goal / 2);
+    if (!run.proto) f.clock.left = Math.max(f.clock.left, Math.round(f.clock.total / 2));
+    f.clock.stretch = f.clock.left <= STRETCH_MS;
+    f.rew = null;
+    clockTrays(run);
+    ev.push({ t: 'shake', score: f.score, left: f.clock.left });
+    return true;
+  }
+  if (f.score >= f.goal && hasQuirk(run, 'fakewin') && !f.round2) {
+    f.round2 = true;
+    Object.assign(f, { score: 0, combo: 0, grace: graceSize(run), rew: null });
+    f.clock.left = f.clock.total;
+    f.clock.stretch = false;
+    clockTrays(run);
+    ev.push({ t: 'fakewin', left: f.clock.left });
+    return true;
+  }
+  return false;
+}
+
+// ---- the Prototype
+//
+// A ninth board that looks just like Classic. No tokens, crowns, boosters, swaps or shops: one fight against him, 20
+// minutes long, with everything he has. Every 2 minutes he changes what he does: three of his own tricks, or a
+// champion's moves, stolen, on the champion's own board.
+
+export const PROTO_GOAL = 25000;
+const ACT_MS = 120000;
+const PROTO_TRICKS = ['myturn', 'handprint', 'moveit', 'rewind', 'player2', 'hold', 'slam', 'trayswap', 'threed'];
+/** The moves he can steal from each champion: the ones that work with nothing on the shelf. */
+const STEALS = {
+  king: ['guards', 'knighted', 'decree'], rivet: ['newfloor', 'girder', 'cement'], mouse: ['nibble', 'sugar', 'crumbs'],
+  sweetheart: ['heartbeat', 'holdhand', 'candy'], stoplight: ['redlight', 'traffic', 'roadblock'],
+  twins: ['turns', 'paintfight', 'fort'], mochi: ['catnap', 'knock', 'hairballs'], bandit: ['spin', 'leadcoins', 'hotstreak'],
+};
+
+/** Which act of the Prototype it is: one every two minutes, his own and a champion's in turn. */
+function protoTurn(run, ev) {
+  const f = run.level;
+  const p = f.proto;
+  const act = Math.floor((f.clock.total - f.clock.left) / ACT_MS) + p.skew;
+  if (act !== p.act) nextAct(run, ev, act);
+}
+
+function nextAct(run, ev, act) {
+  const f = run.level;
+  const p = f.proto;
+  p.act = act;
+  if (f.champ) {
+    champStop(run, ev, true);
+    f.champ = null;
+    ev.push({ t: 'unsteal' });
+  }
+  if (act % 2 === 1) {
+    // A champion's moves, on its own board, with its sky behind it.
+    const left = Object.keys(STEALS).filter((id) => !p.stolen.includes(id));
+    const id = pick(run, 'fate', left.length ? left : Object.keys(STEALS));
+    p.stolen.push(id);
+    remap(run, ev, CHAMP[id].map);
+    p.tricks = ['myturn'];
+    if (f.threed) threeD(run, ev, false);
+    f.champ = newChamp(run, [...STEALS[id]]);
+    ev.push({ t: 'steal', champ: id, moves: [...f.champ.moves], map: run.map });
+    champSetup(run);
+    champStart(run, ev);
+  } else {
+    remap(run, ev, 'prototype');
+    p.tricks = some(run, act === 0 ? PROTO_TRICKS.filter((q) => q !== 'threed') : PROTO_TRICKS, 3);
+    if (!!f.threed !== p.tricks.includes('threed')) threeD(run, ev, p.tricks.includes('threed'));
+    ev.push({ t: 'tricks', tricks: [...p.tricks] });
+  }
+}
+
+/** The Prototype changes boards: what was on the old one glitches away. */
+function remap(run, ev, id) {
+  const f = run.level;
+  if (run.map === id || !MAP[id]) return;
+  const gone = mapOf(run).cells.filter((i) => f.board[i]);
+  run.map = id;
+  f.board = emptyBoard(run);
+  Object.assign(f, { print: null, cat: -1, x: -1, waiting: 0, rew: null });
+  ev.push({ t: 'remap', map: id, gone });
 }
 
 /**
@@ -1077,11 +1511,11 @@ export function napCells(i) {
   return out;
 }
 
-function newChamp(run) {
+function newChamp(run, moves = null) {
   const def = CHAMP_OF_MAP[run.map] || CHAMP_OF_MAP.classic;
   return {
     id: def.id,
-    moves: def.moves.slice(0, clampN(run.difficulty, 1, def.moves.length)),
+    moves: moves || def.moves.slice(0, clampN(run.difficulty, 1, def.moves.length)), // or the ones he stole, in the Prototype
     next: {}, plan: [], rage: false, done: false, blocked: [],
     guards: [], cage: null, freed: null, coffee: null, nap: null, stretch: null,
     lights: 0, red: [], door: 0, way: null, nextWay: null, paid: 0,
@@ -1195,7 +1629,7 @@ function champPlan(run, ev) {
   const f = run.level;
   if (!c) return;
   const next = f.trayNo + 1;
-  if (next <= f.trayMax) {
+  if (f.clock || next <= f.trayMax) {
     let n = 0;
     for (const m of c.moves) {
       if (!TIMED[m] || c.next[m] > next) continue;
@@ -1205,7 +1639,9 @@ function champPlan(run, ev) {
       c.next[m] = next + TIMED[m][1](c);
       n++;
     }
-    if (next === f.trayMax) {
+    // The big move of the last tray. Against the clock: the first tray of the last 30 seconds.
+    if (f.clock ? f.clock.stretch && !c.finale : next === f.trayMax) {
+      c.finale = true;
       for (const m of c.moves) if (FINALES.has(m)) c.plan.push({ m, at: next, ...(AIM[m] ? AIM[m](run, next) || {} : {}) });
     }
   }
@@ -1288,7 +1724,7 @@ function champCleared(run, ev, { rows, cols, cells, lines }) {
   if (c.held.length) letGo(run, ev, c.holdAll ? c.held : c.held.slice(0, lines));
   if (c.quiet || f.score >= f.goal) return;
   if (knows(c, 'tears') && lines >= 3) drops(run, ev, 'tear', some(run, freeCells(run), 2));
-  if (knows(c, 'oneway') && f.trayNo < f.trayMax) {
+  if (knows(c, 'oneway') && (f.clock || f.trayNo < f.trayMax)) {
     const no = rows.length && !cols.length ? 'rows' : cols.length && !rows.length ? 'cols' : null;
     if (no && no !== c.nextWay) {
       c.nextWay = no;
@@ -1321,14 +1757,14 @@ function champPlaced(run, ev, cells, before) {
     const left = cells.filter((i) => f.board[i] && !f.board[i].k);
     if (left.length && cells.some((i) => map.beside[i].some((n) => bed.includes(n)))) eat(run, ev, some(run, left, 1), 'paw');
   }
-  if (knows(c, 'wreck') && !c.plan.some((a) => a.m === 'wreck') && f.trayNo < f.trayMax && map.cells.some((i) => rowOf(i) < 3 && f.board[i])) {
+  if (knows(c, 'wreck') && !c.plan.some((a) => a.m === 'wreck') && (f.clock || f.trayNo < f.trayMax) && map.cells.some((i) => rowOf(i) < 3 && f.board[i])) {
     c.plan.push({ m: 'wreck', at: f.trayNo + 1 });
     ev.push({ t: 'champSay', move: 'wreck' });
     warn(run, ev);
   }
   if (c.wild) {
     unspin(run, ev, [...c.spun]);
-    spinIn(run, ev, reels(run, 1), f.trayMax);
+    spinIn(run, ev, reels(run, 1), lastTray(run));
   }
 }
 
@@ -1451,7 +1887,7 @@ function endCoffee(run, ev) {
   if (uid) unbenched(run, uid, 'coffee');
   const f = run.level;
   const n = id ? run.powers[id] || 0 : 0;
-  if (id === 'extratray' && n) { f.trayMax += n; ev.push({ t: 'trays', no: f.trayNo, max: f.trayMax, n }); }
+  if (id === 'extratray' && n) addTrays(run, ev, n);
   if (id === 'swapper' && n) f.swaps += 2 * n;
   ev.push({ t: 'champCoffee', on: false, power: id, uid });
 }
@@ -1528,7 +1964,7 @@ function nap(run, ev, spot) {
 /** The arms of the Crossroads that are red on tray `t`: one, or two in a rush hour. */
 function armsAt(run, t) {
   const c = champOf(run);
-  if (!c || t > run.level.trayMax) return [];
+  if (!c || (!run.level.clock && t > run.level.trayMax)) return [];
   const arms = [ARMS[(c.lights + t) % 4]];
   if (c.rage && knows(c, 'rushhour')) arms.push(ARMS[(c.lights + t + 2) % 4]);
   return arms;
@@ -1814,7 +2250,7 @@ const ACT = {
     const c = champOf(run);
     c.wild = true;
     unspin(run, ev, [...c.spun]);
-    spinIn(run, ev, reels(run, 1), run.level.trayMax);
+    spinIn(run, ev, reels(run, 1), lastTray(run));
   },
   cashout(run, ev) {
     const f = run.level;
@@ -1921,7 +2357,7 @@ function score(run, ev, src, rows, cols) {
   /** The color of a line that is all one color (null: only rainbow squares), or undefined. */
   const toneOf = (line) => {
     const cells = line.map((i) => f.board[i]).filter(Boolean);
-    if (grey || !cells.length || cells.some(deadCell)) return undefined;
+    if (grey || !cells.length || cells.some(deadCell) || cells.some((cell) => cell.p2)) return undefined;
     const real = cells.filter((cell) => cell.g !== 'rainbow').map((cell) => cell.c);
     const kinds = [...new Set(real)];
     if (kinds.length <= 1) return kinds.length ? kinds[0] : null;
@@ -1947,7 +2383,7 @@ function score(run, ev, src, rows, cols) {
     const cell = f.board[i];
     const dead = deadCell(cell);
     return {
-      i, r: rowOf(i), c: colOf(i), dead,
+      i, r: rowOf(i), c: colOf(i), dead, p2: !!cell.p2,
       color: dead || grey ? -1 : cell.c,
       effect: dead || grey ? null : cell.g,
       age: Math.max(0, f.trayNo - cell.t),
@@ -2034,14 +2470,15 @@ function score(run, ev, src, rows, cols) {
   const clover = has('clover');
   const perSquare = crowns.filter(([def]) => def.square);
   for (const t of squares) {
-    const more = t.dead ? [] : [...(twice && t.fresh ? [twice.uid] : []), ...(glass && t.marked ? [glass.uid, glass.uid] : [])];
+    const more = t.dead || t.p2 ? [] : [...(twice && t.fresh ? [twice.uid] : []), ...(glass && t.marked ? [glass.uid, glass.uid] : [])];
     for (let pass = 0; pass <= more.length; pass++) {
       let dPoints = 0;
       let dBoost = 0;
       let times = 1;
       let coin = 0;
       const by = pass ? [more[pass - 1]] : [];
-      if (!t.dead) {
+      if (t.p2) dPoints = -(SQUARE_POINTS + 4 * power(run, 'heavy')); // Player 2's squares take off what yours add
+      else if (!t.dead) {
         dPoints = SQUARE_POINTS + 4 * power(run, 'heavy');
         if (t.effect === 'gem') dPoints += 15 * effects;
         if (t.effect === 'rainbow') dPoints += 5 * effects;
@@ -2101,7 +2538,7 @@ function score(run, ev, src, rows, cols) {
   }
   let gain = Math.round(points * boost);
   if (hasQuirk(run, 'bigshot') && pattern.id === 'single') gain = Math.round(gain / 2);
-  f.score += gain;
+  f.score = Math.max(0, f.score + gain); // Player 2's squares can take it down, never below nothing
   if (hasQuirk(run, 'taxman') && run.coins > 0) {
     run.coins--;
     ev.push({ t: 'tax', coins: run.coins });
@@ -2281,7 +2718,7 @@ function helperApi(run, ev, notes = null) {
 
 // ================================================================ the end of a level
 
-const returnTiles = (run) => run.tiles.forEach((t) => { delete t.lent; delete t.off; });
+const returnTiles = (run) => run.tiles.forEach((t) => { delete t.lent; delete t.off; delete t.grabbed; delete t.spot; });
 
 function finish(run, ev) {
   const f = run.level;
@@ -2304,7 +2741,8 @@ function finish(run, ev) {
   const spare = Math.max(0, f.trayMax - f.trayNo);
   if (hasTile(run, 'shoes')) run.carryTrays = Math.min(3, spare);
   const lines = [{ label: run.round === 2 ? 'Boss reward' : 'Level reward', n: ROUND_PAY[run.round] }];
-  if (spare) lines.push({ label: `${spare} unused ${spare === 1 ? 'tray' : 'trays'}`, n: spare * (hasTile(run, 'lemonade') ? 3 : 1) });
+  const unused = f.clock ? `${Math.ceil(f.clock.left / 1000)} seconds to spare` : `${spare} unused ${spare === 1 ? 'tray' : 'trays'}`;
+  if (spare) lines.push({ label: unused, n: spare * (hasTile(run, 'lemonade') ? 3 : 1) });
   if (f.superpop) {
     run.stats.superpops++;
     const prize = run.boosters.length < pocketSize(run) ? pickWeighted(run, 'luck', BOOSTERS).id : null;
@@ -2318,6 +2756,103 @@ function finish(run, ev) {
   }
   run.payout = { lines, total: lines.reduce((s, l) => s + l.n, 0), score: f.score, goal: f.goal, superpop: f.superpop, notes };
   ev.push({ t: 'cleared', superpop: f.superpop });
+}
+
+// ================================================================ the last fight, against the clock
+//
+// Every 7-3 fight, a champion's or his, is against the clock instead of a count of trays: trays never run out, the
+// goal is much bigger, and when the time is up the run is over. Being stuck costs a share of the goal instead of
+// the tray. The rules keep the time, but the screen runs it (tick): they never wait for anything.
+
+// Sized with bots at 3 to 4 seconds a move: most fights are won with time left, and few are won in a hurry.
+const CLOCK = { champ: 240000, demo: 360000, proto: 1200000 }; // 4 minutes for a champion, 6 for him, 20 in his game
+const CLOCK_GOAL = { champ: 4, demo: 10 };                     // times the goal the level would have had
+export const TRAY_MS = 10000;     // a tray, in time: what an extra tray adds, and what crowns that count trays see
+export const STRETCH_MS = 30000;  // the last stretch, when a champion makes its last move
+const JAM_SHARE = 0.05;           // what being stuck costs, of the goal
+const FAKE_MS = 240000;           // stuck this early in the Prototype, he pretends the run is over
+
+/** Is the last fight of this run against the clock? Every champion's, and every one of his. */
+const againstClock = (run) => !!run.boss?.champ || run.boss?.demo > 0;
+const clockFor = (run) => (run.proto ? CLOCK.proto : run.boss.demo > 0 ? CLOCK.demo : CLOCK.champ);
+
+/** Against the clock the trays left are the time left: one for every 10 seconds, no more than a level has. */
+function clockTrays(run) {
+  const f = run.level;
+  f.trayMax = f.trayNo + Math.min(trayCount(run), Math.floor(f.clock.left / TRAY_MS));
+}
+
+/** The tray a trick that lasts to the end lasts to. */
+const lastTray = (run) => (run.level.clock ? run.level.trayNo + 1000 : run.level.trayMax);
+
+/** The last stretch of a level: its last tray, or its last 30 seconds. */
+export const lastStretch = (run) => { const f = run.level; return f.clock ? f.clock.stretch : f.trayNo >= f.trayMax; };
+
+/** More trays, or fewer. Against the clock, 10 seconds each. */
+function addTrays(run, ev, n) {
+  const f = run.level;
+  if (!f.clock) {
+    f.trayMax += n;
+    ev.push({ t: 'trays', no: f.trayNo, max: f.trayMax, n });
+    return;
+  }
+  f.clock.left = Math.max(1000, f.clock.left + n * TRAY_MS);
+  f.clock.total = Math.max(f.clock.total, f.clock.left);
+  f.clock.stretch = f.clock.left <= STRETCH_MS;
+  clockTrays(run);
+  ev.push({ t: 'clock', left: f.clock.left, total: f.clock.total, n });
+}
+
+/**
+ * The clock runs: the screen calls this while the player can play, with the time since it last did. Events when
+ * something happens: the last stretch starts, or the time is up.
+ */
+export function tick(run, ms) {
+  const f = run.level;
+  if (run.phase !== 'play' || !f?.clock || f.hit || !(ms > 0)) return null;
+  const c = f.clock;
+  c.left = Math.max(0, c.left - ms);
+  clockTrays(run);
+  const ev = [];
+  if (!c.stretch && c.left <= STRETCH_MS) {
+    c.stretch = true;
+    ev.push({ t: 'stretch' });
+  }
+  if (c.left <= 0) {
+    // A Snooze Button: 10 more seconds, once a level.
+    if (!f.snoozed && hasTile(run, 'snooze')) {
+      f.snoozed = true;
+      ev.push({ t: 'snooze' });
+      addTrays(run, ev, 1);
+    } else {
+      ev.push({ t: 'timeup' });
+      gameOver(run, ev);
+    }
+  }
+  return ev.length ? ev : null;
+}
+
+/** What being stuck costs against the clock: a twentieth of the goal. */
+export const jamCost = (run) => roundGoal(run.level.goal * JAM_SHARE);
+
+/**
+ * Against the clock nothing ends early: stuck, with no block that fits, the board shakes loose and every square goes,
+ * for a twentieth of the goal. Stuck this early in the Prototype, he pretends the run is over first.
+ */
+export function jam(run) {
+  const f = run.level;
+  if (!f.clock || !isStuck(run)) return null;
+  const loss = Math.min(f.score, jamCost(run));
+  const fake = !!run.proto && !f.faked && f.clock.total - f.clock.left < FAKE_MS;
+  if (fake) f.faked = true;
+  const cells = mapOf(run).cells.filter((i) => f.board[i]);
+  f.score -= loss;
+  f.board = emptyBoard(run);
+  Object.assign(f, { combo: 0, grace: graceSize(run), misses: 0, waiting: 0, rew: null });
+  f.jams = (f.jams || 0) + 1;
+  const ev = [{ t: 'jam', loss, score: f.score, cells, fake }];
+  advance(run, ev);
+  return ev;
 }
 
 /** Take the payout and move on. */
@@ -2951,8 +3486,7 @@ export function useBooster(run, i, target) {
       break;
     }
     case 'spare':
-      f.trayMax++;
-      ev.push({ t: 'trays', no: f.trayNo, max: f.trayMax });
+      addTrays(run, ev, 1);
       break;
     case 'filler':
       f.board[target] = { c: rollInt(run, 'luck', COLORS.length), g: null, t: f.trayNo };
@@ -3010,8 +3544,8 @@ export function useBooster(run, i, target) {
     }
     case 'jackpot':
       run.coins += 12;
-      f.trayMax--;
-      ev.push({ t: 'jackpot', gain: 12, coins: run.coins }, { t: 'trays', no: f.trayNo, max: f.trayMax, n: -1 });
+      ev.push({ t: 'jackpot', gain: 12, coins: run.coins });
+      addTrays(run, ev, -1);
       break;
     case 'devil':
       for (const p of PATTERNS) run.patterns[p.id]++;
@@ -3042,9 +3576,9 @@ export function useBooster(run, i, target) {
       break;
     }
     case 'overtime':
-      f.trayMax += 3;
       f.goal = roundGoal(f.goal * 1.25);
-      ev.push({ t: 'overtime', goal: f.goal }, { t: 'trays', no: f.trayNo, max: f.trayMax, n: 3 });
+      ev.push({ t: 'overtime', goal: f.goal });
+      addTrays(run, ev, 3);
       break;
     case 'midas': {
       const cells = [];
@@ -3295,9 +3829,24 @@ export function cheat(run, what) {
     ev.push({ t: 'cheat', score: f.score });
     advance(run, ev);
   } else if (what === 'lose') gameOver(run, ev);
-  else if (what === 'myturn') { if (!myTurn(run, ev)) return null; } else if (what === 'print') handprint(run, ev);
+  else if (what === 'time') {
+    if (!f.clock) return null;
+    f.clock.left = Math.min(f.clock.left, STRETCH_MS + 5000); // nearly the last stretch
+    clockTrays(run);
+    ev.push({ t: 'clock', left: f.clock.left, total: f.clock.total, n: 0 });
+  } else if (TRICKS[what]) {
+    if (TRICKS[what](run, ev) === false) return null;
+  }
   return ev.length ? ev : null;
 }
+
+/** His tricks, one at a time, for the test panel. */
+const TRICKS = {
+  myturn: myTurn, print: handprint, moveit: moveIt, crowns: grabCrown, nobin: noBin, player2, hold: holdTray, slam, trayswap: traySwap,
+  threed: (run, ev) => threeD(run, ev, !run.level.threed),
+  rewind: (run, ev) => { if (!run.level.rew) return false; rewTray(run, ev); return true; },
+  act: (run, ev) => { const p = run.level.proto; if (!p) return false; p.skew++; nextAct(run, ev, p.act + 1); return true; },
+};
 
 /** For the test panel: fills the crown shelf with random crowns, as a shop would offer them. */
 export function giveCrowns(run) {

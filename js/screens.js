@@ -85,21 +85,23 @@ const pills = (n) => tokenRules(n).map((rule) => `<i class="${rule === tokenOf(n
 /** Every run starts here: choose a map, then a token. Each map opens its tokens one by one. */
 export function setup(app) {
   const old = loadRun('run');
-  let k = Math.max(0, MAPS.findIndex((map) => map.id === meta.last?.map && isOpen(map)));
+  // Once he has quit a run on the player, his own game is the last card: the Prototype.
+  const list = D.story().proto ? [...MAPS, MAP.prototype] : MAPS;
+  let k = Math.max(0, list.findIndex((map) => map.id === meta.last?.map && isOpen(map)));
   let want = meta.last?.difficulty || 1;   // the token chosen last: every map shows it, or the hardest one it has open
   let token = 1;
-  const locked = (n) => n > topToken(MAPS[k].id);
+  const locked = (n) => n > topToken(list[k].id);
   /** Why this can't be played yet, or nothing. */
-  const blocked = () => (!isOpen(MAPS[k]) ? `${MAPS[k].unlock.text} to open this map.` : locked(token) ? `Win with the ${tokenOf(token - 1).name} on ${MAPS[k].name} to open this one.` : '');
+  const blocked = () => (list[k].proto ? '' : !isOpen(list[k]) ? `${list[k].unlock.text} to open this map.` : locked(token) ? `Win with the ${tokenOf(token - 1).name} on ${list[k].name} to open this one.` : '');
 
   const cover = openCover('setup', `
     <header class="head"><button class="candy blue knob" data-do="back" aria-label="Back">${icon('back')}</button><h2 class="fat">New run</h2></header>
     <div class="carousel"><button class="candy knob" data-do="turn" data-arg="-1" aria-label="Previous map">${icon('left')}</button><div class="mapbox"></div><button class="candy knob" data-do="turn" data-arg="1" aria-label="Next map">${icon('right')}</button></div>
-    <div class="dots">${MAPS.map((map) => `<i class="${isOpen(map) ? '' : 'shut'}"></i>`).join('')}</div>
+    <div class="dots">${list.map((map) => `<i class="${isOpen(map) ? '' : 'shut'}"></i>`).join('')}</div>
     <div class="tokens">${TOKENS.map(({ n }) => `<button data-do="token" data-arg="${n}" data-quiet>${tokenArt(n)}${icon('lock')}</button>`).join('')}</div>
     <div class="rules"></div>
     <button class="candy go big" data-do="go" data-quiet><span>Start</span></button>
-    <p class="fine">${old ? `This replaces your run at level ${when(old)}.` : 'Win a run to open the next token on that map.'}</p>`, {
+    <p class="fine${old ? '' : ' opens'}">${old ? `This replaces your run at level ${when(old)}.` : 'Win a run to open the next token on that map.'}</p>`, {
     back: () => { closeCover(); app.title.enter(false); },
     turn: (dir) => turn(Number(dir)),
     token: (n, node) => {
@@ -112,7 +114,8 @@ export function setup(app) {
     go: () => {
       const why = blocked();
       if (why) { sound.deny(); buzz.go([20, 30, 20]); toast(why); return; }
-      meta.last = { map: MAPS[k].id, difficulty: token };
+      if (list[k].proto) { sound.fuzz(); app.start({ map: list[k].id }); return; } // no tokens in his game
+      meta.last = { map: list[k].id, difficulty: token };
       sound.level();
       app.start(meta.last);
     },
@@ -120,11 +123,11 @@ export function setup(app) {
   const box = $('.mapbox', cover);
 
   const card = () => {
-    const map = MAPS[k];
+    const map = list[k];
     const open = isOpen(map);
     const won = meta.won[map.id];
     const node = document.createElement('div');
-    node.className = `map ${open ? '' : 'locked'}`;
+    node.className = `map ${open ? '' : 'locked'} ${map.proto ? 'proto' : ''}`;
     node.style.cssText = `--a:${map.back[0]};--b:${map.back[1]}`;
     node.innerHTML = `<div class="face"><span class="art"></span><h3 class="fat">${map.name}</h3>${won ? `<span class="won" aria-label="Won with the ${tokenOf(won).name}">${tokenArt(won)}</span>` : ''}${open ? '' : icon('lock')}</div><p>${open ? words(map.text) : `${map.unlock.text} to open this map.`}</p>`;
     return node;
@@ -134,15 +137,16 @@ export function setup(app) {
     const now = card();
     box.append(now);
     const art = $('.art', now);
-    art.append(mapCanvas(MAPS[k], art.clientWidth, art.clientHeight));
+    art.append(mapCanvas(list[k], art.clientWidth, art.clientHeight));
     if (dir && was) {
       move(now, [{ transform: `translateX(${dir * 115}%) rotate(${dir * 12}deg)` }, { transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.3, 1.35, .5, 1)' });
       move(art.firstChild, [{ transform: 'scale(.6)' }, { transform: 'none' }], { duration: 420, delay: 70, fill: 'backwards' });
       move(was, [{ transform: was.style.transform || 'none', opacity: 1 }, { transform: `translateX(${-dir * 115}%) rotate(${-dir * 12}deg)`, opacity: 0 }], { duration: 240, easing: 'ease-in', fill: 'forwards' }).onfinish = () => was.remove();
     } else was?.remove();
     $$('.dots i', cover).forEach((dot, i) => dot.classList.toggle('on', i === k));
+    cover.classList.toggle('proto', !!list[k].proto);
     const before = token;
-    token = Math.min(want, topToken(MAPS[k].id));
+    token = Math.min(want, topToken(list[k].id));
     paintToken();
     if (dir && token !== before) flip($('.tokens .on', cover));
   };
@@ -159,11 +163,16 @@ export function setup(app) {
       b.setAttribute('aria-label', `${tokenOf(n).name}${locked(n) ? ', locked' : ''}`);
     }
     const { name, rule, text: normal } = tokenOf(token);
-    $('.rules', cover).innerHTML = `${tokenArt(token)}<div><h3>${name}</h3><p>${locked(token) ? `<i class="new">${rule}</i><span>Win with the ${tokenOf(token - 1).name} on ${MAPS[k].name} to open it.</span>` : pills(token) || normal}</p></div>`;
+    if (list[k].proto) {
+      $('.rules', cover).innerHTML = `<span class="nothing">?</span><div><h3>No tokens</h3><p>One fight. 20 minutes on the clock. No crowns, no boosters, no swaps.</p></div>`;
+      paintStart();
+      return;
+    }
+    $('.rules', cover).innerHTML = `${tokenArt(token)}<div><h3>${name}</h3><p>${locked(token) ? `<i class="new">${rule}</i><span>Win with the ${tokenOf(token - 1).name} on ${list[k].name} to open it.</span>` : pills(token) || normal}</p></div>`;
     paintStart();
   };
   const paintStart = () => $('[data-do="go"]', cover).classList.toggle('off', !!blocked());
-  const turn = (dir) => { k = (k + dir + MAPS.length) % MAPS.length; buzz.go(6); paint(dir); };
+  const turn = (dir) => { k = (k + dir + list.length) % list.length; buzz.go(6); paint(dir); };
 
   // The card follows a finger, and goes when it is pulled far enough.
   let from = null;
@@ -184,6 +193,44 @@ export function setup(app) {
 }
 
 // ================================================================ before a level
+
+/**
+ * His game's stage screen: a stage screen gone wrong. Its words churn, it shakes, it tears into bands and folds
+ * away into a line, and his game is on.
+ */
+export function protoIntro(app) {
+  const { run } = app;
+  const cover = openCover('stage proto', `
+    <div class="deco sky">${cloud('c1')}${cloud('c2')}${cloud('c3')}</div>${sparkles(16, 3)}
+    <div class="deco ground">${cloud('g0', true)}${cloud('g1', true)}${cloud('g2', true)}${cloud('g3', true)}</div>
+    ${title([['Stage', 'white'], ['?', 'gold']])}
+    <p class="stagepill"><span>Prototype <i class="dot" aria-hidden="true"></i> no tokens</span></p>
+    <div class="lvls"><div class="lvl now foe" style="--i:0"><b class="name">His game</b><span class="pic nothing">?</span><small>Goal</small><strong>${fmt(run.level.goal)}</strong></div></div>
+    <div class="bosscard"><div><p><em>Boss</em><b>???</b></p><span class="tell">20 minutes on the clock. No crowns. No boosters. No swaps.</span></div></div>
+    <button class="candy go big" data-do="go"><span>Let’s go!</span>${art('chevron')}</button>`, { go: () => done() }, 0.16);
+  paintTitles(cover);
+  let gone = false;
+  const done = () => {
+    if (gone || !cover.classList.contains('proto')) return;
+    gone = true;
+    app.begin();
+  };
+  const later = (ms, fn) => setTimeout(() => { if (!gone && cover.classList.contains('proto')) fn(); }, calm() ? ms / 3 : ms);
+  sound.level();
+  later(700, () => {
+    cover.classList.add('glitch');
+    sound.fuzz();
+    buzz.go([20, 30, 20]);
+    for (const node of $$('.stagepill span, .lvl .name, .bosscard b, .bosscard .tell, [data-do="go"] span', cover)) D.scramble(node, node.textContent, 900);
+  });
+  later(1500, () => { sound.fuzz(); app.fx.flash(0.3, '#c8cde0'); });
+  later(2100, () => {
+    cover.classList.add('tear');
+    sound.fuzz();
+    buzz.go([40, 20, 60]);
+  });
+  later(2900, done);
+}
 
 /** The start of a stage: where the run is, the three levels ahead and what the boss will do. */
 export function stageIntro(app) {
@@ -306,7 +353,7 @@ function summary(run, won) {
   const row = (i, pic, label, value, extra = '') => `<li style="--i:${i}">${art(pic)}<span>${label}</span>${value}${extra}</li>`;
   return `<section class="slab tally">${hands()}
     <p class="where">${mapBadge(map.id)}<span>${map.name}</span><i></i><span>${won ? `Stage ${run.stage}` : `Level ${dashed(when(run))}`}</span></p>
-    <h3 class="why">${won ? 'Block King beaten!' : 'Out of trays!'}</h3>
+    <h3 class="why">${won ? 'Block King beaten!' : run.level?.clock ? 'Out of time!' : 'Out of trays!'}</h3>
     <div class="meter ${won ? 'full' : ''}" role="img" aria-label="${fmt(score)} of ${fmt(goal)}"><i style="--p:${Math.min(1, goal ? score / goal : 1).toFixed(3)}"></i><span><b data-count="${score}">0</b>&nbsp;/&nbsp;${fmt(goal)}</span></div>
     <ul class="facts">
       ${row(0, 'trophy', 'Best clear', `<b class="gold" data-count="${s.best}">0</b>`, record ? `<em class="best pic" aria-label="New record!">${titlePic('record')}</em>` : '')}

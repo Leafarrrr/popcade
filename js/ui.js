@@ -123,7 +123,7 @@ export function fillShelf(node, run) {
     if (!me) return '<i class="slot"></i>';
     const def = TILE[me.id];
     const badge = def.badge ? `<span class="badge">${def.badge(me, run)}</span>` : '';
-    const state = me.lent ? 'lent' : me.off ? 'off' : def.ready?.(me, run) ? 'ready' : '';
+    const state = me.grabbed ? 'grabbed' : me.lent ? 'lent' : me.off ? 'off' : def.ready?.(me, run) ? 'ready' : '';
     const who = twin(me.uid);
     const mark = me.off ? why(me.off === 'twin' ? who || 'spark' : me.off) : who ? why(who) : '';
     return `<button data-tile="${me.uid}" aria-label="${def.name}${me.off ? ', not working' : ''}" class="tile t${def.tier} ${state} ${who ? `kept ${who}` : ''}" style="${colorsOf(me.id)}">${sticker(me.id)}${badge}${mark}</button>`;

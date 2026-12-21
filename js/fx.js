@@ -362,8 +362,8 @@ export class FX {
   }
 
   /** A big number that pops, waits, then shoots off to where it counts. */
-  number(x, y, text, tx, ty, { size = 52, wait = 0.42, fly = 0.26, done = null } = {}) {
-    const art = lettering(text, Math.round(size * this.dpr), ['#fffbe0', '#ffe14a', '#ffb01c']);
+  number(x, y, text, tx, ty, { size = 52, wait = 0.42, fly = 0.26, done = null, colors = ['#fffbe0', '#ffe14a', '#ffb01c'] } = {}) {
+    const art = lettering(text, Math.round(size * this.dpr), colors);
     const [w, h] = [art.width / this.dpr, art.height / this.dpr];
     const keep = clamp(x, w / 2 + 2, this.w - w / 2 - 2);
     this.add({

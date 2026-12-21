@@ -33,8 +33,8 @@ export const DEEDS = {
   duster: 'Clear the whole board.',
 };
 
-/** True once this boss has been beaten. 'demo' is him, beaten in his own fight. */
-const beat = (meta, boss) => (boss === 'demo' ? (meta.story?.won || 0) > 0 : meta.bosses.includes(boss));
+/** True once this boss has been beaten. 'demo' is him, beaten in his own fight; 'proto', him in his own game. */
+const beat = (meta, boss) => (boss === 'demo' ? (meta.story?.won || 0) > 0 : boss === 'proto' ? !!meta.story?.beaten : meta.bosses.includes(boss));
 
 /**
  * Room in the save: `freed` lists the crowns opened by a deed, and the boss crowns already shown as opened.

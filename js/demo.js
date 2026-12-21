@@ -12,9 +12,13 @@ import { sticker, stickerImage } from './icons.js';
 import { CUFF, handOut, handPoint, handPose, handReady, loadHands, paintArm, printArt, printScale, UNIT } from './hand.js';
 import { colOf, MAP, rowOf } from './maps.js';
 import * as music from './music.js';
+import { mascot, paintTitles, paintedHead, sparkles, title as bigTitle } from './looks.js';
+import * as C from './champ-view.js';
+import { menu as pauseMenu } from './screens.js';
+import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
 import { meta, saveMeta, today } from './store.js';
-import { $, bump, middle, move } from './ui.js';
+import { $, bump, closeCover, coverOpen, fmt, middle, move, openCover } from './ui.js';
 
 // ================================================================ what he remembers
 
@@ -32,7 +36,7 @@ export function story() {
 const late = () => new Date().getHours() < 5 || !!meta.test?.night;
 
 /** True while the level on the screen is his fight. */
-export const isHis = (run) => !!run?.level && E.hasQuirk(run, 'myturn');
+export const isHis = (run) => !!run?.level && E.hasQuirk(run, 'his');
 
 // ================================================================ the cabinet's letters
 //
@@ -582,6 +586,9 @@ export function quiet(play) {
   if (c) for (const one of Object.values(c)) one.stop();
   clearTimeout(play.flickTimer);
   dim(false);
+  handsOff(false);
+  closeFake();
+  document.documentElement.classList.remove('melt');
 }
 
 /** In his fight the sky behind the game goes grey. */
@@ -651,6 +658,11 @@ export function enter(play) {
   play.lamps = { mode: 'gold' };
   play.flick = null;
   play.view.print = null;
+  // His own game keeps nothing but the board, the blocks, the score, the time and the pause button; the 3D stays.
+  play.root.classList.toggle('broken', !!f.proto?.broke && run.phase !== 'cleared');
+  play.setThreed(!!f.threed && run.phase === 'play', true);
+  document.body.classList.toggle('glitched', !!run.proto && !!f.champ && run.phase === 'play');
+  Object.assign(play, { moved: 0, grabbed: false, binnedOnce: false, p2: false, updated: !!f.threed });
   if (!isHis(run)) {
     flicker(play);
     return;
@@ -730,12 +742,14 @@ export function drawPrint(play, g, now) {
 }
 
 /** He arrives: the bulbs go out one by one, he types, and they come back on, grey. */
-export function someone(play) {
+export function someone(play, e = {}) {
   const s = story();
   const again = s.met > 0;
   s.met++;
   saveMeta();
-  const lines = again ? ['oh. you again.'] : ['oh.', 'someone’s playing.'];
+  const meet = e.meet || 1;
+  let lines = e.proto ? ['welcome to my game.'] : HELLO[meet] ? [...HELLO[meet]] : again ? ['oh. you again.'] : ['oh.', 'someone’s playing.'];
+  if (play.run.quitted && !e.proto) lines = ['you came back.', lines[lines.length - 1]];
   if (late()) lines.push('it’s late. i don’t sleep either.');
   const { glass, veil } = him(play);
   const n = play.bulbs.length;
@@ -768,6 +782,7 @@ export function someone(play) {
     play.lamps = { mode: 'grey', t0: now, per: 12 / pace(play) };
     play.until = now + (240 + n * 12) / pace(play);
   });
+  if (e.proto) breakHud(play);
 }
 
 /**
@@ -893,6 +908,7 @@ export function dawn(play) {
  */
 export function won(play) {
   if (play.popped) return;
+  if (play.run.proto) { undone(play); return; }
   play.popped = true;
   const s = story();
   s.won++;
@@ -1033,6 +1049,1093 @@ export function lost(play) {
   });
 }
 
+// ================================================================ his meetings
+//
+// From the second meeting on he brings something new each time: a remote that rewinds, your crowns, the Swap button,
+// a second player, his hand on your tray, a slam, the game in 3D; and, in the end, his own game. The rules are in
+// engine.js (MEETINGS, PROTO_TRICKS). This is how they look.
+
+/** What he types as a meeting starts, once the lights are out. The first meeting has its own words (someone). */
+const HELLO = {
+  2: ['you again.', 'i found the remote.'],
+  3: ['nice crowns.', 'can i see them?'],
+  4: ['you swap too much.'],
+  5: ['press start.', 'player 2 has joined.'],
+  6: ['slow down.', 'one at a time.'],
+  7: ['this game looks old.'],
+  8: ['i’m not losing again.'],
+};
+
+/** Lines on the glass over the board. With `wait` off the show goes on while he types. */
+function sayLines(play, lines, { per = 85, hold = 900, wait = true } = {}) {
+  const { glass } = him(play);
+  const quick = calm() ? 0 : 1;
+  play.step(wait ? sayTime(lines, per * quick, hold) + 420 : 0, (fast) => {
+    if (fast) { if (wait) glass.stop(); return; }
+    const q = pace(play);
+    onBoard(play, glass);
+    lines.forEach((line, k) => {
+      glass.type(line, (per * quick) / q).wait(hold / q);
+      if (k < lines.length - 1) glass.erase(34 / q);
+    });
+    glass.fade(380 / q);
+  });
+}
+
+/** Squares as they are on the board, for the hand to carry: `cells` where they are, `looks` what is on each. */
+function cellsArt(play, cells, looks) {
+  const [rows, cols] = [cells.map(rowOf), cells.map(colOf)];
+  const [mr, mc] = [(Math.min(...rows) + Math.max(...rows) + 1) / 2, (Math.min(...cols) + Math.max(...cols) + 1) / 2];
+  const list = cells.map((i, k) => [colOf(i) + 0.5 - mc, rowOf(i) + 0.5 - mr, looks[k]]);
+  const [hw, hh] = [(Math.max(...cols) - Math.min(...cols) + 1) / 2, (Math.max(...rows) - Math.min(...rows) + 1) / 2];
+  const dpr = play.fx.dpr;
+  const draw = (g, st) => {
+    const lift = st.lift || 0;
+    const size = st.size * (1 + lift * 0.08);
+    const a = g.globalAlpha;
+    g.globalAlpha = a * (0.25 - lift * 0.07);
+    g.fillStyle = INK;
+    const [ox, oy] = [size * (0.1 + lift * 0.12), size * (0.32 + lift * 0.3)];
+    for (const [dx, dy] of list) { g.beginPath(); g.roundRect((dx - 0.5) * size + ox, (dy - 0.5) * size + oy, size, size, size * 0.2); g.fill(); }
+    g.globalAlpha = a;
+    for (const [dx, dy, cell] of list) g.drawImage(square(cell, size * dpr), (dx - 0.5) * size, (dy - 0.5) * size, size, size);
+  };
+  draw.ext = (st) => [hw * st.size, hh * st.size];
+  return draw;
+}
+
+/** A block of the bag, for the hand to carry. */
+function pieceArt(play, id) {
+  const piece = E.pieceOf(play.run, id);
+  const shape = SHAPES[piece.shape];
+  return blockArt(piece.color, piece.effect, shape.cells.map(([r, c]) => [c + 0.5 - shape.w / 2, r + 0.5 - shape.h / 2]), play.fx.dpr);
+}
+
+/** The middle of some squares, on the page. */
+function midOf(play, cells) {
+  const spots = cells.map((i) => play.spot(i));
+  const [xs, ys] = [spots.map((p) => p[0]), spots.map((p) => p[1])];
+  return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+}
+
+/**
+ * The hand's errand: up from below to `from()`, it takes hold of `art` (as `take` happens), carries it to `to()` and
+ * lets go (as `put` happens). With `carried` it comes up with it already in its fist. Sizes are a square's, there.
+ */
+function errand(play, { from, to, art, fromSize = () => play.css, toSize = () => play.css, take = () => {}, put = () => {}, carried = false }) {
+  const { hand } = him(play);
+  const s = handSize(play);
+  const tall = (size) => art.ext({ size })[1] + 130 * UNIT * s;
+  let [a, b, arm] = [null, null, null];
+  if (!carried) {
+    play.step(600, (fast) => {
+      if (fast) return;
+      const q = pace(play);
+      a = from();
+      const size = fromSize();
+      arm = shoulder(a[0]);
+      hand.set({ ...below(a[0], a[1], arm, tall(size)), ...arm, s, orbit: 0, pose: frames(q, [0, 1], [330, 2], [500, 3]), pin: GRIP, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, size, carry: null, aim: art })
+        .to({ x: a[0], y: a[1] }, 600 / q, 'back');
+      sound.creak();
+    });
+    play.step(170, (fast) => {
+      take();
+      if (fast) return;
+      const q = pace(play);
+      b = to();
+      const lifted = b[0] >= (a ? a[0] : b[0]) ? 5 : 6;
+      hand.set({ carry: art, pose: frames(q, [0, 4], [90, lifted]) }).to({ sq: 0.1 }, 90 / q, 'out').to({ sq: 0, lift: 1 }, 80 / q, 'out');
+      sound.pick();
+    });
+  } else {
+    play.step(560, (fast) => {
+      if (fast) return;
+      const q = pace(play);
+      b = to();
+      const size = toSize();
+      arm = shoulder(b[0]);
+      hand.set({ ...below(b[0], b[1], arm, tall(size)), ...arm, s, orbit: 0, pose: 6, pin: GRIP, a: 0, sq: 0, lift: 1, alpha: 1, wave: 0, size, carry: art, aim: null })
+        .to({ x: b[0], y: b[1] + play.css * 0.5 }, 520 / q, 'out');
+      sound.creak();
+    });
+  }
+  play.step(carried ? 330 : 620, (fast) => {
+    if (fast || !b) return;
+    const q = pace(play);
+    hand.to({ x: b[0], y: b[1], size: toSize() }, (carried ? 220 : 500) / q, 'inout').to({ lift: 0, sq: 0.08, pose: 4 }, 110 / q, 'in');
+  });
+  play.step(220, (fast) => {
+    put(fast);
+    if (fast) { hand.stop(); return; }
+    const q = pace(play);
+    hand.set({ carry: null, pose: frames(q, [0, 7], [110, 8]) }).to({ sq: -0.04 }, 110 / q, 'out').to({ sq: 0 }, 110 / q, 'inout');
+  });
+  play.step(480, (fast) => {
+    if (fast) { hand.stop(); return; }
+    const q = pace(play);
+    const [x, y] = b || [innerWidth / 2, innerHeight / 2];
+    hand.to({ ...below(x, y, arm || shoulder(x), tall(toSize())) }, 470 / q, 'in', 'hide');
+  });
+}
+
+// ---------------------------------------------------------------- meeting 2: the remote, and moving your blocks
+
+/** His remote: an old grey one with a red REW button, and a little red window that lights as he presses. */
+const remoteArt = () => {
+  const draw = (g, st) => {
+    const w = st.size;
+    const h = w * 2.2;
+    g.save();
+    g.rotate(-0.22);
+    g.fillStyle = 'rgba(8, 10, 30, .35)';
+    g.beginPath(); g.roundRect(-w / 2 + 3, -h / 2 + 5, w, h, w * 0.22); g.fill();
+    g.fillStyle = '#41465e';
+    g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, w * 0.22); g.fill();
+    g.fillStyle = '#5a6080';
+    g.beginPath(); g.roundRect(-w / 2 + w * 0.08, -h / 2 + w * 0.08, w * 0.84, h * 0.62, w * 0.16); g.fill();
+    g.fillStyle = st.press ? '#ff5468' : '#7a1d2a';
+    g.beginPath(); g.roundRect(-w * 0.18, -h / 2 + w * 0.14, w * 0.36, w * 0.12, 2); g.fill();
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        g.fillStyle = r === 0 && c === 0 ? (st.press ? '#ff8090' : '#d8324a') : '#c9cfe0';
+        g.beginPath(); g.arc((c - 1) * w * 0.27, -h * 0.14 + r * w * 0.3, w * 0.095, 0, Math.PI * 2); g.fill();
+      }
+    }
+    g.restore();
+  };
+  draw.ext = (st) => [st.size * 0.55, st.size * 1.1];
+  return draw;
+};
+
+/** An old VCR's letters in the corner of the board, and with `roll` its picture rolling with noise. */
+function vcr(play, text, ms, roll = true) {
+  const box = play.node.board.getBoundingClientRect();
+  const px = clamp(play.css * 0.1, 2, 4);
+  const dpr = play.fx.dpr;
+  play.fx.add({
+    life: ms / 1000,
+    draw(g, t) {
+      if (Math.floor(t * 4) % 2 === 0 || !roll) pixelText(g, text, box.left + 16 + (textWidth(text) * px) / 2, box.top + 18 + px * 4, px, { dpr });
+      if (!roll || calm()) return;
+      for (let k = 0; k < 3; k++) {
+        const y = box.bottom - ((t * 260 + (k * box.height) / 3) % box.height);
+        g.globalAlpha = 0.2;
+        g.fillStyle = '#fff';
+        g.fillRect(box.left, y, box.width, 2 + k);
+        g.globalAlpha = 0.07;
+        g.fillRect(box.left, y + 5, box.width, 12);
+        g.globalAlpha = 0.5;
+        for (let n = 0; n < 12; n++) g.fillRect(box.left + Math.random() * box.width, y + Math.random() * 14 - 4, rnd(2, 9), 1.5);
+      }
+    },
+  }, true);
+}
+
+/**
+ * REW: his hand comes up with a remote and presses it. The tape runs backwards: the last tray's blocks go back into
+ * your tray, the board and the score as they were. "i hope you remember where you put them."
+ */
+export function rew(play, e) {
+  const { hand } = him(play);
+  const s = handSize(play);
+  const art = remoteArt();
+  const tall = 70 + 130 * UNIT * s;
+  let [at, arm] = [null, null];
+  play.step(700, (fast) => {
+    if (fast) return;
+    const q = pace(play);
+    const box = play.node.board.getBoundingClientRect();
+    at = [box.right - play.css * 1.3, box.bottom + play.css * 0.2];
+    arm = shoulder(at[0]);
+    hand.set({ ...below(at[0], at[1], arm, tall), ...arm, s, orbit: 0, pose: 5, pin: GRIP, a: -0.08, sq: 0, lift: 1, alpha: 1, wave: 0, size: clamp(play.css * 0.95, 26, 46), carry: art, aim: null, press: false })
+      .to({ x: at[0], y: at[1] }, 620 / q, 'back');
+    sound.creak();
+  });
+  play.step(1500, (fast) => {
+    const v = play.view;
+    const gone = [];
+    v.board.forEach((cell, i) => { if (cell && !e.board[i]) gone.push([i, cell]); });
+    const back = e.board.map((cell, i) => (cell && !v.board[i] ? i : -1)).filter((i) => i >= 0); // lines it had cleared
+    v.board = e.board.map((cell) => cell && { ...cell });
+    v.tray = [...e.tray];
+    v.combo = e.combo;
+    v.grace = e.grace;
+    const now = performance.now();
+    v.born = e.tray.map((id, k) => (fast || id == null ? 0 : now + 760 + k * 120));
+    play.setScore(e.score, !fast);
+    play.idleCall();
+    if (fast) { hand.stop(); return; }
+    const q = pace(play);
+    hand.set({ press: true }).to({ sq: 0.12 }, 80 / q, 'out').to({ sq: 0 }, 160 / q, 'out').to({ press: false }, 1000 / q);
+    sound.beep(1);
+    vcr(play, '<< REW', 1400 / q);
+    // The last placed go first: each square lifts off the board, back to the tray.
+    gone.sort((x, y) => (y[1].t || 0) - (x[1].t || 0) || x[0] - y[0]);
+    gone.forEach(([i, cell], k) => play.start('rewind', i, 520, { wait: 90 + (k * 760) / Math.max(1, gone.length), cell }));
+    back.forEach((i, k) => play.start('grow', i, 420, { wait: 700 + (k * 300) / Math.max(1, back.length) }));
+    sound.reel();
+    buzz.go([10, 30, 10, 30, 10]);
+  });
+  play.step(520, (fast) => {
+    if (fast) { hand.stop(); return; }
+    const q = pace(play);
+    vcr(play, '▶ PLAY', 1000 / q, false);
+    const [x, y] = at || [innerWidth / 2, innerHeight];
+    hand.to({ ...below(x, y, arm || shoulder(x), tall) }, 460 / q, 'in', 'hide');
+  });
+  sayLines(play, ['i hope you remember where you put them.'], { hold: 1300 });
+}
+
+const BETTER = ['better.', 'there.', 'much better.'];
+/** "i think that block would go better here": he lifts one of your blocks off the board and sets it down elsewhere. */
+export function moveIt(play, e) {
+  const first = !play.moved;
+  play.moved = (play.moved || 0) + 1;
+  sayLines(play, [first ? 'i think that block would go better here.' : BETTER[(play.moved - 2) % BETTER.length]], { wait: false, hold: first ? 1300 : 600 });
+  errand(play, {
+    art: cellsArt(play, e.from, e.cells),
+    from: () => midOf(play, e.from),
+    to: () => midOf(play, e.to),
+    take: () => { for (const i of e.from) play.view.board[i] = null; },
+    put: (fast) => {
+      e.to.forEach((i, k) => {
+        play.view.board[i] = { ...e.cells[k] };
+        if (!fast) play.start('drop', i, 380);
+      });
+      if (fast) return;
+      sound.place(e.to.length);
+      buzz.go(12);
+    },
+  });
+}
+
+// ---------------------------------------------------------------- meeting 3: your crowns on the board
+
+/** He pinches one of your crowns off the shelf and presses it onto the board, as a square. */
+export function grabCrown(play, e) {
+  const { hand } = him(play);
+  const s = handSize(play);
+  const art = stickerArt(e.id);
+  const tall = 40 + 170 * UNIT * s;
+  let [a, b, arm] = [null, null, null];
+  if (!play.grabbed) sayLines(play, ['i’ll look after this one.'], { wait: false, hold: 1100 });
+  play.grabbed = true;
+  play.step(720, (fast) => {
+    if (fast) return;
+    const q = pace(play);
+    const node = play.tileNode(e.uid);
+    a = node ? middle(node) : [innerWidth / 2, 120];
+    arm = shoulder(a[0]);
+    hand.set({ ...below(a[0], a[1], arm, tall), ...arm, s, orbit: 0, pose: 26, pin: PINCH, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, size: clamp(play.css * 0.9, 26, 46), carry: null, aim: art })
+      .to({ x: a[0], y: a[1] }, 650 / q, 'out');
+    sound.creak();
+  });
+  play.step(240, (fast) => {
+    play.paintShelf(); // its place on the shelf is empty now
+    if (fast) return;
+    const q = pace(play);
+    hand.set({ carry: art, pose: frames(q, [0, 25], [140, 26]) }).to({ sq: 0.1 }, 80 / q, 'out').to({ sq: 0, lift: 1 }, 120 / q, 'out');
+    sound.pick();
+  });
+  play.step(620, (fast) => {
+    if (fast) return;
+    const q = pace(play);
+    b = play.spot(e.i);
+    hand.to({ x: b[0], y: b[1], size: play.css * 0.9 }, 560 / q, 'inout').to({ lift: 0 }, 60 / q, 'in');
+  });
+  play.step(240, (fast) => {
+    play.view.board[e.i] = { c: -1, g: null, k: 'crown', uid: e.uid, t: play.run.level.trayNo };
+    if (fast) { hand.stop(); return; }
+    play.start('drop', e.i, 380);
+    const q = pace(play);
+    const [x, y] = b || play.spot(e.i);
+    const k = s * UNIT;
+    const [dx, dy] = [(TIP[0] - PINCH[0]) * k, (TIP[1] - PINCH[1]) * k];
+    hand.set({ carry: null, pose: frames(q, [0, 27], [150, 8]) }).to({ x: x - dx, y: y - dy - 12, sq: 0.12 }, 70 / q, 'out').to({ sq: 0 }, 170 / q, 'out');
+    sound.land();
+    buzz.go(14);
+  });
+  play.step(420, (fast) => {
+    if (fast) { hand.stop(); return; }
+    const q = pace(play);
+    const [x, y] = b || [innerWidth / 2, innerHeight / 2];
+    hand.to({ ...below(x, y, arm || shoulder(x), tall) }, 420 / q, 'in', 'hide');
+  });
+}
+
+/** Its line is cleared: the crown flies home to its place on the shelf. */
+export function crownBack(play, e) {
+  play.step(560, (fast) => {
+    play.paintShelf();
+    const node = play.tileNode(e.uid);
+    if (fast || !node) return;
+    const [tx, ty] = middle(node);
+    const [x, y] = e.i >= 0 && play.map.on[e.i] ? play.spot(e.i) : play.center();
+    const img = stickerImage(e.id);
+    move(node, [{ transform: 'scale(0)' }, { transform: 'none' }], { duration: 300, delay: 430, fill: 'backwards', easing: 'cubic-bezier(.3, 1.6, .5, 1)' });
+    play.fx.orb(x, y, tx, ty, { art: img.naturalWidth ? img : null, size: 34, life: 0.46, done: () => { play.fx.stars(tx, ty, 8, { power: 1 }); sound.coin(); } });
+    sound.fly();
+  });
+}
+
+// ---------------------------------------------------------------- meeting 4: the Swap button, thrown away
+
+/** He takes hold of the Swap button, pulls it off and throws it over his shoulder: no swaps for this tray. */
+export function binned(play) {
+  const { hand } = him(play);
+  const bin = play.node.bin;
+  const s = handSize(play);
+  let [at, arm] = [null, null];
+  if (!play.binnedOnce) sayLines(play, ['no swaps this time.'], { wait: false, hold: 1000 });
+  play.binnedOnce = true;
+  play.step(640, (fast) => {
+    if (fast) return;
+    const q = pace(play);
+    at = middle(bin);
+    arm = shoulder(at[0]);
+    hand.set({ ...below(at[0], at[1], arm, 160 * UNIT * s), ...arm, s, orbit: 0, pose: frames(q, [0, 21], [420, 22]), pin: GRAB, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null })
+      .to({ x: at[0], y: at[1] + 6 }, 560 / q, 'out');
+    sound.creak();
+  });
+  play.step(170, (fast) => {
+    if (fast) return;
+    const q = pace(play);
+    hand.set({ pose: 23 }).to({ sq: 0.1 }, 80 / q, 'out').to({ sq: 0 }, 80 / q, 'out');
+    sound.pick();
+  });
+  play.step(600, (fast) => {
+    play.view.binned = true;
+    play.paintHud();
+    if (fast) { hand.stop(); return; }
+    const q = pace(play);
+    const [x, y] = at || middle(bin);
+    hand.set({ pose: 24 }).to({ x: x + 26, y: y + 36, a: 0.3 }, 150 / q, 'in').to({ ...below(x, y, arm || shoulder(x), 260), a: 0.5 }, 380 / q, 'in', 'hide');
+    // What flies is a copy: the button itself waits, hidden, for the next tray.
+    const box = bin.getBoundingClientRect();
+    const ghost = bin.cloneNode(true);
+    ghost.removeAttribute('id');
+    for (const kid of ghost.querySelectorAll('[id]')) kid.removeAttribute('id');
+    ghost.classList.remove('gone');
+    ghost.classList.add('thrown');
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.style.cssText = `position:fixed;left:${box.left}px;top:${box.top}px;width:${box.width}px;height:${box.height}px;margin:0;z-index:40;pointer-events:none`;
+    document.body.append(ghost);
+    move(ghost, [{ transform: 'none' }, { transform: 'translate(26px, 36px) rotate(14deg)', offset: 0.25 }, { transform: `translate(${-innerWidth * 0.35}px, ${innerHeight * 0.9}px) rotate(-220deg)` }], { duration: 700 / q, easing: 'cubic-bezier(.5, 0, .8, .6)', fill: 'forwards' }).onfinish = () => ghost.remove();
+    sound.swat();
+    buzz.go(20);
+  });
+}
+
+/** The next tray: the Swap button drops back in from above. */
+export function unbinned(play) {
+  play.step(0, (fast) => {
+    play.view.binned = false;
+    play.paintHud();
+    if (fast) return;
+    move(play.node.bin, [{ transform: `translateY(${-innerHeight * 0.6}px) rotate(-20deg)` }, { transform: 'translateY(0) scale(1.1, .85)', offset: 0.72 }, { transform: 'none' }], { duration: 560, easing: 'ease-in' });
+    setTimeout(() => sound.land(), 400);
+  });
+}
+
+// ---------------------------------------------------------------- meeting 5: Player 2
+
+/** Player 2 puts down a grey block of his own. Its squares take points off a clear. */
+export function player2(play, e) {
+  if (!play.p2) sayLines(play, ['PLAYER 2'], { per: 60, hold: 700 });
+  play.p2 = true;
+  errand(play, {
+    carried: true,
+    art: cellsArt(play, e.cells, e.cells.map(() => ({ c: -1, g: null, p2: true }))),
+    to: () => midOf(play, e.cells),
+    put: (fast) => {
+      for (const i of e.cells) {
+        play.view.board[i] = { c: -1, g: null, p2: true, t: play.run.level.trayNo };
+        if (!fast) play.start('drop', i, 380);
+      }
+      if (fast) return;
+      sound.place(e.cells.length);
+      buzz.go(12);
+    },
+  });
+}
+
+/** The mark on a Player 2 square: a little "2P", as an arcade shows it. Sizes in the canvas's own pixels. */
+export function markP2(g, x, y, w) {
+  pixelText(g, '2P', x, y + w * 0.02, Math.max(1, w / 16), { color: '#f2f4fb', alpha: 0.9, dpr: 1 });
+}
+
+// ---------------------------------------------------------------- meeting 6: his hand on your tray, and the shake
+
+/** His palm comes down on your tray: its blocks come one at a time, left to right. */
+export function hold(play) {
+  const { palm } = him(play);
+  play.step(800, (fast) => {
+    if (fast) { play.view.hold = play.run.level.hold; return; }
+    const q = pace(play);
+    const box = play.node.tray.getBoundingClientRect();
+    const [x, y] = [box.left + box.width * 0.68, box.top + box.height * 0.5];
+    const size = clamp(box.width / 330, 0.9, 1.4);
+    const arm = shoulder(x);
+    const away = below(x, y, arm, 300 * UNIT * size);
+    palm.set({ ...away, ...arm, s: size * 1.15, orbit: 0, pose: frames(q, [0, 9], [240, 11], [360, 13], [640, 14], [730, 15]), pin: PALM, a: 0.05, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null })
+      .to({ x, y: y + 24 }, 260 / q, 'out')
+      .to({ y, s: size }, 110 / q, 'in')
+      .to({ sq: 0.06 }, 60 / q, 'out')
+      .to({ sq: 0 }, 220 / q, 'out')
+      .to({ ...away }, 320 / q, 'in', 'hide');
+    setTimeout(() => {
+      if (play.root.hidden) return;
+      play.view.hold = play.run.level.hold;
+      sound.slap();
+      buzz.go(24);
+      play.wake();
+    }, 370 / q);
+  });
+}
+
+/** The block he leaves you doesn't fit anywhere: he lets go. */
+export function letGo(play) {
+  play.step(260, (fast) => {
+    play.view.hold = 0;
+    if (!fast) sound.back();
+  });
+  sayLines(play, ['fine.'], { wait: false, hold: 600 });
+}
+
+/** "that was too fast": a fist takes hold of the goal and shakes it until it is back at half. "that's better." */
+export function shake(play, e) {
+  const { hand } = him(play);
+  const s = handSize(play);
+  const bar = () => (play.root.classList.contains('broken') ? play.node.score : play.node.goalbar);
+  let [at, arm] = [null, null];
+  sayLines(play, ['that was too fast.'], { hold: 900 });
+  play.step(620, (fast) => {
+    if (fast) return;
+    const q = pace(play);
+    at = middle(bar());
+    arm = shoulder(at[0]);
+    hand.set({ ...below(at[0], at[1], arm, 160 * UNIT * s), ...arm, s, orbit: 0, pose: frames(q, [0, 21], [420, 22]), pin: GRAB, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null })
+      .to({ x: at[0], y: at[1] + 8 }, 580 / q, 'out');
+    sound.creak();
+  });
+  play.step(1500, (fast) => {
+    play.shownSecs = -1;
+    play.paintClock();
+    if (fast) { play.setScore(e.score); hand.stop(); return; }
+    const q = pace(play);
+    const node = bar();
+    const [x, y] = at || middle(node);
+    hand.set({ pose: 23 });
+    for (let k = 0; k < 6; k++) hand.to({ y: y - 22 }, 110 / q, 'inout').to({ y: y + 22 }, 110 / q, 'inout');
+    hand.to({ y }, 90 / q);
+    move(node, Array.from({ length: 14 }, (_, k) => ({ transform: k === 0 || k === 13 ? 'none' : `translateY(${k % 2 ? -20 : 20}px) rotate(${k % 2 ? -2 : 2}deg)` })), { duration: 1410 / q, easing: 'linear' });
+    setTimeout(() => { if (!play.root.hidden) play.setScore(e.score, true); }, 520 / q);
+    sound.rattle(4);
+    buzz.go([30, 30, 30, 30, 30, 30, 30]);
+  });
+  play.step(380, (fast) => {
+    if (fast) { hand.stop(); return; }
+    const q = pace(play);
+    const [x, y] = at || middle(bar());
+    hand.set({ pose: 22 }).to({ ...below(x, y, arm || shoulder(x), 200) }, 380 / q, 'in', 'hide');
+  });
+  sayLines(play, ['that’s better.'], { hold: 900 });
+}
+
+// ---------------------------------------------------------------- meeting 7: 3D, and a win that isn't one
+
+/** "the game needs an update": the board lies back, and its squares stand up off it. In his game, it comes and goes. */
+export function threeD(play, e) {
+  if (!e.on) {
+    play.step(320, (fast) => {
+      play.setThreed(false, fast);
+      if (fast) return;
+      sound.fuzz();
+      play.fx.flash(0.25, '#c8cde0');
+    });
+    return;
+  }
+  if (!play.updated) sayLines(play, ['the game needs an update.', 'updating...'], { per: 75, hold: 800 });
+  play.updated = true;
+  play.step(950, (fast) => {
+    play.setThreed(true, fast);
+    if (fast) return;
+    play.fx.flash(0.3, '#fff');
+    sound.crane();
+    buzz.go([20, 30, 40]);
+  });
+}
+
+/** A level-complete or run-over screen that isn't one: he puts it up, and pulls it down a moment later. */
+function fakeCover(play, kind) {
+  const { run } = play;
+  const win = kind === 'win';
+  const cover = openCover(win ? 'win fake' : 'runover fake', win
+    ? `${paintedHead('complete', 'Level complete!')}<p class="say">${fmt(run.level.goal)} of ${fmt(run.level.goal)}</p><div class="ends"><button class="candy go big" data-do="none"><span>Shop</span></button></div>`
+    : `${sparkles(20, 11)}${bigTitle([['Run', 'white'], ['over', 'gold']])}<div class="ro-hero">${mascot('sad')}</div><div class="ends"><button class="candy blue soft wide" data-do="none"><span>Main menu</span></button></div>`, { none: () => {} }, win ? 0.2 : 0.16);
+  if (!win) paintTitles(cover);
+  return cover;
+}
+
+/** The fake screen gives itself away: its letters churn into his words, it goes grey and his fist pulls it down. */
+function pullFake(play, words, ms) {
+  const cover = $('#cover');
+  if (!cover?.classList.contains('fake')) return;
+  const q = pace(play);
+  cover.classList.add('glitch');
+  for (const node of cover.querySelectorAll('.say, .ends span')) scramble(node, words, 520);
+  sound.fuzz();
+  buzz.go([20, 30, 20]);
+  setTimeout(() => {
+    if (!cover.classList.contains('fake')) return;
+    move(cover, [{ transform: 'none' }, { transform: 'translateY(-14px)', offset: 0.2 }, { transform: `translateY(${innerHeight}px) rotate(5deg)` }], { duration: 560 / q, easing: 'ease-in', fill: 'forwards' }).onfinish = () => {
+      if (cover.classList.contains('fake')) closeCover();
+      cover.getAnimations().forEach((a) => a.cancel());
+    };
+    sound.sweep();
+  }, ms / q);
+}
+
+const closeFake = () => { const c = $('#cover'); if (!c?.classList.contains('fake')) return; c.getAnimations().forEach((a) => a.cancel()); closeCover(); };
+
+/** The goal, or so it seems: lights, confetti, Level complete… "time for round 2." Back to 0, with the clock full. */
+export function fakeWin(play) {
+  play.step(2000, (fast) => {
+    if (fast) return;
+    play.lamps = { mode: 'gold' };
+    dim(false);
+    play.fx.boom(...play.center(), 'Goal!', { color: '#ffb31a', lite: '#fff6a8', size: 72, life: 1.2 });
+    play.fx.confetti(90);
+    play.punch(8);
+    sound.goal();
+    buzz.go([30, 40, 30]);
+    setTimeout(() => { if (!play.root.hidden && play.run.phase === 'play') fakeCover(play, 'win'); }, 850 / pace(play));
+  });
+  play.step(1500, (fast) => {
+    play.lamps = { mode: 'grey' };
+    dim(true);
+    if (fast) { closeFake(); return; }
+    pullFake(play, 'time for round 2.', 650);
+  });
+  sayLines(play, ['time for round 2.'], { hold: 1000 });
+  play.step(500, (fast) => {
+    closeFake();
+    play.view.combo = 0;
+    play.idleCall();
+    play.setScore(0, !fast);
+    play.shownSecs = -1;
+    play.paintClock();
+    if (!fast) { sound.reel(); bump($('.clock', play.node.trays), 1.3, 400); }
+  });
+}
+
+/** Stuck too early in his game: Run over… "i decide when we stop playing." */
+export function fakeOver(play) {
+  play.step(1700, (fast) => {
+    if (fast) return;
+    fakeCover(play, 'over');
+    sound.lose();
+  });
+  play.step(1300, (fast) => {
+    if (fast) { closeFake(); return; }
+    pullFake(play, 'not yet.', 600);
+  });
+  sayLines(play, ['i decide when we stop playing.'], { hold: 1100 });
+  play.step(0, closeFake);
+}
+
+// ---------------------------------------------------------------- meeting 8: the slam, the tray swap, and the rage quit
+
+const SIDE = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] };
+/** He slams one side of the board with his fist, and every square slides away from it. */
+export function slam(play, e) {
+  const { hand } = him(play);
+  const s = handSize(play) * 1.1;
+  const [ox, oy] = SIDE[e.side];
+  let [at, arm] = [null, null];
+  play.step(560, (fast) => {
+    if (fast) return;
+    const q = pace(play);
+    const box = play.node.board.getBoundingClientRect();
+    at = [box.left + box.width * (0.5 + ox * 0.5) - ox * 6, box.top + box.height * (0.5 + oy * 0.5) - oy * 6];
+    arm = shoulder(at[0]);
+    hand.set({ ...below(at[0], at[1], arm, 160 * UNIT * s), ...arm, s, orbit: 0, pose: 31, pin: KNOCK, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null })
+      .to({ x: at[0] + ox * 46, y: at[1] + oy * 46 - 30 }, 480 / q, 'out');
+    sound.creak();
+  });
+  play.step(500, (fast) => {
+    const v = play.view;
+    const old = v.board.slice();
+    for (const [from] of e.moves) v.board[from] = null;
+    for (const [from, to] of e.moves) {
+      v.board[to] = old[from];
+      if (!fast) play.start('shift', to, 360, { dx: colOf(from) - colOf(to), dy: rowOf(from) - rowOf(to), wait: 40 });
+    }
+    if (fast) { hand.stop(); return; }
+    const q = pace(play);
+    const [x, y] = at || play.center();
+    hand.set({ pose: 32 }).to({ x, y }, 70 / q, 'in').to({ sq: 0.14 }, 60 / q, 'out').to({ sq: 0 }, 170 / q, 'out');
+    setTimeout(() => {
+      if (play.root.hidden) return;
+      move(play.node.wrap, [{ transform: 'none' }, { transform: `translate(${-ox * 16}px, ${-oy * 16}px)`, offset: 0.25 }, { transform: `translate(${ox * 4}px, ${oy * 4}px)`, offset: 0.6 }, { transform: 'none' }], { duration: 420, easing: 'ease-out' });
+      sound.stomp();
+      buzz.go([40, 20, 30]);
+    }, 70 / q);
+  });
+  play.step(400, (fast) => {
+    if (fast) { hand.stop(); return; }
+    const q = pace(play);
+    const [x, y] = at || play.center();
+    hand.set({ pose: 31 }).to({ ...below(x, y, arm || shoulder(x), 200) }, 400 / q, 'in', 'hide');
+  });
+}
+
+/** "i didn't like that one": he takes a block of the new tray away, and brings another one from the bag. */
+export function traySwap(play, e) {
+  const { hand } = him(play);
+  const s = handSize(play);
+  const [was, now] = [pieceArt(play, e.old), pieceArt(play, e.id)];
+  const size = () => play.traySize() / play.dpr;
+  const tall = (sz) => 3 * sz + 130 * UNIT * s;
+  let [a, arm] = [null, null];
+  play.step(600, (fast) => {
+    if (fast) return;
+    const q = pace(play);
+    a = play.slotCenter(e.slot);
+    arm = shoulder(a[0]);
+    hand.set({ ...below(a[0], a[1], arm, tall(size())), ...arm, s, orbit: 0, pose: frames(q, [0, 1], [330, 2], [500, 3]), pin: GRIP, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, size: size(), carry: null, aim: was })
+      .to({ x: a[0], y: a[1] }, 600 / q, 'back');
+    sound.creak();
+  });
+  play.step(170, (fast) => {
+    play.view.tray[e.slot] = null;
+    if (fast) return;
+    const q = pace(play);
+    hand.set({ carry: was, pose: frames(q, [0, 4], [90, 5]) }).to({ sq: 0.1 }, 90 / q, 'out').to({ sq: 0, lift: 1 }, 80 / q, 'out');
+    sound.pick();
+  });
+  sayLines(play, ['i didn’t like that one.'], { wait: false, hold: 1100 });
+  play.step(460, (fast) => {
+    if (fast) { hand.stop(); return; }
+    const q = pace(play);
+    const [x, y] = a || play.slotCenter(e.slot);
+    hand.to({ ...below(x, y, arm || shoulder(x), tall(size())) }, 440 / q, 'in');
+  });
+  play.step(540, (fast) => {
+    if (fast) { hand.stop(); return; }
+    const q = pace(play);
+    const [x, y] = a || play.slotCenter(e.slot);
+    hand.set({ carry: now, pose: 5, lift: 1, aim: null }).to({ x, y }, 500 / q, 'out');
+  });
+  play.step(220, (fast) => {
+    play.view.tray[e.slot] = e.id;
+    play.view.born[e.slot] = 0;
+    if (fast) { hand.stop(); return; }
+    const q = pace(play);
+    hand.set({ carry: null, pose: frames(q, [0, 7], [110, 8]) }).to({ sq: -0.04, lift: 0 }, 110 / q, 'out');
+    sound.place(3);
+  });
+  play.step(420, (fast) => {
+    if (fast) { hand.stop(); return; }
+    const q = pace(play);
+    const [x, y] = a || play.slotCenter(e.slot);
+    hand.to({ ...below(x, y, arm || shoulder(x), tall(size())) }, 400 / q, 'in', 'hide');
+  });
+}
+
+/** A clear sheet over the whole game while he has the controls: taps go nowhere. */
+function handsOff(on) {
+  let node = document.getElementById('handsoff');
+  if (!on) { node?.remove(); return; }
+  if (node) return;
+  node = document.createElement('div');
+  node.id = 'handsoff';
+  node.setAttribute('aria-hidden', 'true');
+  document.body.append(node);
+}
+
+/**
+ * Almost beaten in the last meeting, he loses it: "no. no no no.", then an idea. He opens the pause menu, deletes
+ * "Save and " from "Save and quit" and presses what is left. The run is gone; a new map is there instead.
+ */
+export function rageQuit(play) {
+  const { hand, palm, glass } = him(play);
+  const s = handSize(play);
+  const quick = calm() ? 0 : 1;
+  play.step(0, (fast) => { if (!fast) handsOff(true); });
+  play.step(2800, (fast) => {
+    if (fast) return;
+    const q = pace(play);
+    // A finger wagging "no", the bulbs flickering, the board knocked about.
+    const box = play.node.board.getBoundingClientRect();
+    const [x, y] = [box.right - play.css * 1.4, box.top + box.height * 0.62];
+    const arm = shoulder(x);
+    const wag = [];
+    for (let k = 0; k < 13; k++) wag.push([k * 190, k % 2 ? 36 : 35]);
+    palm.set({ ...below(x, y, arm, 220 * UNIT * s), ...arm, s, orbit: 0, pose: frames(q, ...wag), pin: null, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null })
+      .to({ x, y }, 380 / q, 'back')
+      .to({ x: x + 4 }, 2000 / q)
+      .to({ ...below(x, y, arm, 220 * UNIT * s) }, 320 / q, 'in', 'hide');
+    onBoard(play, glass).type('no.', (90 * quick) / q).wait(380 / q).erase(20 / q).type('no no no.', (60 * quick) / q).wait(420 / q).erase(20 / q).type('this isn’t fair.', (70 * quick) / q).wait(700 / q);
+    play.lamps = { mode: 'out', t0: performance.now(), per: 30 / q };
+    play.until = performance.now() + 2800 / q;
+    setTimeout(() => { if (!play.root.hidden) { play.punch(6); sound.stomp(); } }, 900 / q);
+    setTimeout(() => { if (!play.root.hidden) { play.lamps = { mode: 'grey' }; play.punch(8); sound.stomp(); buzz.go([30, 30, 30]); } }, 1700 / q);
+  });
+  const idea = ['i’ve got an idea.', 'how about i make it so you can never win.'];
+  play.step(sayTime(idea, 80 * quick, 1000) + 400, (fast) => {
+    if (fast) { glass.stop(); return; }
+    const q = pace(play);
+    glass.erase(20 / q).type(idea[0], (80 * quick) / q).wait(1000 / q).erase(34 / q).type(idea[1], (80 * quick) / q).wait(1000 / q).fade(380 / q);
+  });
+  // The pause menu, opened his way.
+  play.step(900, (fast) => {
+    if (fast) return;
+    sound.tap();
+    pauseMenu(play.app);
+  });
+  let [at, arm] = [null, null];
+  const k = s * UNIT;
+  const press = () => [(TIP[0] - PINCH[0]) * k, (TIP[1] - PINCH[1]) * k];
+  play.step(900, (fast) => {
+    if (fast) return;
+    const q = pace(play);
+    const button = $('#sheet [data-do="quit"]');
+    if (!button) return;
+    at = middle(button);
+    arm = shoulder(at[0]);
+    const [dx, dy] = press();
+    hand.set({ ...below(at[0], at[1], arm, 200 * k), ...arm, s, orbit: 0, pose: 27, pin: PINCH, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null })
+      .to({ x: at[0] - dx + 40, y: at[1] - dy + 30 }, 760 / q, 'out');
+    sound.creak();
+  });
+  // Backspace, a letter at a time: "Save and quit" becomes "quit".
+  const words = 'Save and quit';
+  const cut = words.length - 'quit'.length;
+  play.step(380 + cut * 110 * quick, (fast) => {
+    const span = $('#sheet [data-do="quit"] span');
+    if (!span) return;
+    if (fast) { span.textContent = 'quit'; return; }
+    const q = pace(play);
+    span.classList.add('typing');
+    for (let n = 1; n <= cut; n++) {
+      setTimeout(() => {
+        if (!span.isConnected) return;
+        span.textContent = words.slice(n);
+        sound.beep(-1);
+        if (n === cut) span.classList.remove('typing');
+      }, (220 + n * 110 * quick) / q);
+    }
+  });
+  play.step(700, (fast) => {
+    if (fast) { hand.stop(); return; }
+    const q = pace(play);
+    const button = $('#sheet [data-do="quit"]');
+    const [x, y] = at || (button ? middle(button) : [innerWidth / 2, innerHeight / 2]);
+    const [dx, dy] = press();
+    hand.to({ x: x - dx, y: y - dy }, 200 / q, 'in').to({ sq: 0.12 }, 70 / q, 'out').to({ sq: 0 }, 160 / q, 'out');
+    setTimeout(() => {
+      if (!button?.isConnected) return;
+      button.classList.add('pressed');
+      sound.tap();
+      buzz.go(30);
+    }, 230 / q);
+  });
+  play.step(380, (fast) => {
+    if (fast) return;
+    const q = pace(play);
+    const [x, y] = at || [innerWidth / 2, innerHeight / 2];
+    hand.to({ ...below(x, y, arm || shoulder(x), 200 * k) }, 360 / q, 'in', 'hide');
+  });
+  play.step(0, () => {
+    handsOff(false);
+    play.app.quitted();
+  });
+}
+
+// ---------------------------------------------------------------- his own game: the Prototype
+
+/** In his game he knocks everything off the screen but the board, the blocks, the score, the time and the pause button. */
+const BREAKS = ['coins', 'goalbar', 'bossbar', 'sum', 'shelf', 'bin', 'bag'];
+function breakHud(play) {
+  const { hand } = him(play);
+  const s = handSize(play);
+  sayLines(play, ['you won’t need these.'], { hold: 700 });
+  let arm = null;
+  const live = (node) => node && !node.hidden && node.offsetWidth > 0;
+  play.step(420, (fast) => {
+    if (fast) return;
+    const q = pace(play);
+    const first = BREAKS.map((id) => document.getElementById(id)).find(live);
+    if (!first) return;
+    const [x, y] = middle(first);
+    arm = { rx: innerWidth * 0.6, ry: innerHeight + clamp(innerHeight * 0.32, 200, 420) };
+    hand.set({ ...below(x, y, arm, 160 * UNIT * s), ...arm, s, orbit: 0, pose: 31, pin: KNOCK, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null })
+      .to({ x, y: y + 26 }, 400 / q, 'out');
+    sound.creak();
+  });
+  for (const id of BREAKS) {
+    play.step(calm() ? 80 : 400, (fast) => {
+      const node = document.getElementById(id);
+      if (fast || !live(node)) return;
+      const q = pace(play);
+      const [x, y] = middle(node);
+      // A knock, and it cracks and falls off the screen.
+      hand.set({ pose: 31 }).to({ x, y: y + 26 }, 170 / q, 'inout').to({ pose: 32, y }, 50 / q, 'in').to({ y: y + 20, pose: 31 }, 140 / q, 'out');
+      setTimeout(() => {
+        if (play.root.hidden) return;
+        node.classList.add('cracked');
+        move(node, [{ transform: 'none' }, { transform: `translate(${rnd(-12, 12)}px, -8px) rotate(${rnd(-6, 6)}deg)`, offset: 0.15 }, { transform: `translate(${rnd(-60, 60)}px, ${innerHeight}px) rotate(${rnd(-50, 50)}deg)` }], { duration: 900, easing: 'cubic-bezier(.5, 0, .9, .5)', fill: 'forwards' });
+        play.fx.cubes(x, y, 22, 4, 6, 0.8);
+        sound.smash();
+        buzz.go(18);
+      }, 220 / q);
+    });
+  }
+  play.step(500, (fast) => {
+    if (!fast) {
+      const q = pace(play);
+      const x = innerWidth / 2;
+      hand.to({ ...below(x, innerHeight - 200, arm || shoulder(x), 200) }, 420 / q, 'in', 'hide');
+    } else hand.stop();
+    const f = play.run.level;
+    if (f.proto) f.proto.broke = true;
+    play.app.save();
+    for (const id of BREAKS) {
+      const node = document.getElementById(id);
+      node?.getAnimations().forEach((a) => a.cancel());
+      node?.classList.remove('cracked');
+    }
+    play.root.classList.add('broken');
+    play.layout();
+    play.paintHud();
+  });
+}
+
+/** His game changes boards: a burst of static, and the board that comes up is another map's. */
+export function remap(play) {
+  play.step(560, (fast) => {
+    play.map = E.mapOf(play.run);
+    play.view.board = play.run.level.board.map(() => null);
+    play.anims.clear();
+    play.view.print = null;
+    play.layout();
+    if (fast) return;
+    play.fx.flash(0.45, '#c8cde0');
+    staticBurst(play, 520);
+    sound.fuzz();
+    buzz.go([20, 20, 20]);
+  });
+}
+
+/** White noise over the board for a moment, like a channel changing. */
+function staticBurst(play, ms) {
+  if (calm()) return;
+  const box = play.node.board.getBoundingClientRect();
+  play.fx.add({
+    life: ms / 1000,
+    draw(g, t, p) {
+      g.globalAlpha = 0.55 * (1 - p);
+      for (let n = 0; n < 160; n++) {
+        g.fillStyle = Math.random() < 0.5 ? '#fff' : '#20243a';
+        g.fillRect(box.left + Math.random() * box.width, box.top + Math.random() * box.height, rnd(3, 16), rnd(1.5, 4));
+      }
+    },
+  }, true);
+}
+
+/** He plays a champion's moves for a while, on its board, with its sky behind it, gone wrong. */
+export function steal(play, e) {
+  const def = CHAMP[e.champ];
+  sayLines(play, [`borrowing ${def.name.toLowerCase()}’s moves.`], { per: 70, hold: 800 });
+  play.step(700, (fast) => {
+    document.body.classList.add('glitched');
+    C.enter(play);
+    if (fast) return;
+    const img = stickerImage(e.champ);
+    if (img.naturalWidth) play.fx.pic(...play.center(), img, { height: 120, life: 1.1, tilt: -0.1 });
+    play.fx.flash(0.35, '#d0d4e6');
+    sound.fuzz();
+  });
+}
+
+/** The champion's moves are over: back to his own grey game. */
+export function unsteal(play) {
+  play.step(300, (fast) => {
+    document.body.classList.remove('glitched');
+    C.enter(play);
+    if (fast) return;
+    sound.fuzz();
+    play.fx.flash(0.25, '#c8cde0');
+  });
+}
+
+/** New rules in his game: a few of his tricks at once. */
+export function tricks(play) {
+  if ((play.run.level.proto?.act || 0) === 0) return;
+  sayLines(play, ['new rules.'], { per: 80, hold: 700 });
+}
+
+/** Beaten in his own game: he comes apart. The game goes after him (main.js, ending). */
+function undone(play) {
+  play.popped = true;
+  const s = story();
+  s.beaten = (s.beaten || 0) + 1;
+  saveMeta();
+  const { palm, glass } = him(play);
+  play.step(2800, (fast) => {
+    if (fast) return;
+    const q = pace(play);
+    document.documentElement.classList.add('melt');
+    const box = play.node.board.getBoundingClientRect();
+    const [x, y] = [box.left + box.width * 0.7, box.top + box.height * 0.6];
+    const arm = shoulder(x);
+    const flick = [];
+    for (let k = 0; k < 14; k++) flick.push([k * 170, k % 3 === 2 ? 38 : k % 2 ? 36 : 35]);
+    palm.set({ ...below(x, y, arm, 220 * UNIT * handSize(play)), ...arm, s: handSize(play), orbit: 0, pose: frames(q, ...flick), pin: null, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null })
+      .to({ x, y }, 300 / q, 'back')
+      .to({ alpha: 0.3 }, 300 / q).to({ alpha: 1 }, 200 / q).to({ alpha: 0.2 }, 400 / q).to({ alpha: 1 }, 200 / q).to({ alpha: 0 }, 900 / q, 'in', 'hide');
+    onBoard(play, glass).type('no.', 70 / q).wait(260 / q).erase(15 / q).type('no no no no', 40 / q).wait(200 / q).erase(15 / q).type('N O', 50 / q).wait(400 / q).erase(15 / q).type('this was my game.', 50 / q).wait(600 / q).fade(300 / q);
+    play.lamps = { mode: 'out', t0: performance.now(), per: 20 / q };
+    play.until = performance.now() + 2800 / q;
+    for (const ms of [300, 900, 1500, 2100, 2500]) setTimeout(() => { if (!play.root.hidden) { sound.fuzz(); play.punch(5); staticBurst(play, 260); } }, ms / q);
+    buzz.go([40, 40, 60, 40, 80, 40, 120]);
+  });
+}
+
+// ---------------------------------------------------------------- the end
+
+/**
+ * The game itself glitches out: the screen tears into bands, goes dark, and the game starts again from its title,
+ * the way it does when it is opened. Nothing is touched but what is on the screen. `then` runs in the dark.
+ */
+export function crash(then) {
+  const root = document.documentElement;
+  const dark = document.createElement('div');
+  dark.id = 'reboot';
+  dark.setAttribute('aria-hidden', 'true');
+  const quick = calm();
+  handsOff(true);
+  root.classList.remove('melt');
+  root.classList.add('crash');
+  sound.fuzz();
+  buzz.go([60, 40, 60, 40, 120]);
+  const tears = quick ? 0 : 1700;
+  setTimeout(() => {
+    root.classList.remove('crash');
+    document.body.append(dark);
+    then();
+  }, tears);
+  setTimeout(() => {
+    dark.classList.add('gone');
+    setTimeout(() => { dark.remove(); handsOff(false); }, 700);
+  }, tears + (quick ? 300 : 1400));
+}
+
+/**
+ * Back on the title, he admits it: his hand comes up, he types, and he gives the player a crown of his: Player Two.
+ * `done` runs once he has gone, for the banners.
+ */
+export function admit(title, done) {
+  const { hand, glass } = him(title);
+  const quick = calm() ? 0 : 1;
+  const lines = ['…okay.', 'you win.', 'you actually won.', 'i’m done messing with your game.', 'here. you earned this.'];
+  if (title.root.hidden) { done(); return; }
+  glass.place(innerWidth / 2, innerHeight * 0.42, clamp(innerWidth / 120, 2.4, 4), innerWidth * 0.84);
+  lines.forEach((line, k) => {
+    glass.type(line, 85 * quick).wait(1000);
+    if (k < lines.length - 1) glass.erase(34);
+  });
+  glass.fade(380);
+  const t = sayTime(lines, 85 * quick, 1000);
+  const art = stickerArt('playertwo');
+  const size = clamp(innerWidth / 300, 1.1, 1.6);
+  const [x, y] = [innerWidth / 2, innerHeight * 0.62];
+  const arm = shoulder(x);
+  setTimeout(() => {
+    if (title.root.hidden) return;
+    hand.set({ ...below(x, y, arm, 60 + 170 * UNIT * size), ...arm, s: size, orbit: 0, pose: 26, pin: PINCH, a: 0, sq: 0, lift: 1, alpha: 1, wave: 0, size: 90, carry: art, aim: art })
+      .to({ x, y }, 700, 'out')
+      .to({ y: y - 6 }, 500, 'inout').to({ y }, 500, 'inout');
+    sound.creak();
+  }, Math.max(0, t - 2600));
+  setTimeout(() => {
+    if (!title.root.hidden) {
+      hand.set({ carry: null, pose: frames(1, [0, 25], [150, 8]) }).to({ ...below(x, y, arm, 200) }, 520, 'in', 'hide');
+      title.fx.ring(x, y, 20, 140, { color: '#ffe14a', width: 12 });
+      title.fx.stars(x, y, 16, { power: 1.4, five: true });
+      sound.fanfare();
+    } else hand.stop();
+    done();
+  }, t + 400);
+}
+
+/**
+ * After the end he only plays with the title's blocks: now and then his hand comes up, picks one off the top of the
+ * pile and sets it down on another column.
+ */
+export function titlePlay(title) {
+  clearTimeout(title.demoTimer);
+  if (!story().beaten || calm()) return;
+  const later = () => { title.demoTimer = setTimeout(() => titlePlay(title), rnd(7000, 12000)); };
+  title.demoTimer = setTimeout(() => {
+    if (title.root.hidden) return;
+    if (title.busy || coverOpen() || !title.blocks?.length || !title.size || document.getElementById('handsoff')) { later(); return; }
+    const box = title.canvas.getBoundingClientRect();
+    const size = title.size / title.dpr;
+    const here = title.blocks.filter((b) => !b.gone && !b.held);
+    const cols = Math.max(0, ...here.map((o) => o.c)) + 1;
+    const tops = here.filter((b) => !here.some((o) => o.c === b.c && o.r < b.r));
+    const b = tops[Math.floor(rnd(0, tops.length))];
+    if (!b) { later(); return; }
+    const top = (c) => Math.min(title.rows, ...here.filter((o) => o.c === c && o !== b).map((o) => o.r));
+    const room = Array.from({ length: cols }, (_, c) => c).filter((c) => c !== b.c && top(c) > 0);
+    if (!room.length) { later(); return; }
+    const c2 = room[Math.floor(rnd(0, room.length))];
+    const r2 = top(c2) - 1;
+    const where = (c, r) => [box.left + (c + 0.5) * size, box.top + title.place({ c, r })[1] / title.dpr + size / 2];
+    const { hand } = him(title);
+    const art = blockArt(b.color, null, [[0, 0]], title.dpr);
+    const s = clamp(size / 32, 1, 1.6);
+    const [a, z] = [where(b.c, b.r), where(c2, r2)];
+    const arm = shoulder(a[0]);
+    const tall = size + 130 * UNIT * s;
+    hand.set({ ...below(a[0], a[1], arm, tall), ...arm, s, orbit: 0, pose: frames(1, [0, 1], [330, 2], [500, 3]), pin: GRIP, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, size, carry: null, aim: art })
+      .to({ x: a[0], y: a[1] }, 600, 'back');
+    setTimeout(() => {
+      if (title.root.hidden) { hand.stop(); return; }
+      b.held = true;
+      hand.set({ carry: art, pose: frames(1, [0, 4], [90, z[0] >= a[0] ? 5 : 6]) }).to({ sq: 0.1 }, 90, 'out').to({ sq: 0, lift: 1 }, 80, 'out')
+        .to({ x: z[0], y: z[1] }, 520, 'inout').to({ lift: 0, sq: 0.08, pose: 4 }, 110, 'in');
+      sound.pick();
+    }, 620);
+    setTimeout(() => {
+      Object.assign(b, { c: c2, r: r2, held: false, hop: performance.now() });
+      title.fx.wake();
+      if (title.root.hidden) { hand.stop(); return; }
+      hand.set({ carry: null, pose: frames(1, [0, 7], [110, 8]) }).to({ sq: -0.04 }, 110, 'out').to({ sq: 0 }, 110, 'inout')
+        .to({ ...below(z[0], z[1], arm, tall) }, 470, 'in', 'hide');
+      sound.place(1);
+    }, 620 + 900);
+    later();
+  }, rnd(2500, 5000));
+}
+
+/** A few words of his on the title screen, `wait` ms from now. */
+export function titleSay(title, lines, wait = 0) {
+  const { glass } = him(title);
+  const quick = calm() ? 0 : 1;
+  setTimeout(() => {
+    if (title.root.hidden) return;
+    glass.place(innerWidth / 2, innerHeight * 0.42, clamp(innerWidth / 120, 2.4, 4), innerWidth * 0.84);
+    lines.forEach((line, k) => {
+      glass.type(line, 85 * quick).wait(1100);
+      if (k < lines.length - 1) glass.erase(34);
+    });
+    glass.fade(380);
+  }, wait);
+}
+
 // ================================================================ the boss screen of his fight
 
 /**
@@ -1153,7 +2256,7 @@ export function takeover(app, cover) {
 }
 
 /** Letters that churn for a moment, then settle on `to`. */
-function scramble(node, to, ms) {
+export function scramble(node, to, ms) {
   if (!node) return;
   const from = node.textContent;
   const junk = '#%&?@*/<>=+';
@@ -1264,8 +2367,9 @@ function paintPaper(g, img, w, h, note) {
 
 /** Everything he left in the records, gone: for the test panel. */
 export function forget() {
-  delete meta.story;
+  delete meta.story; // his game and its ending go too
   delete meta.feats?.knock;
-  meta.fresh = (meta.fresh || []).filter((id) => id !== 'knock');
+  delete meta.feats?.playerone;
+  meta.fresh = (meta.fresh || []).filter((id) => id !== 'knock' && id !== 'playerone');
   saveMeta();
 }
