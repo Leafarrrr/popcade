@@ -12,6 +12,7 @@ import { Shop } from './shop.js';
 import { buzz, sound } from './sound.js';
 import * as music from './music.js';
 import { check as checkFeats } from './feats.js';
+import { check as checkCrowns, lockedIds } from './unlocks.js';
 import { dropRun, finishDaily, isOpen, loadRun, meta, record, saveMeta, saveRun, today } from './store.js';
 import { Title } from './title.js';
 import { $, $$, closeCover, closeSheet, coverOpen, dismissSheet, paintRays, sheetOpen, toast, wire } from './ui.js';
@@ -32,7 +33,9 @@ const app = {
     if (this.fx.wipe) return;
     this.slot = opts.test ? 'test' : opts.daily ? 'daily' : 'run';
     // How often he has been fought decides how strong he is the next time, whichever map that is on.
-    this.run = E.newRun({ ...opts, fight: D.story().met + 1 });
+    // Locked crowns stay out of the run. The daily run is the same for everybody, and the test panel's has them all.
+    const locked = opts.test || opts.daily ? [] : lockedIds(meta);
+    this.run = E.newRun({ ...opts, fight: D.story().met + 1, locked });
     if (opts.test && opts.crowns) E.giveCrowns(this.run);
     this.run.before = { ...meta.best };
     if (!opts.test) meta.runs++;
@@ -60,6 +63,10 @@ const app = {
     const { run } = this;
     const opened = run.test ? [] : record(run); // a test run leaves the records alone
     const got = checkFeats(meta, run, events, { open: isOpen, when: today() });
+    // A crown opened now can turn up in this run's next shop already.
+    const freed = checkCrowns(meta, run, events);
+    if (freed.length && run.locked) run.locked = run.locked.filter((id) => !freed.includes(id));
+    got.push(...freed.map((id) => `crown:${id}`));
     if (got.length || events.length) saveMeta();
     if (run.phase === 'over') {
       if (run.daily) finishDaily(run);
@@ -86,7 +93,10 @@ const app = {
     if (this.cheerBusy || !this.cheering.length) return;
     if (play.seq.busy || this.fx.wipe) { clearTimeout(this.cheerWait); this.cheerWait = setTimeout(() => this.cheer(), 300); return; }
     this.cheerBusy = true;
-    S.featBanner(this.cheering.shift(), () => { this.cheerBusy = false; this.cheer(); });
+    const id = this.cheering.shift();
+    const next = () => { this.cheerBusy = false; this.cheer(); };
+    if (id.startsWith('crown:')) S.crownBanner(id.slice(6), next);
+    else S.featBanner(id, next);
   },
 
   /** Back to the title. With `then`, something else opens over it right away. */

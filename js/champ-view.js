@@ -1,9 +1,10 @@
 // The champions on the screen. Their rules are in engine.js: this file draws what a champion has on the
 // board (guards, a cage, a sleeping cat…), warns about its next move a tray ahead, and puts on a show
 // whenever it does something. Every show can be skipped: a step that runs `fast` only sets the picture.
+// The props are painted (img/props, see prop() in art.js); each keeps its old drawing for while it loads.
 import * as E from './engine.js';
 import { CHAMP, MOVES, RAGES } from './champs.js';
-import { FONT, INK, PAINT, blockCanvas, heart, sparkle } from './art.js';
+import { FONT, INK, PAINT, blockCanvas, heart, prop, sparkle } from './art.js';
 import { BLUE, BOSS, BOSSES, POWER, PATTERN, RED, TOKENS } from './content.js';
 import { calm, clamp, coinArt, out, rnd } from './fx.js';
 import { sticker, stickerImage, tokenArt } from './icons.js';
@@ -18,6 +19,26 @@ const TAU = Math.PI * 2;
 export const HUE = ['#ffffff', '#2f9dff', '#30c552', '#fb3b50', '#a34ffc', '#ff8c1a', '#252c58'];
 const CREAM = '#fff6e8';
 const SKIN = '#ffd7b0';
+
+/**
+ * Draws the painted prop `id` `h` tall, its point (ax, ay), in fractions of the picture, on (x, y); `flip`
+ * mirrors it. False while the picture is still loading: the old drawing stands in for it then.
+ */
+function paintProp(g, id, x, y, h, ax = 0.5, ay = 0.5, flip = false) {
+  const img = prop(id);
+  if (!img) return false;
+  const w = (h * img.naturalWidth) / img.naturalHeight;
+  if (!flip) {
+    g.drawImage(img, x - ax * w, y - ay * h, w, h);
+    return true;
+  }
+  g.save();
+  g.translate(x, y);
+  g.scale(-1, 1);
+  g.drawImage(img, -ax * w, -ay * h, w, h);
+  g.restore();
+  return true;
+}
 
 // ================================================================ what the screen keeps
 
@@ -414,6 +435,10 @@ const H = {
       const [x, y] = node ? middle(node) : play.center();
       if (e.on) {
         shout(play, 'coffee', true);
+        // He hands it a coffee.
+        const cup = prop('coffee');
+        const boss = $('.sticker', play.node.bossbar);
+        if (cup && boss) play.fx.orb(...middle(boss), x, y, { art: cup, size: 28, life: 0.5 });
         const what = e.power ? POWER[e.power]?.name : TILE[play.run.tiles.find((t) => t.uid === e.uid)?.id]?.name;
         if (what) play.fx.label(x, y - 30, `${what}: on a break`, { size: 20, colors: ['#fff3e0', '#c98a4b'], life: 1.4 });
         sound.grow();
@@ -546,10 +571,13 @@ const H = {
       play.paintShelf();
       if (fast || !e.on) return;
       shout(play, 'bemine', true);
+      const letter = prop('valentine');
+      const boss = $('.sticker', play.node.bossbar);
       for (const uid of e.uids) {
         const node = play.tileNode(uid);
         if (!node) continue;
         const [x, y] = middle(node);
+        if (letter && boss) play.fx.orb(...middle(boss), x, y, { art: letter, size: 32, life: 0.55 });
         play.fx.stars(x, y, 12, { power: 1.2, colors: ['#ff4fa3', '#ff9ad2', '#ffffff'], size: 16 });
         move(node, [{ transform: 'none' }, { transform: 'scale(1.3) rotate(-10deg)' }, { transform: 'none' }], { duration: 420 });
       }
@@ -827,14 +855,16 @@ function parachute(play, i, wait) {
 function scatter(play) {
   const v = play.cv;
   const s = play.css;
-  for (const i of v.guards) toss(play, ...pageOf(play, i), (g) => paintGuard(g, s * 0.92, 0.5, 0));
+  for (const i of v.guards) toss(play, ...pageOf(play, i), (g) => paintGuard(g, s * 0.92, 0.5, 0, true));
   if (v.cage) {
     const [x, y] = pageOf(play, v.cage.at);
     play.fx.cubes(x, y, s, -1, 10, 1.4);
   }
   if (v.nap != null) {
     const [x, y] = page(play, E.rowOf(v.nap) + 1.5, E.colOf(v.nap) + 1.5);
-    toss(play, x, y, (g, t) => paintMochi(g, s, now(), true), 1.2);
+    // He hops off awake: his own picture.
+    const me = stickerImage('mochi');
+    toss(play, x, y, (g) => { if (me.complete && me.naturalWidth) g.drawImage(me, -s * 1.1, -s * 1.1, s * 2.2, s * 2.2); else paintMochi(g, s, now(), true); }, 1.2);
     sound.meow();
   }
   if (v.guards.length) sound.stomp(3);
@@ -877,11 +907,13 @@ function paw(play, x, y) {
       g.translate(x - s * 1.6 + s * 3.2 * out(p), y + s * 0.2 - Math.sin(p * Math.PI) * s * 0.6);
       g.rotate(-0.5 + p);
       g.globalAlpha = p > 0.75 ? (1 - p) / 0.25 : 1;
-      paintPaw(g, s * 0.9);
+      swipe(g, s * 1.2);
     },
   }, true);
 }
 
+/** The window of the painted slot reel, in fractions of the picture: left, top, right, bottom. */
+const REEL = [0.235, 0.195, 0.765, 0.805];
 /** Bandit's reels: a window of spinning boss stickers that stops on the tricks it landed on. */
 function reels(play, tricks, life) {
   const [x, y] = play.center();
@@ -891,12 +923,45 @@ function reels(play, tricks, life) {
   play.fx.add({
     life,
     draw(g, t, p) {
-      const fade = p > 0.85 ? (1 - p) / 0.15 : 1;
-      g.globalAlpha = fade;
-      const w = s * n + 16 + (n - 1) * 8;
+      g.globalAlpha = p > 0.85 ? (1 - p) / 0.15 : 1;
       g.translate(x, y);
       const pop = p < 0.12 ? out(p / 0.12) : 1;
       g.scale(pop, pop);
+      // Reel k's stickers, `size` across and `high` apart, around (cx, cy).
+      const roll = (k, id, cx, cy, size, high) => {
+        const stop = 0.45 + k * 0.12;
+        if (p < stop) {
+          // Still spinning: stickers fly by, slowing down.
+          const turn = (t * (14 - 10 * (p / stop))) % 1;
+          for (const [j, dy] of [[0, -1], [1, 0], [2, 1]]) {
+            const img = stickerImage(pool[(Math.floor(t * 14) + j + k * 3) % pool.length]);
+            if (img.complete && img.naturalWidth) g.drawImage(img, cx - size / 2, cy + (dy + turn) * high - size / 2, size, size);
+          }
+        } else {
+          const land = clamp((p - stop) / 0.1, 0, 1);
+          const img = stickerImage(id);
+          const big = size * (1 + 0.25 * Math.sin(land * Math.PI));
+          if (img.complete && img.naturalWidth) g.drawImage(img, cx - big / 2, cy - big / 2, big, big);
+        }
+      };
+      const frame = prop('reel');
+      if (frame) {
+        // A painted slot window for each reel, lit with bulbs.
+        const fh = s * 1.55;
+        const fw = (fh * frame.naturalWidth) / frame.naturalHeight;
+        const gap = s * 0.06;
+        tricks.forEach((id, k) => {
+          const cx = -(n * fw + (n - 1) * gap) / 2 + fw / 2 + k * (fw + gap);
+          g.drawImage(frame, cx - fw / 2, -fh / 2, fw, fh);
+          const [wx, wy, ww, wh] = [cx - fw / 2 + REEL[0] * fw, -fh / 2 + REEL[1] * fh, (REEL[2] - REEL[0]) * fw, (REEL[3] - REEL[1]) * fh];
+          g.save();
+          g.beginPath(); g.roundRect(wx, wy, ww, wh, ww * 0.14); g.clip();
+          roll(k, id, cx, wy + wh / 2, Math.min(ww, wh) * 0.86, wh);
+          g.restore();
+        });
+        return;
+      }
+      const w = s * n + 16 + (n - 1) * 8;
       g.fillStyle = INK;
       g.beginPath(); g.roundRect(-w / 2 - 6, -s / 2 - 12, w + 12, s + 24, 18); g.fill();
       g.fillStyle = '#ffc41c';
@@ -905,20 +970,7 @@ function reels(play, tricks, life) {
         const cx = -w / 2 + 8 + s / 2 + k * (s + 8);
         g.save();
         g.beginPath(); g.roundRect(cx - s / 2, -s / 2, s, s, 10); g.fillStyle = '#fff'; g.fill(); g.clip();
-        const stop = 0.45 + k * 0.12;
-        if (p < stop) {
-          // Still spinning: stickers fly by, slowing down.
-          const roll = (t * (14 - 10 * (p / stop))) % 1;
-          for (const [j, dy] of [[0, -1], [1, 0], [2, 1]]) {
-            const img = stickerImage(pool[(Math.floor(t * 14) + j + k * 3) % pool.length]);
-            if (img.complete && img.naturalWidth) g.drawImage(img, cx - s * 0.4, (dy + roll) * s - s * 0.4, s * 0.8, s * 0.8);
-          }
-        } else {
-          const land = clamp((p - stop) / 0.1, 0, 1);
-          const img = stickerImage(id);
-          const k2 = 0.8 + 0.2 * Math.sin(land * Math.PI);
-          if (img.complete && img.naturalWidth) g.drawImage(img, cx - (s * k2) / 2, -(s * k2) / 2, s * k2, s * k2);
-        }
+        roll(k, id, cx, 0, s * 0.8, s);
         g.restore();
       });
     },
@@ -1035,11 +1087,13 @@ export function drawTray(play, g, t) {
     g.strokeStyle = '#ff4fa3'; g.lineWidth = r * 0.36; g.lineCap = 'round';
     g.beginPath(); g.moveTo(x - slot * 0.4, y - height * 0.3); g.lineTo(x + slot * 0.4, y + height * 0.3); g.stroke();
     const beat = 1 + 0.08 * Math.max(0, Math.sin(t / 160));
-    heart(g, x, y, r * 1.25 * beat);
-    g.fillStyle = INK; g.fill();
-    heart(g, x, y - r * 0.06, r * 1.05 * beat);
-    g.fillStyle = '#ff4fa3'; g.fill();
-    g.fillStyle = '#fff'; g.beginPath(); g.arc(x - r * 0.35, y - r * 0.4, r * 0.2, 0, TAU); g.fill();
+    if (!paintProp(g, 'heart', x, y, r * 2.3 * beat)) {
+      heart(g, x, y, r * 1.25 * beat);
+      g.fillStyle = INK; g.fill();
+      heart(g, x, y - r * 0.06, r * 1.05 * beat);
+      g.fillStyle = '#ff4fa3'; g.fill();
+      g.fillStyle = '#fff'; g.beginPath(); g.arc(x - r * 0.35, y - r * 0.4, r * 0.2, 0, TAU); g.fill();
+    }
     g.restore();
   }
 }
@@ -1081,9 +1135,43 @@ function paintBeat(play, g, t, v) {
   const bump2 = (c) => Math.exp(-((p - c) ** 2) / 0.003);
   const pulse = v.beat ? Math.max(bump2(0.06), 0.7 * bump2(0.24)) : 0;
   const r = Math.min(width, height) * 0.27 * (1 + 0.1 * pulse);
+  const img = v.beat ? prop('heart') : greyHeart();
+  if (img) {
+    const w = r * 2.1;
+    const h = (w * img.height) / img.width;
+    g.save();
+    // On the beat it glows pink through the squares; between beats it is a faint grey ghost.
+    if (v.beat) g.globalCompositeOperation = 'screen';
+    g.globalAlpha = v.beat ? 0.3 + 0.4 * pulse : 0.2;
+    g.drawImage(img, width / 2 - w / 2, height / 2 - h / 2 + r * 0.04, w, h);
+    g.restore();
+    return;
+  }
   heart(g, width / 2, height / 2, r);
   g.fillStyle = v.beat ? `rgba(255,79,163,${0.16 + 0.24 * pulse})` : 'rgba(130,136,160,.16)';
   g.fill();
+}
+
+let grey = null;
+/** The painted heart gone grey, for between Sweetheart's beats. Null until the heart has loaded. */
+function greyHeart() {
+  if (grey) return grey;
+  const img = prop('heart');
+  if (!img) return null;
+  grey = document.createElement('canvas');
+  grey.width = img.naturalWidth;
+  grey.height = img.naturalHeight;
+  const x = grey.getContext('2d');
+  x.drawImage(img, 0, 0);
+  const d = x.getImageData(0, 0, grey.width, grey.height);
+  for (let i = 0; i < d.data.length; i += 4) {
+    const l = 0.3 * d.data[i] + 0.59 * d.data[i + 1] + 0.11 * d.data[i + 2];
+    d.data[i] = 30 + l * 0.72;
+    d.data[i + 1] = 34 + l * 0.72;
+    d.data[i + 2] = 60 + l * 0.7;
+  }
+  x.putImageData(d, 0, 0);
+  return grey;
 }
 
 /** What the champion will do next tray, marked on the board. */
@@ -1115,13 +1203,13 @@ const MARK = {
   cement: (play, g, t, a, s) => eachCell(play, a.cells, (x, y) => { dashed(g, x, y, s, '#d3cec4'); g.fillStyle = 'rgba(160,154,140,.5)'; g.beginPath(); g.ellipse(x + s / 2, y + s * 0.62, s * 0.3, s * 0.16, 0, 0, TAU); g.fill(); }),
   nibble: (play, g, t, a, s) => eachCell(play, a.cells, (x, y) => { dashed(g, x, y, s, '#ff8fc8'); sniff(g, x + s / 2, y + s / 2, s, t); }),
   sugar: (play, g, t, a, s) => eachCell(play, a.cells, (x, y) => { dashed(g, x, y, s, '#ffffff'); g.fillStyle = '#fff'; sparkle(g, x + s / 2, y + s / 2, s * 0.22); }),
-  candy: (play, g, t, a, s) => eachCell(play, a.cells, (x, y) => { dashed(g, x, y, s, '#ff8cc1'); heart(g, x + s / 2, y + s / 2, s * 0.22); g.strokeStyle = '#ff4fa3'; g.lineWidth = s * 0.06; g.stroke(); }),
+  candy: (play, g, t, a, s) => eachCell(play, a.cells, (x, y) => { dashed(g, x, y, s, '#ff8cc1'); if (paintProp(g, 'heart', x + s / 2, y + s / 2, s * 0.44)) return; heart(g, x + s / 2, y + s / 2, s * 0.22); g.strokeStyle = '#ff4fa3'; g.lineWidth = s * 0.06; g.stroke(); }),
   roadblock: (play, g, t, a, s) => eachCell(play, a.cells, (x, y) => { dashed(g, x, y, s, '#ff7d1f'); cone(g, x + s / 2, y + s * 0.55, s * 0.5); }),
   paintfight: (play, g, t, a, s) => eachCell(play, a.cells, (x, y, i) => {
     const cell = play.view.board[i];
     const other = cell?.c === RED ? BLUE : RED;
     dashed(g, x, y, s, PAINT[other].lite);
-    splat(g, x + s / 2, y + s / 2, s * 0.26, PAINT[other].base);
+    splat(g, x + s / 2, y + s / 2, s * 0.26, other);
   }),
   fort: (play, g, t, a, s) => eachCell(play, a.cells, (x, y) => { dashed(g, x, y, s, '#ffffff'); g.fillStyle = 'rgba(236,86,78,.5)'; g.fillRect(x + s * 0.25, y + s * 0.3, s * 0.25, s * 0.2); g.fillStyle = 'rgba(30,178,255,.5)'; g.fillRect(x + s * 0.5, y + s * 0.5, s * 0.25, s * 0.2); }),
   hairballs: (play, g, t, a, s) => eachCell(play, a.cells, (x, y) => { dashed(g, x, y, s, CREAM); g.strokeStyle = '#d9b383'; g.lineWidth = s * 0.05; g.beginPath(); g.arc(x + s / 2, y + s / 2, s * 0.16, 0, 5); g.stroke(); }),
@@ -1195,9 +1283,7 @@ const MARK = {
     const y = Y(play, E.rowOf(top[0]) + 0.5);
     const swing = Math.sin(t / 300) * s * 0.8;
     const x = X(play, -0.2) + swing;
-    g.strokeStyle = INK; g.lineWidth = s * 0.08;
-    g.beginPath(); g.moveTo(x - s, 0); g.lineTo(x, y); g.stroke();
-    ball(g, x, y, s * 0.42);
+    ball(g, x, y, s * 0.42, x - s);
   },
 };
 
@@ -1220,15 +1306,26 @@ function floorWarn(play, g, t, a, s) {
 
 function paintSteps(play, g, t, v) {
   const s = play.cell;
+  const img = prop('boots');
   for (const f of v.steps) {
     const age = (t - f.t0) / 2200;
     if (age < 0) continue;
-    g.globalAlpha = 0.45 * (1 - age);
+    g.globalAlpha = (img ? 0.6 : 0.45) * (1 - age);
     g.save();
     g.translate(X(play, f.c), Y(play, f.r));
     g.rotate(f.a + Math.PI / 2);
-    g.fillStyle = INK;
-    g.beginPath(); g.ellipse((f.side ? 1 : -1) * s * 0.1, 0, s * 0.06, s * 0.1, 0, 0, TAU); g.fill();
+    const dx = (f.side ? 1 : -1) * s * 0.1;
+    if (img) {
+      // One boot of the painted pair: its left half, or its right.
+      const [W, H] = [img.naturalWidth, img.naturalHeight];
+      const [sx, sy, sw, sh] = f.side ? [W * 0.514, 0, W * 0.486, H * 0.78] : [0, H * 0.2, W * 0.494, H * 0.8];
+      const h = s * 0.28;
+      const w = (h * sw) / sh;
+      g.drawImage(img, sx, sy, sw, sh, dx - w / 2, -h / 2, w, h);
+    } else {
+      g.fillStyle = INK;
+      g.beginPath(); g.ellipse(dx, 0, s * 0.06, s * 0.1, 0, 0, TAU); g.fill();
+    }
     g.restore();
   }
   g.globalAlpha = 1;
@@ -1239,6 +1336,7 @@ function paintGuardAt(play, g, t, v, i) {
   const s = play.cell;
   let [x, y] = centerOf(play, i);
   let step = 0;
+  let march = 0; // while he marches: 1 to the right, -1 to the left
   const walk = v.walk.get(i);
   if (walk) {
     const p = (t - walk.t0) / 620;
@@ -1246,15 +1344,17 @@ function paintGuardAt(play, g, t, v, i) {
     else if (p >= 0) {
       const [fx, fy] = centerOf(play, walk.from);
       const k = p * p * (3 - 2 * p);
+      march = x < fx ? -1 : 1;
       x = fx + (x - fx) * k;
       y = fy + (y - fy) * k;
       step = p * 3;
     } else [x, y] = centerOf(play, walk.from);
   }
   const idle = (t / 900 + i * 0.37) % 1;
+  const look = Math.sin(t / 1300 + i) > 0.6 ? 1 : Math.sin(t / 1300 + i) < -0.6 ? -1 : 0;
   g.save();
   g.translate(x, y + s * 0.02 + (step ? 0 : Math.sin(idle * TAU) * s * 0.015));
-  paintGuard(g, s * 0.9, step % 1, Math.sin(t / 1300 + i) > 0.6 ? 1 : Math.sin(t / 1300 + i) < -0.6 ? -1 : 0);
+  paintGuard(g, s * 0.9, step % 1, march || look, !!march);
   g.restore();
 }
 
@@ -1266,9 +1366,16 @@ function paintCage(play, g, t, v) {
   if (v.cageT0 && t < v.cageT0) return;
   y -= (1 - p * p) * s * 2.4;
   const tile = play.run.tiles.find((k) => k.uid === uid);
+  const cage = prop('cage');
   if (tile) {
+    // The crown, behind the bars.
     const img = stickerImage(tile.id);
-    if (img.complete && img.naturalWidth) g.drawImage(img, x - s * 0.34, y - s * 0.34, s * 0.68, s * 0.68);
+    const [cy, r] = cage ? [y - s * 0.06, s * 0.3] : [y, s * 0.34];
+    if (img.complete && img.naturalWidth) g.drawImage(img, x - r, cy - r, r * 2, r * 2);
+  }
+  if (cage) {
+    paintProp(g, 'cage', x, y, s * 0.98);
+    return;
   }
   const [w, h] = [s * 0.86, s * 0.9];
   g.lineCap = 'round';
@@ -1308,7 +1415,15 @@ function paintNap(play, g, t, v) {
   g.save();
   g.translate(x, y);
   g.scale(1 / squash, squash);
-  paintMochi(g, s, t, false);
+  const img = prop('nap');
+  if (img) {
+    // Curled up on his three squares, breathing from his feet up.
+    const w = s * 2.9;
+    const h = (w * img.naturalHeight) / img.naturalWidth;
+    g.translate(0, s * 0.95);
+    g.scale(1, 1 + 0.03 * Math.sin(t / 650));
+    g.drawImage(img, -w / 2, -h, w, h);
+  } else paintMochi(g, s, t, false);
   g.restore();
   // Zzz.
   g.font = `${s * 0.34}px ${FONT}`;
@@ -1347,7 +1462,7 @@ function paintStretch(play, g, t, v) {
   for (const [ex, ey, a] of ends) {
     g.save(); g.translate(cx + (ex - cx) * p, cy + (ey - cy) * p); g.rotate(a + Math.PI / 2); paintPaw(g, s * 0.62); g.restore();
   }
-  g.save(); g.translate(cx, cy); g.scale(0.55, 0.55); paintMochiHead(g, s, t, 'yawn'); g.restore();
+  if (!paintProp(g, 'stretch', cx, cy, s * (0.8 + 0.5 * p))) { g.save(); g.translate(cx, cy); g.scale(0.55, 0.55); paintMochiHead(g, s, t, 'yawn'); g.restore(); }
 }
 
 /** Sprinkles in his hole in the middle of the Donut: he peeks out, and shuts his door. */
@@ -1360,13 +1475,33 @@ function paintHole(play, g, t, v) {
   // The doorway: an arch at the bottom of the hole.
   const arch = () => { g.beginPath(); g.moveTo(x - k * 0.62, y - k * 0.08); g.lineTo(x - k * 0.62, y - k * 0.7); g.arc(x, y - k * 0.7, k * 0.62, Math.PI, TAU); g.lineTo(x + k * 0.62, y - k * 0.08); g.closePath(); };
   arch(); g.fillStyle = '#3a1f2b'; g.fill();
+  let shut = false;
   if (!v.door) {
     g.save();
     arch(); g.clip();
     const peek = 0.5 + 0.5 * Math.sin(t / 900);
-    g.translate(x, y - k * (0.42 + 0.3 * peek));
-    paintMouse(g, k * 1.1, t);
+    const img = prop('mouse');
+    if (img) {
+      // All the way up, his paws are on the doorstep.
+      const w = k * 1.16;
+      const h = (w * img.naturalHeight) / img.naturalWidth;
+      g.drawImage(img, x - w / 2, y - k * 0.08 + h * 0.04 - h + (1 - peek) * h * 0.38, w, h);
+    } else {
+      g.translate(x, y - k * (0.42 + 0.3 * peek));
+      paintMouse(g, k * 1.1, t);
+    }
     g.restore();
+  } else if (prop('door')) {
+    // His door swings shut on its hinges.
+    const p = v.doorT0 ? clamp((t - v.doorT0) / 260, 0, 1) : 1;
+    const img = prop('door');
+    const w = k * 1.27;
+    const h = (w * img.naturalHeight) / img.naturalWidth;
+    g.save();
+    g.translate(x - k * 0.62, 0); g.scale(out(p), 1); g.translate(-(x - k * 0.62), 0);
+    g.drawImage(img, x - w / 2, y - k * 0.04 - h, w, h);
+    g.restore();
+    shut = p >= 1;
   } else {
     const p = v.doorT0 ? clamp((t - v.doorT0) / 260, 0, 1) : 1;
     g.save();
@@ -1383,6 +1518,7 @@ function paintHole(play, g, t, v) {
     g.beginPath(); g.roundRect(x - k * 0.42, y - k * 1.05, k * 0.84, k * 0.32, k * 0.08); g.fill(); g.stroke();
     g.fillStyle = '#fff'; g.fillRect(x - k * 0.26, y - k * 0.92, k * 0.52, k * 0.07);
   }
+  if (shut) return; // the painted door has its own outline
   g.strokeStyle = INK; g.lineWidth = k * 0.07;
   arch(); g.stroke();
 }
@@ -1447,9 +1583,7 @@ const FLY = {
     const { width } = play.node.board;
     const x = -s + (width + 2 * s) * p;
     const y = Y(play, f.row + 0.5) - Math.sin(p * Math.PI) * s * 0.3;
-    g.strokeStyle = INK; g.lineWidth = s * 0.09;
-    g.beginPath(); g.moveTo(x - s * 1.2, 0); g.lineTo(x, y); g.stroke();
-    g.save(); g.translate(x, y); g.rotate(p * 9); ball(g, 0, 0, s * 0.55); g.restore();
+    ball(g, x, y, s * 0.55, x - s * 1.2, p * 9);
   },
   nibble(play, g, t, f) {
     const p = (t - f.t0) / f.dur;
@@ -1493,7 +1627,7 @@ const FLY = {
       g.globalAlpha = p > 0.75 ? (1 - p) / 0.25 : 1;
       g.translate(x - s + 2 * s * out(p), y - Math.sin(p * Math.PI) * s * 0.5);
       g.rotate(-0.6 + p);
-      paintPaw(g, s * 0.8);
+      swipe(g, s * 1.05);
       g.restore();
     }
   },
@@ -1509,7 +1643,9 @@ const FLY = {
     const [x, y] = [ax + (bx - ax) * k, ay + (by - ay) * k];
     g.save();
     g.translate(x, y);
-    g.rotate(Math.atan2(by - ay, bx - ax));
+    const a = Math.atan2(by - ay, bx - ax);
+    g.rotate(a);
+    if (Math.cos(a) < -0.01) g.scale(1, -1); // driving left: still right side up
     car(g, s, PAINT[f.paint]);
     g.restore();
   },
@@ -1522,8 +1658,22 @@ function blob(g, fill, edge, width) {
   if (edge) { g.strokeStyle = edge; g.lineWidth = width; g.stroke(); }
 }
 
-/** A royal guard in a square of size `s` around 0,0. `step` walks him from 0 to 1; `look` turns his eyes. */
-export function paintGuard(g, s, step = 0, look = 0) {
+/**
+ * A royal guard in a square of size `s` around 0,0, standing on its floor. `step` walks him from 0 to 1;
+ * `look` turns him (below 0, to the left); `march` shows him mid-stride.
+ */
+export function paintGuard(g, s, step = 0, look = 0, march = false) {
+  if (!prop(march ? 'march' : 'guard')) { drawnGuard(g, s, step, look); return; }
+  g.save();
+  g.fillStyle = 'rgba(20,24,74,.25)';
+  g.beginPath(); g.ellipse(0, s * 0.42, s * 0.28, s * 0.07, 0, 0, TAU); g.fill();
+  g.translate(0, -Math.abs(Math.sin(step * Math.PI)) * s * 0.08);
+  paintProp(g, march ? 'march' : 'guard', 0, s * 0.45, s * 1.02, march ? 0.45 : 0.44, 0.99, look < 0);
+  g.restore();
+}
+
+/** The guard as he was drawn before he was painted: he stands in while the picture loads. */
+function drawnGuard(g, s, step = 0, look = 0) {
   g.save();
   g.scale(s, s);
   g.lineJoin = 'round';
@@ -1558,6 +1708,16 @@ export function paintGuard(g, s, step = 0, look = 0) {
 
 /** A parachute over a guard. `open` folds it, from 1 to 0. */
 function paintChute(g, s, open = 1) {
+  if (prop('chute')) {
+    // Its strings meet over his helmet, and it folds down onto him.
+    g.save();
+    g.translate(0, -s * 0.5);
+    g.scale(0.3 + 0.7 * open, 0.5 + 0.5 * open);
+    g.globalAlpha *= clamp(open * 2.5, 0, 1);
+    paintProp(g, 'chute', 0, 0, s * 1.2, 0.5, 0.967);
+    g.restore();
+    return;
+  }
   g.save();
   g.scale(s, s);
   const [rx, ry, top] = [0.12 + 0.62 * open, 0.06 + 0.36 * open, -1.0];
@@ -1641,6 +1801,13 @@ function paintMochiHead(g, s, t, face) {
 
 /** A cat's paw with pink beans. `ghost`: only an outline, for paw prints. */
 function paintPaw(g, s, ghost = false) {
+  if (prop('paw')) {
+    g.save();
+    if (ghost) g.globalAlpha *= 0.7;
+    paintProp(g, 'paw', 0, 0, s * 0.86);
+    g.restore();
+    return;
+  }
   g.save();
   g.scale(s, s);
   const toes = [[-0.24, -0.22], [-0.08, -0.32], [0.08, -0.32], [0.24, -0.22]];
@@ -1656,6 +1823,11 @@ function paintPaw(g, s, ghost = false) {
   g.beginPath(); g.ellipse(0, 0.08, 0.14, 0.11, 0, 0, TAU); g.fill();
   for (const [x, y] of toes) { g.beginPath(); g.arc(x * 0.9, y * 0.7, 0.06, 0, TAU); g.fill(); }
   g.restore();
+}
+
+/** Mochi's paw mid-swipe around 0,0, leading to the right. */
+function swipe(g, s) {
+  if (!paintProp(g, 'swipe', 0, 0, s, 0.3, 0.42, true)) paintPaw(g, s * 0.75);
 }
 
 /** Sprinkles peeking out: a grey mouse in a pink frosting cap with sprinkles. */
@@ -1697,12 +1869,15 @@ function paintMouse(g, s, t) {
 
 function boots(g, x, y, s, a) {
   g.save(); g.translate(x, y); g.rotate(a + Math.PI / 2);
-  g.fillStyle = 'rgba(20,24,74,.6)';
-  for (const [dx, dy] of [[-0.11, 0.08], [0.11, -0.1]]) { g.beginPath(); g.ellipse(dx * s, dy * s, s * 0.07, s * 0.12, 0, 0, TAU); g.fill(); }
+  if (!paintProp(g, 'boots', 0, 0, s * 0.6)) {
+    g.fillStyle = 'rgba(20,24,74,.6)';
+    for (const [dx, dy] of [[-0.11, 0.08], [0.11, -0.1]]) { g.beginPath(); g.ellipse(dx * s, dy * s, s * 0.07, s * 0.12, 0, 0, TAU); g.fill(); }
+  }
   g.restore();
 }
 
 function sword(g, x, y, s) {
+  if (paintProp(g, 'sword', x, y, s * 1.05)) return;
   g.save(); g.translate(x, y); g.rotate(-Math.PI / 4);
   g.lineCap = 'round';
   g.strokeStyle = INK; g.lineWidth = s * 0.16; g.beginPath(); g.moveTo(0, -s * 0.45); g.lineTo(0, s * 0.3); g.stroke();
@@ -1721,13 +1896,16 @@ function sniff(g, x, y, s, t) {
 }
 
 function cone(g, x, y, s) {
+  if (paintProp(g, 'cone', x, y - s * 0.1, s * 1.25)) return;
   g.fillStyle = '#ff7d1f'; g.strokeStyle = INK; g.lineWidth = s * 0.08;
   g.beginPath(); g.moveTo(x, y - s * 0.5); g.lineTo(x + s * 0.3, y + s * 0.3); g.lineTo(x - s * 0.3, y + s * 0.3); g.closePath(); g.fill(); g.stroke();
   g.fillStyle = '#fff'; g.fillRect(x - s * 0.17, y - s * 0.05, s * 0.34, s * 0.1);
 }
 
-function splat(g, x, y, r, color) {
-  g.fillStyle = color;
+/** A splat of paint `c`, red or blue. */
+function splat(g, x, y, r, c) {
+  if (paintProp(g, c === RED ? 'splatred' : 'splatblue', x, y, r * 2.5)) return;
+  g.fillStyle = PAINT[c].base;
   g.beginPath();
   for (let k = 0; k < 10; k++) {
     const a = (k / 10) * TAU;
@@ -1737,10 +1915,27 @@ function splat(g, x, y, r, color) {
   g.closePath(); g.fill();
 }
 
-function ball(g, x, y, r) {
-  g.fillStyle = INK; g.beginPath(); g.arc(x, y, r * 1.08, 0, TAU); g.fill();
-  g.fillStyle = '#4c5266'; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
-  g.fillStyle = '#8a91a6'; g.beginPath(); g.arc(x - r * 0.3, y - r * 0.32, r * 0.34, 0, TAU); g.fill();
+/** Rivet's wrecking ball, its middle on (x, y) and `r` round, on a cable from (top, 0). `spin` turns the drawn one. */
+function ball(g, x, y, r, top, spin = 0) {
+  const img = prop('ball');
+  g.lineCap = 'round';
+  g.strokeStyle = INK;
+  if (img) {
+    // The painted ball hangs from its chain, and the cable goes on from the chain's end.
+    const w = r / 0.33;
+    const h = (w * img.naturalHeight) / img.naturalWidth;
+    g.lineWidth = r * 0.16;
+    g.beginPath(); g.moveTo(top, 0); g.lineTo(x - 0.3 * w, y - 0.66 * h); g.stroke();
+    paintProp(g, 'ball', x, y, h, 0.45, 0.68, true);
+    return;
+  }
+  g.lineWidth = r * 0.19;
+  g.beginPath(); g.moveTo(top, 0); g.lineTo(x, y); g.stroke();
+  g.save(); g.translate(x, y); g.rotate(spin);
+  g.fillStyle = INK; g.beginPath(); g.arc(0, 0, r * 1.08, 0, TAU); g.fill();
+  g.fillStyle = '#4c5266'; g.beginPath(); g.arc(0, 0, r, 0, TAU); g.fill();
+  g.fillStyle = '#8a91a6'; g.beginPath(); g.arc(-r * 0.3, -r * 0.32, r * 0.34, 0, TAU); g.fill();
+  g.restore();
 }
 
 function teeth(g, x, y, s, bite) {
@@ -1755,14 +1950,28 @@ function teeth(g, x, y, s, bite) {
 /** Rivet's crane hook, hanging down a column to `y`. `ghost`: a warning, with a dashed girder under it. */
 function hookAt(play, g, col, y, s, ghost) {
   const x = X(play, col + 0.5);
-  g.strokeStyle = INK; g.lineWidth = s * 0.07;
-  g.beginPath(); g.moveTo(x, 0); g.lineTo(x, y); g.stroke();
-  g.lineWidth = s * 0.1; g.lineCap = 'round';
-  g.beginPath(); g.arc(x - s * 0.1, y + s * 0.12, s * 0.14, -Math.PI / 2, Math.PI * 0.8); g.stroke();
-  g.strokeStyle = '#ffc41c'; g.lineWidth = s * 0.05; g.stroke();
+  const img = prop('hook');
+  let under = y + s * 0.26; // where a girder hangs from it
+  g.lineCap = 'round';
+  if (img) {
+    // A steel cable from the top, and the painted hook on it.
+    const h = s * (ghost ? 0.8 : 1);
+    const w = (h * img.naturalWidth) / img.naturalHeight;
+    g.strokeStyle = INK; g.lineWidth = s * 0.09;
+    g.beginPath(); g.moveTo(x, 0); g.lineTo(x, y + h * 0.04); g.stroke();
+    g.strokeStyle = '#c9d0e0'; g.lineWidth = s * 0.04; g.stroke();
+    g.drawImage(img, x - 0.535 * w, y, w, h);
+    under = y + h * 0.93;
+  } else {
+    g.strokeStyle = INK; g.lineWidth = s * 0.07;
+    g.beginPath(); g.moveTo(x, 0); g.lineTo(x, y); g.stroke();
+    g.lineWidth = s * 0.1;
+    g.beginPath(); g.arc(x - s * 0.1, y + s * 0.12, s * 0.14, -Math.PI / 2, Math.PI * 0.8); g.stroke();
+    g.strokeStyle = '#ffc41c'; g.lineWidth = s * 0.05; g.stroke();
+  }
   if (!ghost) {
     g.fillStyle = '#f2592e'; g.strokeStyle = INK; g.lineWidth = s * 0.05;
-    g.beginPath(); g.roundRect(x - s * 0.42, y + s * 0.26, s * 0.84, s * 0.22, s * 0.05); g.fill(); g.stroke();
+    g.beginPath(); g.roundRect(x - s * 0.42, under, s * 0.84, s * 0.22, s * 0.05); g.fill(); g.stroke();
     return;
   }
   const line = play.map.cols[col];
@@ -1771,7 +1980,28 @@ function hookAt(play, g, col, y, s, ghost) {
   for (const i of line.slice(Math.max(0, k - 3), k)) dashed(g, X(play, E.colOf(i)), Y(play, E.rowOf(i)), s, '#ff9469');
 }
 
+/** The lamps of the painted traffic light, red, yellow and green: their middles, in fractions of the picture. */
+const LAMPS = [[0.495, 0.192], [0.505, 0.403], [0.486, 0.601]];
 function trafficLight(g, x, y, s, lit, t) {
+  const img = prop('light');
+  if (img) {
+    // The painted light, its middle lamp on (x, y), and the lit one glowing over its dark lamp.
+    const h = s * 2.7;
+    const w = (h * img.naturalWidth) / img.naturalHeight;
+    const [x0, y0] = [x - 0.495 * w, y - 0.403 * h];
+    g.drawImage(img, x0, y0, w, h);
+    const on = ['#ff2f4a', '#ffd23a', '#2fe36a'][lit];
+    const [lx, ly] = [x0 + LAMPS[lit][0] * w, y0 + LAMPS[lit][1] * h];
+    const r = h * 0.072;
+    const glow = g.createRadialGradient(lx, ly, 0, lx, ly, r * 3.8);
+    glow.addColorStop(0, on); glow.addColorStop(1, 'rgba(0,0,0,0)');
+    g.globalAlpha = 0.5 + (lit === 1 ? 0.3 * Math.sin(t / 140) : 0);
+    g.fillStyle = glow; g.beginPath(); g.arc(lx, ly, r * 3.8, 0, TAU); g.fill();
+    g.globalAlpha = 1;
+    g.fillStyle = on; g.beginPath(); g.arc(lx, ly, r, 0, TAU); g.fill();
+    g.fillStyle = 'rgba(255,255,255,.75)'; g.beginPath(); g.arc(lx - r * 0.32, ly - r * 0.32, r * 0.3, 0, TAU); g.fill();
+    return;
+  }
   g.fillStyle = INK;
   g.beginPath(); g.roundRect(x - s * 0.42, y - s * 1.2, s * 0.84, s * 2.4, s * 0.3); g.fill();
   g.fillStyle = '#2b2f4a';
@@ -1797,6 +2027,19 @@ function trafficLight(g, x, y, s, lit, t) {
 function oneWay(g, x, y, s, way, alpha) {
   g.save();
   g.globalAlpha = alpha;
+  const img = prop('oneway');
+  if (img) {
+    // The painted sign's blue panel, without its post, so that it can point down too.
+    const [W, H] = [img.naturalWidth, img.naturalHeight];
+    const [sx, sy, sw, sh] = [W * 0.035, H * 0.198, W * 0.93, H * 0.5];
+    const w = s * 1.5;
+    const h = (w * sh) / sw;
+    g.translate(x, y);
+    if (way === 'rows') g.rotate(Math.PI / 2);
+    g.drawImage(img, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
+    g.restore();
+    return;
+  }
   g.fillStyle = '#fff'; g.beginPath(); g.roundRect(x - s * 0.62, y - s * 0.62, s * 1.24, s * 1.24, s * 0.2); g.fill();
   g.fillStyle = '#1e6dff'; g.beginPath(); g.roundRect(x - s * 0.52, y - s * 0.52, s * 1.04, s * 1.04, s * 0.14); g.fill();
   g.translate(x, y);
@@ -1809,6 +2052,7 @@ function oneWay(g, x, y, s, way, alpha) {
 /** A little car, one square long, driving to the right. */
 function car(g, s, paint) {
   g.fillStyle = 'rgba(20,24,74,.3)'; g.beginPath(); g.ellipse(0, s * 0.3, s * 0.55, s * 0.12, 0, 0, TAU); g.fill();
+  if (paintProp(g, 'car', 0, 0, s * 0.74, 0.6, 0.55)) return;
   g.fillStyle = INK;
   for (const dx of [-0.3, 0.3]) { g.beginPath(); g.arc(dx * s, s * 0.22, s * 0.13, 0, TAU); g.fill(); }
   g.beginPath(); g.roundRect(-s * 0.56, -s * 0.18, s * 1.12, s * 0.42, s * 0.14); g.fillStyle = paint.base; g.fill(); g.strokeStyle = INK; g.lineWidth = s * 0.06; g.stroke();

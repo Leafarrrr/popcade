@@ -1,267 +1,207 @@
-// His hand, drawn in code to look like the grey hands on the user's reference sheet (art-sheets/59.webp):
-// a lilac-grey cartoon glove with a thick navy outline, a white shine on the fingertips and knuckles, and a
-// navy cuff. Drawn in code, not painted, so it can take any pose: curl round a block, slap the glass, wave.
-// It only draws: demo.js moves it. Units are CSS pixels at scale 1, around the grip point: the middle of the
-// knuckles, fingers up. Every shape here is the skin itself; the outline goes around the outside.
-
-export const SKIN = { light: '#d6d5e2', base: '#b5b5c5', shade: '#9b9ab1', crease: '#77768f' };
-export const LINE_INK = '#120e30';
-export const CUFF = { base: '#2b2b56', light: '#41406f', dark: '#1e1d42' };
-/** How thick the outline is. */
-export const LINE = 3.6;
-/** How thick the lines between the fingers are: thinner than the outline, and they fade into the hand. */
-const SEAM = 2.5;
-
-// Each finger, from the index to the little one, as seen from the back: [x of the middle of its base, width,
-// length, turn when spread wide, turn at rest, how much lower it starts]. Side by side, they touch.
-const FINGERS = [[-20, 13.4, 36, -0.42, -0.07, 1.5], [-6.6, 13.8, 41, -0.04, -0.05, 0], [6.8, 13.4, 38, 0.25, -0.03, 1], [19.3, 11.8, 28, 0.95, 0, 4.5]];
-const THUMB = { x: -19, y: 23, rest: -0.95, open: -0.4, curl: 0.75, len: 28, w: 13.5 };
-/** Where the back of the hand begins: the fingers' lines and shading fade out about here. */
-const KNUCKLES = -3;
+// His hand: the four grey gloves the user painted (sheet 59), cut out into img/scenery/hand-<pose>.webp and drawn
+// exactly as painted. Only the sleeve behind the cuff is drawn in code, off the edge of the screen. And his
+// handprint, which is the painted palm pressed into the fog on the glass.
 
 /**
- * Where each finger and the thumb are: [x, y, turn, length, width, bend], the thumb last. `m` is -1 when the palm
- * faces out. A curling finger bends at its middle knuckle, its tip hooking toward the thumb, like a claw.
+ * The poses, measured on the pictures in their own pixels: the size; `at`, the point the hand is placed by
+ * (what it holds, or the middle of the palm); the middle of the cuff; which way the arm leaves the cuff, as
+ * painted (radians: 0 is to the right, π/2 straight down); and how wide the cuff is.
+ *   reach  the back of the hand, fingers a little curled, coming up from below
+ *   grip   from the side, fingers curled down around what it holds, the arm up to the right
+ *   slap   the palm, fingers spread
+ *   wave   the palm, fingers together, tilted; placed by the wrist, so it waves from there
  */
-export function digits(curl, spread, m) {
-  // Curling, the fingers also lean toward the thumb, the way a hand closes.
-  const bend = -Math.min(1.3, 3.2 * curl) * m;
-  const fingers = FINGERS.map(([x, w, len, open, rest, drop], i) => [x * m, drop, ((rest + open * spread) * (1 - 0.35 * curl) - 0.22 * curl) * m, len * (1 - 0.32 * curl), w, bend * (1 - 0.12 * i)]);
-  const { x, y, rest, open, len, w } = THUMB;
-  return [...fingers, [x * m, y, (rest + open * spread + THUMB.curl * curl) * m, len * (1 - 0.25 * curl), w, 0]];
+export const HANDS = {
+  reach: { w: 377, h: 558, at: [212, 250], cuff: [218, 496], arm: 1.571, wide: 167 },
+  grip: { w: 470, h: 416, at: [255, 335], cuff: [379, 83], arm: 5.445, wide: 172 },
+  slap: { w: 509, h: 569, at: [254, 238], cuff: [245, 512], arm: 1.567, wide: 168 },
+  wave: { w: 425, h: 528, at: [240, 424], cuff: [257, 466], arm: 1.352, wide: 165 },
+};
+/** One picture pixel in the units the hand is moved in: the reach pose is 94 × 140 units. */
+export const UNIT = 0.25;
+
+const pics = {};
+/** The picture of a pose once it has loaded, or null. The first call starts loading all four. */
+export function handPic(pose) {
+  if (!pics.reach) {
+    for (const name of Object.keys(HANDS)) {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = `img/scenery/hand-${name}.webp`;
+      pics[name] = img;
+    }
+  }
+  const img = pics[pose];
+  return img?.complete && img.naturalWidth ? img : null;
+}
+export const loadHands = () => void handPic('reach');
+/** Resolves once the picture of a pose has loaded, or could not be had. */
+export function handReady(pose) {
+  handPic(pose);
+  return pics[pose].decode().catch(() => {});
 }
 
-/** A finger from its base (0, 0) to its tip at -len, `w` wide, with a round tip and a round bottom inside the palm. */
-const capsule = (len, w) => { const p = new Path2D(); p.roundRect(-w / 2, -len, w, len + w / 2, w / 2); return p; };
-const placed = (p, x, y, turn) => { const q = new Path2D(); q.addPath(p, new DOMMatrix().translate(x, y).rotate((turn * 180) / Math.PI)); return q; };
-
-/** The palm and the wrist: as wide as the four fingers at the knuckles, narrowing to the wrist. */
-function palmPath() {
-  const p = new Path2D();
-  p.moveTo(-22.5, KNUCKLES);
-  p.lineTo(22.5, KNUCKLES);
-  p.bezierCurveTo(26, KNUCKLES, 27, 1, 27, 7);
-  p.bezierCurveTo(27, 22, 21, 32, 15, 40);
-  p.lineTo(14.6, 50);
-  p.lineTo(-14.6, 50);
-  p.lineTo(-15, 40);
-  p.bezierCurveTo(-21, 32, -27, 22, -27, 7);
-  p.bezierCurveTo(-27, 1, -26, KNUCKLES, -22.5, KNUCKLES);
-  p.closePath();
-  return p;
-}
-const PALM = typeof Path2D === 'undefined' ? null : palmPath();
-
-/** The sprite's box in units, and where the grip point is in it. */
-export const SPRITE = { w: 124, h: 140, x: 62, y: 64 };
-
-/** A canvas for one sprite layer, its drawing already moved to the grip point. */
-function layer(k) {
-  const c = document.createElement('canvas');
-  c.width = Math.ceil(SPRITE.w * k);
-  c.height = Math.ceil(SPRITE.h * k);
-  const g = c.getContext('2d');
-  g.setTransform(k, 0, 0, k, SPRITE.x * k, SPRITE.y * k);
-  return [c, g];
-}
-/** Runs `draw` on a layer with no transform: to clear it or to copy another layer onto it. */
-const flat = (g, draw) => { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); draw(); g.restore(); };
-const wipe = ([c, g]) => { flat(g, () => g.clearRect(0, 0, c.width, c.height)); g.globalCompositeOperation = 'source-over'; };
-
-/**
- * Fades out what is on a layer toward the palm, along a finger: whole until 5 units above where the finger
- * meets the back of the hand, gone 3 units below it. `reach` is how far that is from the finger's base.
- */
-function fade(g, x, y, turn, reach) {
+/** The sleeve, from the middle of the cuff off the edge of the screen, in picture pixels: drawn under the picture. */
+export function paintSleeve(g, pose) {
+  const p = HANDS[pose];
+  const half = p.wide * 0.4;
   g.save();
-  g.translate(x, y);
-  g.rotate(turn);
-  const ramp = g.createLinearGradient(0, -reach - 5, 0, -reach + 3);
-  ramp.addColorStop(0, '#000');
-  ramp.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  g.globalCompositeOperation = 'destination-in';
-  g.fillStyle = ramp;
-  g.fillRect(-SPRITE.w, -SPRITE.h * 2, SPRITE.w * 2, SPRITE.h * 4);
+  g.translate(p.cuff[0], p.cuff[1]);
+  g.rotate(p.arm);
+  g.fillStyle = '#25254d'; // a shade darker than the painted cuff
+  g.strokeStyle = '#120e30'; // the outline of the pictures
+  g.lineWidth = 11;
+  g.beginPath();
+  g.rect(0, -half, 12000, half * 2);
+  g.fill();
+  g.stroke();
+  g.fillStyle = 'rgba(96, 96, 156, .32)';
+  g.fillRect(0, -half * 0.64, 12000, half * 0.3);
   g.restore();
 }
 
-/**
- * The hand in one pose, drawn into a canvas SPRITE.w × SPRITE.h units at `k` pixels a unit. curl: 0 open, 1 a fist.
- * spread: 0 fingers together, 1 spread wide. palm: true when the palm faces out.
- */
-export function paintHand(curl, spread, palm, k) {
-  const m = palm ? -1 : 1;
-  const parts = digits(curl, spread, m);
-  const [tx, ty, tturn, tlen, tw] = parts.pop();
-  const fingers = parts.map(([x, y, turn, len, w, bend]) => {
-    // The first bone, then the tip, turned by the bend.
-    const a = bend ? len * 0.56 : len;
-    const jx = x + a * Math.sin(turn);
-    const jy = y - a * Math.cos(turn);
-    const path = placed(capsule(a, w), x, y, turn);
-    if (bend) path.addPath(placed(capsule(len - a, w), jx, jy, turn + bend));
-    // How far up the finger, from its base, the back of the hand ends.
-    const reach = (y - KNUCKLES) / Math.max(0.5, Math.cos(turn));
-    return { x, y, turn, len, w, a, jx, jy, bend, reach, path };
-  });
-  const hand = placed(capsule(tlen, tw), tx, ty, tturn);
-  hand.addPath(PALM);
+// ================================================================ his handprint
 
-  const [sprite, g] = layer(k);
-  const skin = layer(k);
-  const rim = layer(k);
-  const temp = layer(k);
-  const s = skin[1];
-  const r = rim[1];
-  const t = temp[1];
-
-  // The outline all round the hand, under everything.
-  g.fillStyle = LINE_INK;
-  g.strokeStyle = LINE_INK;
-  g.lineWidth = LINE * 2;
-  g.lineJoin = 'round';
-  for (const p of [hand, ...fingers.map((f) => f.path)]) { g.fill(p); g.stroke(p); }
-
-  const light = s.createRadialGradient(-12, -8, 6, -6, 2, 62);
-  light.addColorStop(0, SKIN.light);
-  light.addColorStop(0.5, SKIN.base);
-  light.addColorStop(1, SKIN.shade);
-
-  // A finger (or the thumb) is round: lighter down its left side, darker down its right, fading out where it
-  // meets the back of the hand; a white shine near its tip. A bent finger's two bones each shade their own side
-  // of the line that halves the bend (`cut`), so the shading does not double up at the knuckle.
-  const round = (x, y, turn, len, w, reach, shine, cut) => {
-    wipe(temp);
-    t.save();
-    if (cut) {
-      const frame = t.getTransform();
-      t.translate(cut.x, cut.y);
-      t.rotate(cut.turn);
-      t.beginPath();
-      t.rect(-SPRITE.w, cut.tip ? -SPRITE.h : 0, SPRITE.w * 2, SPRITE.h);
-      t.clip();
-      t.setTransform(frame);
-    }
-    t.translate(x, y);
-    t.rotate(turn);
-    const side = t.createLinearGradient(-w / 2, 0, w / 2, 0);
-    side.addColorStop(0, 'rgba(255, 255, 255, .24)');
-    side.addColorStop(0.38, 'rgba(255, 255, 255, 0)');
-    side.addColorStop(0.6, 'rgba(90, 88, 122, 0)');
-    side.addColorStop(1, 'rgba(90, 88, 122, .45)');
-    t.fillStyle = side;
-    t.fillRect(-w / 2, -len, w, len + w / 2);
-    t.restore();
-    if (reach !== null) fade(t, x, y, turn, reach);
-    flat(s, () => s.drawImage(temp[0], 0, 0));
-    if (shine && len > w * 0.9) {
-      s.save();
-      s.translate(x, y);
-      s.rotate(turn);
-      s.fillStyle = 'rgba(255, 255, 255, .92)';
-      s.beginPath(); s.ellipse(-w * 0.18, -len + w * 0.46, w * 0.12, w * 0.23, -0.3, 0, 7); s.fill();
-      s.restore();
-    }
-  };
-
-  // One part at a time, from the back to the front: the palm and thumb, then the little finger to the index,
-  // so a bent fingertip lies over the next finger, with a line between them.
-  const part = (path, details, f) => {
-    // The skin: flat, lit from the top left like the whole hand, then this part's own shading.
-    wipe(skin);
-    s.fillStyle = SKIN.base;
-    s.fill(path);
-    s.globalCompositeOperation = 'source-atop';
-    s.fillStyle = light;
-    s.fillRect(-SPRITE.x, -SPRITE.y, SPRITE.w, SPRITE.h);
-    details();
-    // A soft shadow inside the outline, along its bottom right.
-    wipe(rim);
-    r.fillStyle = 'rgba(64, 62, 98, .32)';
-    r.fillRect(-SPRITE.x, -SPRITE.y, SPRITE.w, SPRITE.h);
-    r.globalCompositeOperation = 'destination-out';
-    r.fillStyle = '#000';
-    r.save(); r.translate(-2.4, -2.6); r.fill(path); r.restore();
-    if (f) fade(r, f.x, f.y, f.turn, f.reach);
-    flat(s, () => s.drawImage(rim[0], 0, 0));
-    // Faint scanlines, like a figure on an old tape.
-    s.fillStyle = 'rgba(24, 22, 56, .03)';
-    for (let y = -SPRITE.y; y < SPRITE.h - SPRITE.y; y += 3) s.fillRect(-SPRITE.x, y, SPRITE.w, 1.1);
-    flat(g, () => g.drawImage(skin[0], 0, 0));
-    if (!f) return;
-    // The line around this finger, over the finger behind it, fading into the back of the hand.
-    wipe(temp);
-    t.strokeStyle = LINE_INK;
-    t.lineWidth = SEAM * 2;
-    t.lineJoin = 'round';
-    t.stroke(path);
-    t.globalCompositeOperation = 'destination-out';
-    t.fill(path);
-    fade(t, f.x, f.y, f.turn, f.reach);
-    flat(g, () => g.drawImage(temp[0], 0, 0));
-  };
-
-  part(hand, () => {
-    round(tx, ty, tturn, tlen, tw, 10, true); // the thumb, fading where it joins the hand
-    s.lineCap = 'round';
-    if (palm) {
-      // The lines of the palm.
-      s.strokeStyle = SKIN.crease;
-      s.lineWidth = 1.7;
-      s.beginPath(); s.moveTo(-17, 15); s.quadraticCurveTo(-5.5, 7, 6.5, 6); s.stroke();
-      s.beginPath(); s.moveTo(-2, 26.5); s.quadraticCurveTo(3, 17.5, 11.5, 14.5); s.stroke();
-    } else {
-      // The back of the hand: a shine on the knuckles and three faint tendons.
-      s.fillStyle = 'rgba(255, 255, 255, .85)';
-      s.beginPath(); s.ellipse(-9, 13, 2.5, 6, 0.55, 0, 7); s.fill();
-      s.strokeStyle = 'rgba(119, 118, 143, .8)';
-      s.lineWidth = 1.5;
-      for (const [x0, y0, x1, y1] of [[3, 12, 6.5, 22.5], [8.5, 12, 12, 23.5], [14, 11, 16.5, 20.5]]) { s.beginPath(); s.moveTo(x0, y0); s.lineTo(x1, y1); s.stroke(); }
-    }
-  });
-  for (const f of [...fingers].reverse()) {
-    part(f.path, () => {
-      if (!f.bend) return round(f.x, f.y, f.turn, f.len, f.w, f.reach, true);
-      const knuckle = { x: f.jx, y: f.jy, turn: f.turn + f.bend / 2 };
-      round(f.x, f.y, f.turn, f.a + f.w, f.w, f.reach, false, { ...knuckle, tip: false });
-      round(f.jx, f.jy, f.turn + f.bend, f.len - f.a, f.w, null, true, { ...knuckle, tip: true });
-      // A gripping hand, seen from behind: a crease where each finger folds over at the knuckle.
-      if (!palm && curl > 0.3) {
-        s.strokeStyle = `rgba(110, 108, 140, ${Math.min(0.8, (curl - 0.3) * 2.4)})`;
-        s.lineWidth = 1.5;
-        s.lineCap = 'round';
-        s.save(); s.translate(f.x, f.y); s.rotate(f.turn);
-        s.beginPath(); s.arc(0, -f.a, f.w * 0.3, Math.PI * 0.2, Math.PI * 0.8); s.stroke();
-        s.restore();
-      }
-    }, f);
-  }
-  return sprite;
-}
+/** In the slap picture the glove ends here; the print stops there. */
+const WRIST = 452;
+const arts = new Map();
 
 /**
- * The sleeve and its cuff, around the same grip point: the sleeve goes on far below, off the screen.
- * `front` false draws the sleeve (behind the hand), true the cuff (over the wrist). A shadow set on `g` falls
- * once, from the outline.
+ * His handprint, `size` wide, upright, `k` pixels to a unit: a patch of fog, and in it the painted palm, where
+ * the fog is wiped away and the dark behind the glass shows through, with a bright edge where the water gathered
+ * and a few drips. The canvas is 1.3 × `size` square, the print in its middle. `seed` keeps each one the same.
  */
-export function paintCuff(g, front) {
-  const [x, y, w, h, r] = front ? [-17, 46, 34, 12.5, 4] : [-14.5, 54, 29, 2600, 5];
-  const shadow = g.shadowColor;
-  g.fillStyle = LINE_INK;
-  g.beginPath(); g.roundRect(x - LINE, y - LINE, w + LINE * 2, h + LINE * 2, r + LINE); g.fill();
-  g.shadowColor = 'transparent';
-  if (front) {
-    g.fillStyle = CUFF.base;
-    g.beginPath(); g.roundRect(x, y, w, h, r); g.fill();
-    g.fillStyle = CUFF.light;
-    g.beginPath(); g.roundRect(x + 2.5, y + 1.8, w - 5, 2.8, 1.4); g.fill();
-  } else {
-    const cloth = g.createLinearGradient(x, 0, x + w, 0);
-    cloth.addColorStop(0, CUFF.dark);
-    cloth.addColorStop(0.4, CUFF.base);
-    cloth.addColorStop(1, CUFF.dark);
-    g.fillStyle = cloth;
-    g.beginPath(); g.roundRect(x, y, w, h, r); g.fill();
+export function printArt(size, seed, k) {
+  const key = `${Math.round(size * k)}|${seed}`;
+  if (arts.has(key)) return arts.get(key);
+  const u = Math.max(8, size * k);
+  const S = Math.ceil(u * 1.3);
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  let n = (seed * 9301 + 49297) % 233280;
+  const next = () => { n = (n * 9301 + 49297) % 233280; return n / 233280; };
+
+  // The fog: a soft, thick square that hides every square under it, billows all round its edge, some patches
+  // thinner and some thicker, and a frosty grain.
+  g.save();
+  g.shadowColor = 'rgba(210, 217, 234, .95)';
+  g.shadowBlur = u * 0.06;
+  g.shadowOffsetX = S * 4;
+  g.fillStyle = '#000';
+  g.beginPath(); g.roundRect(S / 2 - u * 0.54 - S * 4, S / 2 - u * 0.54, u * 1.08, u * 1.08, u * 0.2); g.fill();
+  g.restore();
+  g.translate(S / 2, S / 2);
+  for (let i = 0; i < 26; i++) {
+    const [turn, far, r] = [(i / 26) * Math.PI * 2 + next() * 0.3, u * (0.38 + next() * 0.12), u * (0.09 + next() * 0.09)];
+    const [bx, by] = [Math.cos(turn) * far, Math.sin(turn) * far];
+    const f = g.createRadialGradient(bx, by, 0, bx, by, r);
+    f.addColorStop(0, 'rgba(226, 231, 244, .62)');
+    f.addColorStop(1, 'rgba(226, 231, 244, 0)');
+    g.fillStyle = f;
+    g.beginPath(); g.arc(bx, by, r, 0, 7); g.fill();
   }
-  g.shadowColor = shadow;
+  g.globalCompositeOperation = 'source-atop';
+  for (let i = 0; i < 9; i++) {
+    const [bx, by, r] = [(next() - 0.5) * u * 0.7, (next() - 0.5) * u * 0.7, u * (0.12 + next() * 0.16)];
+    const f = g.createRadialGradient(bx, by, 0, bx, by, r);
+    f.addColorStop(0, i % 2 ? 'rgba(246, 248, 255, .28)' : 'rgba(170, 180, 208, .2)');
+    f.addColorStop(1, 'rgba(200, 208, 228, 0)');
+    g.fillStyle = f;
+    g.beginPath(); g.arc(bx, by, r, 0, 7); g.fill();
+  }
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.globalCompositeOperation = 'source-atop';
+  const grain = Math.max(1, u / 160);
+  for (let i = 0; i < 900; i++) {
+    g.fillStyle = next() < 0.55 ? 'rgba(255, 255, 255, .26)' : 'rgba(140, 150, 184, .2)';
+    const r = grain * (0.6 + next() * 1.4);
+    g.fillRect(next() * S, next() * S, r, r);
+  }
+  g.globalCompositeOperation = 'source-over';
+
+  const img = handPic('slap');
+  if (!img) return c; // only the fog until the palm has loaded, and not kept
+  const P = HANDS.slap;
+  const scale = (u * 0.9) / WRIST;
+  const [ax, ay] = P.at;
+  /** The palm's outline filled with `fill`. Below the palm it ends in a rounded heel, the wrist left out. */
+  const palm = (fill) => {
+    const m = document.createElement('canvas');
+    m.width = m.height = S;
+    const mg = m.getContext('2d');
+    mg.translate(S / 2, S / 2);
+    mg.scale(scale, scale);
+    mg.translate(-ax, -ay);
+    mg.drawImage(img, 0, 0, P.w, WRIST, 0, 0, P.w, WRIST);
+    mg.setTransform(1, 0, 0, 1, 0, 0);
+    mg.globalCompositeOperation = 'source-in';
+    mg.fillStyle = fill(mg);
+    mg.fillRect(0, 0, S, S);
+    // A wide oval fade from the middle of the palm: the thumb and the little finger stay, the wrist goes.
+    mg.globalCompositeOperation = 'destination-out';
+    mg.translate(S / 2, S / 2);
+    mg.scale(scale * 1.9, scale);
+    const fade = mg.createRadialGradient(0, 0, 150, 0, 0, 196);
+    fade.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    fade.addColorStop(1, 'rgba(0, 0, 0, 1)');
+    mg.fillStyle = fade;
+    mg.fillRect(-400, 0, 800, 600);
+    return m;
+  };
+
+  // A bright edge all round, where the water gathered: the palm a little bigger, in white, under the dark.
+  const rim = palm(() => 'rgba(246, 249, 255, .92)');
+  const r = Math.max(1, u * 0.013);
+  g.save();
+  g.shadowColor = 'rgba(255, 255, 255, .7)';
+  g.shadowBlur = u * 0.035;
+  for (let i = 0; i < 8; i++) g.drawImage(rim, Math.cos((i * Math.PI) / 4) * r, Math.sin((i * Math.PI) / 4) * r);
+  g.restore();
+
+  // The print: dark, darkest at the fingertips, with the painted palm's own shading showing faintly in it.
+  const dark = palm((mg) => {
+    const f = mg.createLinearGradient(0, S / 2 - u * 0.46, 0, S / 2 + u * 0.4);
+    f.addColorStop(0, 'rgba(20, 22, 46, .94)');
+    f.addColorStop(1, 'rgba(36, 40, 74, .9)');
+    return f;
+  });
+  const dg = dark.getContext('2d');
+  dg.globalCompositeOperation = 'source-atop';
+  dg.globalAlpha = 0.24;
+  dg.translate(S / 2, S / 2);
+  dg.scale(scale, scale);
+  dg.translate(-ax, -ay);
+  dg.drawImage(img, 0, 0, P.w, WRIST, 0, 0, P.w, WRIST);
+
+  // Drips run down from the low edges of the print: the heel, the thumb and the little finger.
+  const px = dg.getImageData(0, 0, S, S).data;
+  const drips = [];
+  const lowest = (x) => { for (let y = S - 1; y > S * 0.3; y--) if (px[(y * S + x) * 4 + 3] > 170) return y; return -1; };
+  for (const [from, to] of [[0.17, 0.23], [0.77, 0.83]]) {
+    const x = Math.round(S * (from + next() * (to - from)));
+    const y = lowest(x);
+    if (y > 0) drips.push([x, y - u * 0.03, u * (0.07 + next() * 0.07), u * (0.034 + next() * 0.01)]);
+  }
+  /** A drip: a teardrop, thin where it leaves the print and swelling into a drop at the end of its run. */
+  const drip = (color, grow) => {
+    g.fillStyle = color;
+    for (const [x, y, len, w] of drips) {
+      const [bulb, low] = [w * 0.62 + grow, y + len - w * 0.35];
+      g.beginPath();
+      g.moveTo(x - w * 0.42 - grow, y);
+      g.bezierCurveTo(x - w * 0.24 - grow, y + len * 0.5, x - bulb, low - w * 0.7, x - bulb, low);
+      g.arc(x, low, bulb, Math.PI, 0, true);
+      g.bezierCurveTo(x + bulb, low - w * 0.7, x + w * 0.24 + grow, y + len * 0.5, x + w * 0.42 + grow, y);
+      g.closePath();
+      g.fill();
+    }
+  };
+  drip('rgba(246, 249, 255, .8)', r);
+  drip('rgba(30, 33, 64, .9)', 0);
+  g.drawImage(dark, 0, 0);
+
+  if (arts.size > 12) arts.clear();
+  arts.set(key, c);
+  return c;
 }

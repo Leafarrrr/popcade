@@ -2,21 +2,23 @@
 //
 // When any file changes, change VERSION too. The new files are then downloaded in the
 // background, and the game offers a restart once all of them have arrived.
-const VERSION = '2.9.1';
+const VERSION = '2.10.0';
 const CACHE = `popcade-${VERSION}`;
 
 // The painted pictures the game shows, by folder in img/. A picture the game shows must be named
 // here too. The board and the blocks are drawn in code, so img/blocks is not shown and not listed.
 const PICTURES = {
   boosters: 'copycat doubleup empty filler fresh hammer paint patch spare wand blackhole coinflip devil dynamite gravity jackpot midas overtime sacrifice shrink',
-  bosses: 'bandit banditdazed bigshot blockhead dizzy double frame giant judge king kingdazed leaky mochi mochidazed mouse mousedazed peekaboo pooper rivet rivetdazed slimeball snatcher speedy sticky stoplight stoplightdazed sweetheart sweetheartdazed thief twins twinsdazed',
+  bosses: 'bandit banditdazed bigshot blockhead dizzy double frame giant judge king kingdazed leaky lock mochi mochidazed mouse mousedazed peekaboo pooper rivet rivetdazed slimeball snatcher speedy sticky stoplight stoplightdazed sweetheart sweetheartdazed taxman thief twins twinsdazed',
+  // What the champions use on the board: guards, a cage, a cat asleep… (js/champ-view.js).
+  props: 'ball boots cage car chute coffee cone door guard heart hook light march mouse nap oneway paw reel splatblue splatred stretch swipe sword valentine',
   icons: 'backpack blocksup bolt book broom checklist coin cog combo copy crown daily dice feather finish gear knock levelup lines map medal mystery shake sound sparkles stargold starsilver stopwatch target trayplus trophy vibrate x2',
   mascot: 'over settings win',
   packs: ['blocks', 'boosters', 'chaos', 'effects', 'patterns', 'tiles'].flatMap((kind) => [kind, `${kind}-chunk`, `${kind}-cluster`]).join(' '),
   powers: 'allup belt coupons extratray heavy keeper payday shelf swapper turbo window',
-  scenery: 'flag island1 island2 island3 note1 note2 tornpage',
+  scenery: 'flag hand-grip hand-reach hand-slap hand-wave island1 island2 island3 note1 note2 tornpage',
   titles: '0 1 2 3 4 5 6 7 8 9 bossbattle combo complete logo perfect record runover settings shop stage sweep youwin',
-  tiles: 'abacus alarm album antfarm anvil avalanche backpack balloon baton battery beachball beadjar beanstalk bell bento berrypop boomerang bowling bracelet brush bubblewrap bulldozer buzzer camera capsule cart cassette cat chameleon champ checkerboard chemistry cherrypop chest claw clover coaster coinslot collector colorbomb comic compass confetti cooker copier crayons crystalball cubby cuckoo dartboard detector disco domino drumpad drumroll duck duster dye earthquake easel egg emergency encyclopedia fannypack fireworks flashcards forklift garagesale genie glitterbomb glowstick gong grabbag grapepop gumball gumdrop hermit hulahoop hummingbird jackbox jellybeans jellymold jumprope kaleido lemonade lemonpop licorice limepop lunchbox magichat magnet magnifier marbles matryoshka megaphone meteor metronome mirror moneytree mousetrap nightlight papercrown parachute pawnshop peashooter pencilcase periscope piggy piledriver pinata pinball pins pinwheel polish popcorn prism puppet purse pushpin racecar raffle record recycler reportcard rhinestones robot rocket roller safetynet sardines scoops sequins shredder shuffler skates slingshot slinky snooze snowglobe socks soda sparkler spinner spraycan sprinkles stainedglass stamp starstickers steamroller stopwatch straw swapmeet swiss tally teddy telescope tightrope timemachine tipjar tradingcards train trampoline treasuremap trophy tweezers unicorn vault vending volcano wagon walkie waterpistol windup wishbone wishingstar wrecker yoyo',
+  tiles: 'abacus alarm album antfarm anvil avalanche backpack balloon baton battery beachball beadjar beanstalk bell bento berrypop boomerang bowling bracelet brush bubblewrap bulldozer buzzer camera capsule cart cassette cat chameleon champ checkerboard chemistry cherrypop chest claw clover coaster coinslot collector colorbomb comic compass confetti cooker copier crayons crystalball cubby cuckoo dartboard detector disco domino drumpad drumroll duck duster dye earthquake easel egg emergency encyclopedia fannypack fireworks flashcards forklift garagesale genie glitterbomb glowstick gong grabbag grapepop gumball gumdrop hermit hulahoop hummingbird jackbox jellybeans jellymold jumprope kaleido lemonade lemonpop licorice limepop lunchbox magichat magnet magnifier marbles matryoshka megaphone meteor metronome mirror moneytree mousetrap nightlight papercrown parachute pawnshop peashooter pencilcase periscope piggy piledriver pinata pinball pins pinwheel polish popcorn prism puppet purse pushpin racecar raffle record recycler reportcard rhinestones robot rocket roller safetynet sardines scoops sequins shredder shuffler skates slingshot slinky snooze snowglobe socks soda sparkler spinner spraycan sprinkles stainedglass stamp starstickers steamroller stopwatch straw swapmeet swiss tally teddy telescope tightrope timemachine tipjar tradingcards train trampoline treasuremap trophy tweezers unicorn vault vending volcano wagon walkie waterpistol windup wishbone wishingstar wrecker yoyo gluepot slimejar shoes lootbag pickaxe blindfold top shades pictureframe yolk wateringcan giantsack tophat gavel popper glove skeletonkey scepter thermos sugarbowl locket trafficlight paintballoon cardboardbox loadeddice whiteglove',
 };
 
 const FILES = [
@@ -58,6 +60,7 @@ const FILES = [
   'js/tiles.js',
   'js/title.js',
   'js/ui.js',
+  'js/unlocks.js',
 ];
 
 self.addEventListener('install', (event) => {

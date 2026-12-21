@@ -22,13 +22,16 @@ const PAINTED = new Set(`
   steamroller stopwatch straw swapmeet swiss tally teddy telescope tightrope timemachine tipjar
   tradingcards train trampoline treasuremap trophy tweezers unicorn vault vending volcano wagon
   walkie waterpistol windup wishbone wishingstar wrecker yoyo
+  gluepot slimejar shoes lootbag pickaxe blindfold top shades pictureframe yolk wateringcan giantsack
+  tophat gavel popper glove skeletonkey scepter thermos sugarbowl locket trafficlight paintballoon
+  cardboardbox loadeddice whiteglove
 `.trim().split(/\s+/));
 
 // The painted pictures, one file each. What has none keeps its drawing from stickers.js.
-// The map champions are all painted too (sheet 60); their drawings stay in stickers.js only as a fallback.
+// Every boss is painted too (Taxman and the Lock on sheet 62, the map champions on sheet 60); their drawings
+// stay in stickers.js only as a fallback.
 const PICS = {};
-const DRAWN_BOSSES = new Set(['lock', 'taxman']); // no painted picture yet
-for (const [list, folder] of [[TILES.filter((t) => PAINTED.has(t.id)), 'tiles'], [BOOSTERS, 'boosters'], [CHAOS, 'boosters'], [POWERS, 'powers'], [[...BOSSES, FINAL_BOSS].filter((b) => !DRAWN_BOSSES.has(b.id)), 'bosses'], [CHAMPS, 'bosses']]) {
+for (const [list, folder] of [[TILES.filter((t) => PAINTED.has(t.id)), 'tiles'], [BOOSTERS, 'boosters'], [CHAOS, 'boosters'], [POWERS, 'powers'], [[...BOSSES, FINAL_BOSS], 'bosses'], [CHAMPS, 'bosses']]) {
   for (const { id } of list) PICS[id] = `img/${folder}/${id}.webp`;
 }
 

@@ -44,6 +44,23 @@ const loadPic = ([name, file]) => new Promise((done) => {
 export const picsReady = loadPic(['coin', 'icons/coin']);
 picsReady.then(() => Promise.all(Object.entries({ trayplus: 'icons/trayplus', sweep: 'titles/sweep', combo: 'titles/combo' }).map(loadPic)));
 
+/**
+ * The champions' painted props (img/props, sheets 63 and 64): guards, a cage, a cat asleep… They start
+ * loading after the coin, so they are there by the first fight.
+ */
+const PROPS = 'ball boots cage car chute coffee cone door guard heart hook light march mouse nap oneway paw reel splatblue splatred stretch swipe sword valentine';
+const props = {};
+/** A prop's picture once it has loaded. Null until then, and the old drawing stands in for it. */
+export function prop(id) {
+  let img = props[id];
+  if (!img) {
+    img = props[id] = new Image();
+    img.src = `img/props/${id}.webp`;
+  }
+  return img.complete && img.naturalWidth ? img : null;
+}
+picsReady.then(() => { for (const id of PROPS.split(' ')) prop(id); });
+
 // iPhones that stopped at iOS 15 can't draw rounded boxes by themselves.
 CanvasRenderingContext2D.prototype.roundRect ??= function roundRect(x, y, w, h, radius) {
   const r = Math.min(radius, w / 2, h / 2);

@@ -2,7 +2,7 @@
 // to the champion's music. The King's guards float down on parachutes, Rivet's cranes swing girders over a
 // building site, Sprinkles' bakery rains sprinkles… The arena only listens: what happens in the fight comes
 // to it as cues, and the rules never look at it. With Reduce motion on it is one still picture.
-import { INK, heart, sparkle } from './art.js';
+import { INK, heart, prop, sparkle } from './art.js';
 import { any, calm, clamp, coinArt, rnd } from './fx.js';
 import * as music from './music.js';
 
@@ -344,7 +344,25 @@ function bunting(s, colors, size = 20) {
 
 // ================================================================ the Block King: his court
 
-const guardArt = (falling = false) => sprite(falling ? 'guardfall' : 'guard', 64, 100, (x) => {
+/** A guard under his parachute, or falling without it: the painted ones, once their pictures have loaded. */
+const guardArt = (falling = false) => {
+  const man = prop(falling ? 'march' : 'guard');
+  const chute = prop('chute');
+  if (!man || (!falling && !chute)) return drawnGuardArt(falling);
+  return sprite(falling ? 'guardfall+' : 'guard+', 64, 100, (x) => {
+    const mh = falling ? 64 : 42;
+    const mw = (mh * man.naturalWidth) / man.naturalHeight;
+    if (falling) {
+      x.drawImage(man, 32 - mw / 2, 50 - mh / 2, mw, mh);
+      return;
+    }
+    const cw = 60;
+    const ch = (cw * chute.naturalHeight) / chute.naturalWidth;
+    x.drawImage(chute, 32 - cw / 2, 1, cw, ch);
+    x.drawImage(man, 32 - 0.44 * mw, 1 + ch * 0.93, mw, mh);
+  });
+};
+const drawnGuardArt = (falling = false) => sprite(falling ? 'guardfall' : 'guard', 64, 100, (x) => {
   if (!falling) {
     canopy(x);
     x.lineWidth = 1.2;
@@ -400,7 +418,7 @@ function canopy(x) {
   x.strokeStyle = INK;
   x.stroke();
 }
-const canopyArt = () => sprite('canopy', 64, 40, canopy);
+const canopyArt = () => prop('chute') || sprite('canopy', 64, 40, canopy);
 
 const crownArt = () => sprite('crown', 30, 24, (x) => {
   x.beginPath();

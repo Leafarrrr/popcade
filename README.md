@@ -44,7 +44,7 @@ After every level there is something new on the shelves:
 - **One Blockprint per stage.** It lasts the whole run.
 - **Two packs.** Pick one of three cards: a new block for your bag, a special effect for a block you own, a level-up for a pattern, a booster or a crown.
 
-There are 177 crowns in 15 builds, from common Bricks to rare Monuments, plus 11 Blockprints, 19 boosters, 6 block effects, 17 bosses and 8 champions. The daily run is the same for everyone, map included.
+There are 177 crowns in 15 builds, from common Bricks to rare Monuments, plus 11 Blockprints, 19 boosters, 6 block effects, 17 bosses and 8 champions. Some crowns stay locked until you do something that suits them, and every boss you beat opens a crown of its own. The daily run is the same for everyone, map included.
 
 ### Big moments and achievements
 
@@ -71,6 +71,7 @@ Installed copies keep their own files, so **change `VERSION` in `sw.js` whenever
 | File | What it holds |
 | --- | --- |
 | `js/tiles.js` | The crowns: their rarities, builds and what each one does |
+| `js/unlocks.js` | Which crowns are locked, and what opens each one |
 | `js/content.js` | Boosters, Blockprints, bosses, tokens and all their numbers |
 | `js/maps.js` | The eight boards: their shapes and twists |
 | `js/engine.js` | The rules, with no drawing in them |
@@ -79,7 +80,7 @@ Installed copies keep their own files, so **change `VERSION` in `sw.js` whenever
 | `js/title.js`, `js/screens.js` | The title screen and every other screen |
 | `js/art.js`, `js/fx.js` | The board, blocks, logo and effects, drawn in code |
 | `js/icons.js`, `js/looks.js`, `js/stickers.js` | Item pictures, the mascot, scenery and icons |
-| `img/` | The painted pictures. `img/blocks` is kept but not shown: the board and blocks are drawn |
+| `img/` | The painted pictures, with the champions' props in `img/props`. `img/blocks` is kept but not shown: the board and blocks are drawn |
 | `css/style.css`, `css/screens.css` | How everything looks and moves |
 | `js/champs.js`, `js/champ-view.js` | The map champions: their moves and words, and how a champion fight looks |
 | `js/music.js`, `js/arena.js` | Each champion's music and moving background, made in code |
