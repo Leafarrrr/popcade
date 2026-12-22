@@ -136,6 +136,7 @@ img.art { display: block; object-fit: contain; -webkit-user-select: none; user-s
 .tile.lent { filter: grayscale(1) brightness(.6); }
 .tile.lifted { z-index: 5; animation: none; }
 .badge { position: absolute; right: -5px; bottom: -5px; min-width: 24px; padding: 3px 6px 4px; border-radius: 9px; background: var(--ink); color: #fff; font: 400 12px/1 var(--display); text-align: center; box-shadow: 0 0 0 2px #fff; }
+.badge:empty { display: none; } /* a count with nothing to show yet */
 .tile.ready { animation: ready .9s ease-in-out infinite alternate; }
 @keyframes ready { to { transform: translateY(-3px) rotate(2deg); } }
 
@@ -654,6 +655,10 @@ img.art { display: block; object-fit: contain; -webkit-user-select: none; user-s
 .paper { position: relative; display: flex; flex-direction: column; gap: 14px; width: min(100%, 396px); min-height: 0; max-height: 100%; padding: 36px 15px 19px; border-radius: 30px; background: linear-gradient(#5183ff, #3048dc); box-shadow: 0 0 0 4px #fff, 0 0 0 7px var(--ink), 0 8px 0 7px var(--ink), inset 0 4px 0 rgba(255, 255, 255, .25); animation: paper .36s var(--bounce); }
 .paper.tall { height: min(100%, 660px); }
 .paper.still { animation: none; }
+/* A daily's picture, before it is shared: its room is kept while it is drawn */
+.cardpic { --h: min(42vh, 330px); flex: none; display: flex; justify-content: center; height: var(--h); }
+.cardpic.big { --h: min(58vh, 470px); }
+.cardpic img { display: block; flex: none; width: calc(var(--h) * 9 / 16); height: var(--h); border-radius: 16px; box-shadow: 0 0 0 2.5px var(--ink), 0 5px 0 2.5px var(--ink); animation: paper .36s var(--bounce); -webkit-touch-callout: default; }
 .paper:has(.wall, .blocks, .pat, .tip) { justify-self: center; }
 @keyframes paper { from { transform: translateY(46px) scale(.82); opacity: 0; } }
 .sign { position: absolute; left: 50%; top: -25px; z-index: 1; transform: translateX(-50%) rotate(-2deg); padding: 8px 22px 10px; border-radius: 15px; background: linear-gradient(#ffe765, #ffb81c); font-size: 27px; white-space: nowrap; box-shadow: 0 0 0 3px var(--ink), 0 4px 0 3px var(--ink), inset 0 3px 0 rgba(255, 255, 255, .7); }
