@@ -1199,6 +1199,7 @@ export class Play {
     const def = BOOSTER[this.run.boosters[i]];
     const go = (target) => this.act(() => E.useBooster(this.run, i, target));
     if (def.target === 'none') { if (!go()) sound.deny(); return; }
+    if (def.id === 'eraser') stickerImage('rubber'); // ready to draw by the time a block is picked
     const spots = new Set(def.target === 'shape' ? [] : this.map.cells.filter((k) => E.canUse(this.run, i, k)));
     this.ask(def, go, { i, spots });
   }
@@ -1698,7 +1699,7 @@ export class Play {
       if (clear.ms > 24 || beat % 2 === 0) sound.square(beat, v.combo >= FEVER ? Math.min(3, v.combo - FEVER + 1) : 0); // fever: up to 3 steps higher
       const land = () => this.setEq(e.points, e.boost, no, 0.1);
       const { points, boost } = this.goals;
-      fx.orb(x, y, ...points, { color: cell ? paintOf(cell.c).lite : '#fff', size: 17, done: land });
+      fx.orb(x, y, ...points, { color: cell ? paintOf(cell.c).lite : '#ffffff', size: 17, done: land });
       if (e.dBoost || e.times !== 1) fx.orb(x, y, ...boost, { color: '#ff6a6a', size: 21, life: 0.42, done: land });
       if (e.times !== 1) fx.label(x, y - 4, `×${Math.round(e.times * 100) / 100}`, { size: 24, colors: KIND.times });
       else if (e.dBoost) fx.label(x, y - 4, `+${e.dBoost}`, { size: 20, colors: KIND.boost });
@@ -1713,6 +1714,7 @@ export class Play {
     this.step(0, () => { this.link = this.chain++; });
     this.step(155, (fast) => {
       const no = ++this.eqNo;
+      this.syncBadge(e.uid); // a crown that spends what it saved up shows it
       if (fast) { this.setEq(e.points, e.boost, no); this.setCoins(e.coins); return; }
       const box = e.kind === 'points' ? this.node.points : this.node.boost;
       sound.tile(e.kind, Math.min(3 + this.link, 8));
@@ -1734,9 +1736,11 @@ export class Play {
 
   on_bonus(e) {
     const all = e.name === 'All clear';
+    const unit = e.unit || 'Boost'; // a Black Hole gives Points back
+    const pts = unit === 'Points';
     this.step(all ? 760 : 420, (fast) => {
       if (e.coins !== undefined) this.setCoins(e.coins);
-      this.setCall(e.name, `${e.text} Boost`);
+      this.setCall(e.name, `${e.text} ${unit}`);
       this.setEq(e.points, e.boost, undefined, 0.4);
       if (fast) return;
       const [x, y] = this.center();
@@ -1745,7 +1749,7 @@ export class Play {
         const h = Math.min(124, innerWidth * 0.3);
         this.fx.pic(x, y - 12, PIC.sweep, { height: h, life: 1.5, tilt: -0.05 });
         this.fx.label(x, y + h * 0.58, `${e.text} Boost`, { size: 26, colors: ['#ffe96a', '#ffb81c'], life: 1.35, rise: 6, wait: 200 });
-      } else this.fx.boom(x, y, `${e.name}!`, { sub: `${e.text} Boost`, color: '#ff4fa3', lite: '#ffc2e2', size: Math.min(50, innerWidth / 8.4), life: 1.25 });
+      } else this.fx.boom(x, y, `${e.name}!`, { sub: `${e.text} ${unit}`, color: pts ? '#7020cc' : '#ff4fa3', lite: pts ? '#cf95ff' : '#ffc2e2', size: Math.min(50, innerWidth / 8.4), life: 1.25 });
       if (!all) { sound.tile('times', 8); return; }
       this.party = performance.now() + 1300;
       this.fx.confetti(54);
@@ -1835,13 +1839,18 @@ export class Play {
     });
   }
 
+  /** Shows a crown's badge as it is now. */
+  syncBadge(uid) {
+    const tile = this.run.tiles.find((t) => t.uid === uid);
+    const node = tile && this.tileNode(uid);
+    const label = node && $('.badge', node);
+    if (label) label.textContent = TILE[tile.id].badge?.(tile, this.run) || '';
+  }
+
   on_tileup(e) {
     this.step(0, (fast) => {
-      const tile = this.run.tiles.find((t) => t.uid === e.uid);
-      const badge = tile && TILE[tile.id].badge?.(tile, this.run);
       const node = this.tileNode(e.uid);
-      const label = node && $('.badge', node);
-      if (label && badge) label.textContent = badge;
+      this.syncBadge(e.uid);
       if (!fast) move(node, [{ transform: 'none' }, { transform: 'rotate(-7deg) scale(1.1)' }, { transform: 'rotate(7deg) scale(1.1)' }, { transform: 'none' }], { duration: 260, easing: 'ease-in-out' });
     });
   }
@@ -1956,7 +1965,7 @@ export class Play {
         // Rings close in on the middle, then one bursts out.
         for (let k = 0; k < 3; k++) fx.ring(x, y, css * 3.2, css * 0.2, { width: 16, color: k % 2 ? '#cf95ff' : '#7020cc', life: 0.4, wait: k * 110 });
         fx.ring(x, y, css * 0.4, css * 4, { width: 22, color: '#fff', life: 0.45, wait: 380 });
-        fx.boom(x, y, e.word || 'Black Hole!', { color: '#7020cc', lite: '#cf95ff', size: Math.min(42, innerWidth / 8.6), life: 1, wait: 300 });
+        fx.boom(x, y, e.word || 'Black Hole!', { sub: e.gain ? `+${fmt(e.gain)} Points on your next clear` : '', color: '#7020cc', lite: '#cf95ff', size: Math.min(42, innerWidth / 8.6), life: e.gain ? 1.5 : 1, wait: 300 });
         sound.fly();
         setTimeout(() => { if (!this.root.hidden) { this.punch(9); sound.slam(1); buzz.go([40, 20, 60]); } }, 380);
         return;
@@ -2064,7 +2073,9 @@ export class Play {
       if (fast) return;
       const [x, y] = this.center();
       this.fx.flash(0.32, '#ff3b50');
-      this.fx.boom(x, y, 'Deal!', { sub: 'Every pattern +1 level', color: '#d61f45', lite: '#ff8a9e', size: Math.min(54, innerWidth / 7), life: 1.4 });
+      const ups = (e.ups || []).map((id) => PATTERN[id]?.name).filter(Boolean);
+      const sub = ups.length ? `${ups.join(', ')} +1 level` : 'Patterns +1 level';
+      this.fx.boom(x, y, 'Deal!', { sub, color: '#d61f45', lite: '#ff8a9e', size: Math.min(54, innerWidth / 7), life: 1.4 });
       const [bx, by] = middle(this.node.bin);
       this.fx.label(bx, by - 34, '−1 swap, every level', { size: 20, colors: ['#ffe3e7', '#ff8a9e'], life: 1.6, wait: 450 });
       move(this.node.bin, [0, -7, 7, -5, 4, 0].map((k) => ({ transform: `translateX(${k}px)` })), { duration: 360, delay: 450, easing: 'linear' });
@@ -2198,6 +2209,50 @@ export class Play {
       this.hold();
       this.fx.label(x, y - 20, 'Copied!', { size: 26, colors: ['#fff', '#b8ff9a'] });
       setTimeout(() => bump($('#bag'), 1.3, 300), 400);
+      sound.swap();
+    });
+  }
+
+  /** An Eraser rubs a block out of the tray: it shakes and fades under the eraser, then falls apart. */
+  on_erased(e) {
+    this.step(560, (fast) => {
+      const { view: v } = this;
+      v.tray[e.slot] = null;
+      v.left = this.run.level.deck.length;
+      this.paintHud();
+      if (fast) return;
+      const [x, y] = this.slotCenter(e.slot);
+      const size = this.traySize() / this.dpr;
+      const shape = SHAPES[e.piece.shape];
+      const art = square({ c: e.piece.color, g: e.piece.effect }, size * this.fx.dpr);
+      const rubber = stickerImage('rubber');
+      const reach = Math.max(shape.w, shape.h) * size * 0.45;
+      const big = Math.min(70, size * 2.8);
+      this.fx.add({
+        life: 0.52,
+        draw(g, t, p) {
+          const rub = Math.sin(p * Math.PI * 5);
+          g.save();
+          g.globalAlpha = Math.max(0, 1 - p * 1.3);
+          g.translate(x + rub * 2.5, y + p * 4);
+          g.scale(1 - 0.3 * p, 1 - 0.3 * p);
+          const [left, top] = [(-shape.w * size) / 2, (-shape.h * size) / 2];
+          for (const [r, c] of shape.cells) g.drawImage(art, left + c * size, top + r * size, size, size);
+          g.restore();
+          if (!rubber.complete || !rubber.naturalWidth) return;
+          g.globalAlpha = p > 0.82 ? (1 - p) / 0.18 : Math.min(1, p * 8);
+          g.translate(x + rub * reach, y - big * 0.2 - 5 * Math.abs(Math.cos(p * Math.PI * 5)));
+          g.rotate(-0.45 + 0.18 * rub);
+          g.drawImage(rubber, -big / 2, -big / 2, big, big);
+        },
+      }, true);
+      setTimeout(() => {
+        if (this.root.hidden) return;
+        this.fx.cubes(x, y, size * 1.5, e.piece.color, 10, 1.1);
+        this.fx.label(x, y - 30, 'Erased!', { size: 26, colors: ['#fff', '#ffb6da'] });
+        sound.splat();
+        buzz.go([12, 20, 30]);
+      }, 400);
       sound.swap();
     });
   }

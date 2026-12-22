@@ -7,7 +7,7 @@
 //   [p:..] points   [b:..] boost   [x:..] boost multiplier   [g:..] coins   [k:..] keyword
 
 // The version of the game, shown faintly in the settings. sw.js and package.json say the same.
-export const GAME_VERSION = '2.12.0';
+export const GAME_VERSION = '2.13.0';
 
 import { CHAMPS } from './champs.js';
 
@@ -25,7 +25,7 @@ export const BASE_POCKETS = 2;
 export const COMBO_GRACE = 2;      // misses in a row a combo survives
 export const MIN_BAG = 12;
 export const STAR_TIMES = 1.2;       // what a square popped on a star space does to the Boost
-export const LAST_STAGE = 7;
+export const LAST_STAGE = 6;        // a run is won at 6-3 (it was 7-3 before 2.13)
 export const ROUND_PAY = [5, 5, 8];
 export const POWER_COST = 8;
 
@@ -34,6 +34,7 @@ export const levelName = (stage, round) => `${stage}-${round + 1}`;
 
 // ---------------------------------------------------------------- goals
 
+// One more than LAST_STAGE: the first endless stage keeps the goal stage 7 had.
 const STAGE_GOAL = [800, 1950, 4000, 7600, 13800, 24000, 40000];
 const ROUND_GOAL = [1, 1.4, 1.9];
 
@@ -105,21 +106,38 @@ export const BOOSTERS = [
   { id: 'paint', name: 'Paint Bucket', cost: 3, w: 8, target: 'filled', ask: 'Tap a square. The whole board takes its color.', text: 'Turn every square on the board into [k:one color].' },
   { id: 'copycat', name: 'Copycat', cost: 3, w: 8, target: 'shape', ask: 'Tap a block in your tray to copy.', text: 'Copy a block from your tray into your bag, [k:for good].' },
   { id: 'wand', name: 'Magic Wand', cost: 4, w: 8, target: 'shape', ask: 'Tap a block in your tray.', text: 'Give a block in your tray a random effect, [k:for good].' },
+  { id: 'eraser', name: 'Eraser', cost: 3, w: 8, target: 'shape', ask: 'Tap a block in your tray to erase.', text: 'Erase a block in your tray. It leaves your bag [k:for good], and a new one takes its place.' },
 ];
+
+/** A Black Hole gives back this many Points on your next clear for every square it swallows. */
+export const HOLE_POINTS = 30;
+/** A Gumdrop adds this many 1-square blocks to every tray. */
+export const GUMDROPS = 2;
+/** A Feather Duster doubles the Boost of a clear that leaves this many squares or fewer on the board. */
+export const DUST_LEFT = 10;
+/** Points a Chameleon saves for your next clear, for each square it changes color. */
+export const CHAMELEON_POINTS = 10;
+/** Dynamite's Cross gets this much more Boost. */
+export const BLAST_TIMES = 2;
+/** A Devil's Deal levels up this many of your most played patterns. */
+export const DEAL_PATTERNS = 3;
+/** Crowns that grow for good stop growing here: at +10 Boost, or +50 Points. */
+export const GROW_BOOST = 10;
+export const GROW_POINTS = 50;
 
 // Chaos boosters: only from Chaos Packs. Wilder than the others, and some bite back.
 // `area`: the size of the square a 'cell' booster reaches (3 when left out).
 export const CHAOS = [
   { id: 'coinflip', name: 'Coin Flip', cost: 4, w: 12, target: 'none', text: 'Flip a coin. Heads: your score this level [x:\u00d72]. Tails: it is [k:cut in half].' },
-  { id: 'blackhole', name: 'Black Hole', cost: 4, w: 10, target: 'cell', area: 5, ask: 'Tap where the black hole opens.', text: 'Swallow every square in a [k:5\u00d75] area. No score, and a [k:stone] is left where you tapped.' },
+  { id: 'blackhole', name: 'Black Hole', cost: 4, w: 10, target: 'cell', area: 5, ask: 'Tap where the black hole opens.', text: `Swallow every square in a [k:5\u00d75] area. Your next clear gets [p:+${HOLE_POINTS} Points] for each one. A [k:stone] is left where you tapped.` },
   { id: 'gravity', name: 'Gravity', cost: 4, w: 9, target: 'none', text: 'Every square on the board [k:falls] to the bottom. Full lines pop and score.' },
   { id: 'jackpot', name: 'Jackpot', cost: 4, w: 12, target: 'none', text: 'Win [g:12 coins] right now, but [k:lose 1 tray] this level.' },
-  { id: 'devil', name: 'Devil\u2019s Deal', cost: 4, w: 6, target: 'none', text: '[k:Every pattern] goes up a level, but you get [k:1 fewer swap] every level for the rest of the run.' },
+  { id: 'devil', name: 'Devil\u2019s Deal', cost: 4, w: 6, target: 'none', text: `[k:Your ${DEAL_PATTERNS} most played patterns] go up a level, but you get [k:1 fewer swap] every level for the rest of the run, so you need one to give.` },
   { id: 'shrink', name: 'Shrink Ray', cost: 4, w: 10, target: 'none', text: 'Every block in your tray shrinks to [k:one square], just for this tray.' },
   { id: 'sacrifice', name: 'Sacrifice', cost: 4, w: 6, target: 'none', text: 'Destroy a [k:random crown] on your shelf, and get a random [k:Tower] crown in its place.' },
   { id: 'overtime', name: 'Overtime', cost: 4, w: 10, target: 'none', text: '[k:+3 trays] this level, but the goal goes [k:up by a quarter].' },
   { id: 'midas', name: 'Midas Touch', cost: 4, w: 8, target: 'none', text: 'Every plain square on the board turns to [k:Gem] ([p:+15 Points] each), but you lose [k:all your swaps] this level.' },
-  { id: 'dynamite', name: 'Dynamite', cost: 4, w: 10, target: 'cell', ask: 'Tap where the dynamite goes.', text: 'Blow up a whole [k:row and column], scored as a Cross. Your [k:combo resets] first.' },
+  { id: 'dynamite', name: 'Dynamite', cost: 4, w: 10, target: 'cell', ask: 'Tap where the dynamite goes.', text: `Blow up a whole [k:row and column], scored as a Cross with [x:\u00d7${BLAST_TIMES} Boost]. Then your [k:combo resets].` },
 ];
 export const CHAOS_IDS = new Set(CHAOS.map((c) => c.id));
 /** Every single-use thing that sits in a booster slot, chaos ones included. */

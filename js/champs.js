@@ -1,4 +1,4 @@
-// The champions: every map has a boss of its own for the last fight of a run, 7-3. A champion brings more
+// The champions: every map has a boss of its own for the last fight of a run, 6-3. A champion brings more
 // moves with each token the run is played with, and the moves stack: one with the White Token, three with
 // the Green, five with the Purple and all seven with the Black. With the Gold Token someone else takes the
 // fight. The rules are in engine.js, and how many moves each token brings is in content.js (TOKENS).
@@ -61,6 +61,8 @@ export const CHAMPS = [
 ];
 export const CHAMP = Object.fromEntries(CHAMPS.map((c) => [c.id, c]));
 export const CHAMP_OF_MAP = Object.fromEntries(CHAMPS.map((c) => [c.map, c]));
+/** The champion of a map, as the end screen names it: "Block King", "Sweetheart". */
+export const champName = (map) => (CHAMP_OF_MAP[map] || CHAMP_OF_MAP.classic).name.replace(/^The /, '');
 
 /** What each move is called, what it does, and what the champion shouts when it does it. */
 export const MOVES = {

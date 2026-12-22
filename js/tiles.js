@@ -32,8 +32,9 @@
 //
 // Text markup: [p:..] points  [b:..] boost  [x:..] boost multiplier  [g:..] coins  [k:..] keyword
 
-import { ALL_COLORS, BLUE, GREEN, PURPLE, RED, YELLOW, fmtTimes } from './content.js';
+import { ALL_COLORS, BLUE, CHAMELEON_POINTS, DUST_LEFT, GREEN, GROW_BOOST, GROW_POINTS, GUMDROPS, PURPLE, RED, YELLOW, fmtTimes } from './content.js';
 import { MAP } from './maps.js';
+import { SHAPES } from './shapes.js';
 
 const byId = (list) => Object.fromEntries(list.map((x) => [x.id, x]));
 
@@ -75,8 +76,17 @@ export const BUILD = byId(BUILDS);
 const x = (n) => `\u00d7${fmtTimes(n)}`;
 const plus = (n) => `+${n}`;
 /** "Now +12 Boost" for crowns that grow. */
+/** The small blocks in your bag (3 squares or fewer), not counting ones that only last a tray. */
+const smallInBag = (run) => run.bag.filter((p) => !p.temp && SHAPES[p.shape]?.size <= 3).length;
+/** How many different builds the crowns besides `me` belong to (a crown lent to a boss doesn't count). */
+const buildsBesides = (run, me) => new Set(run.tiles.filter((t) => t.uid !== me?.uid && !t.lent).flatMap((t) => TILE[t.id]?.builds || [])).size;
+/** Purple squares a Grape Pop needs for a booster. */
+const GRAPES = 6;
 const nowBoost = (me) => (me?.n ? ` Now [b:+${me.n} Boost].` : '');
 const nowPoints = (me) => (me?.n ? ` Now [p:+${me.n} Points].` : '');
+/** Crowns that grow for good stop at a cap: "Up to +10 Boost. Now +6 Boost.", then "Maxed out at +10 Boost." */
+const grownBoost = (me) => (me?.n >= GROW_BOOST ? ` Maxed out at [b:+${GROW_BOOST} Boost].` : ` Up to [b:+${GROW_BOOST} Boost].${nowBoost(me)}`);
+const grownPoints = (me) => (me?.n >= GROW_POINTS ? ` Maxed out at [p:+${GROW_POINTS} Points].` : ` Up to [p:+${GROW_POINTS} Points].${nowPoints(me)}`);
 const playing = (run) => !!run && run.phase === 'play' && !!run.level;
 /** How full the board is, from 0 to 1. */
 const fullness = (run) => run.level.board.filter(Boolean).length / (MAP[run.map] || MAP.classic).cells.length;
@@ -98,7 +108,7 @@ export const TILES = [
     score: (c) => c.combo > 0 && c.points(10 * c.combo),
   },
   {
-    id: 'peashooter', name: 'Pea Shooter', tier: B, builds: ['streak'],
+    id: 'peashooter', name: 'Pea Shooter', tier: S, builds: ['streak'],
     text: () => 'Single lines get [b:+8 Boost].',
     score: (c) => c.pattern === 'single' && c.boost(8),
   },
@@ -119,16 +129,16 @@ export const TILES = [
     text: () => 'A lost combo drops to half instead of zero, and carries into the next level.',
   },
   {
-    id: 'metronome', name: 'Metronome', tier: S, builds: ['streak'], n: 0, grows: true,
-    text: (me) => `Gains [b:+2 Boost] for good each time your combo reaches 5.${nowBoost(me)}`,
+    id: 'metronome', name: 'Metronome', tier: S, builds: ['streak'], n: 0, grows: true, cap: GROW_BOOST,
+    text: (me) => `Gains [b:+2 Boost] for good each time your combo reaches 5.${grownBoost(me)}`,
     badge: (me) => plus(me.n),
     score: (c, me) => { if (c.combo === 5) me.n += 2; if (me.n) c.boost(me.n); },
   },
   {
     id: 'tally', name: 'Tally Counter', tier: S, builds: ['streak'],
-    text: () => '[b:+2 Boost] on every clear for each clear you have made this level.',
-    badge: (me, run) => (playing(run) ? plus(2 * run.level.clears) : ''),
-    score: (c) => c.boost(2 * c.f.clears),
+    text: () => '[b:+1 Boost] on every clear for each clear you have made this level.',
+    badge: (me, run) => (playing(run) ? plus(run.level.clears) : ''),
+    score: (c) => c.boost(c.f.clears),
   },
   {
     id: 'rocket', name: 'Bottle Rocket', tier: T, builds: ['streak'],
@@ -177,14 +187,14 @@ export const TILES = [
     endTray: (api, me) => api.fillGap(me),
   },
   {
-    id: 'trophy', name: 'Trophy', tier: S, builds: ['bigpop'], n: 0, grows: true,
-    text: (me) => `Gains [b:+3 Boost] for good each time you clear 3 or more lines at once.${nowBoost(me)}`,
+    id: 'trophy', name: 'Trophy', tier: S, builds: ['bigpop'], n: 0, grows: true, cap: GROW_BOOST,
+    text: (me) => `Gains [b:+3 Boost] for good each time you clear 3 or more lines at once.${grownBoost(me)}`,
     badge: (me) => plus(me.n),
     score: (c, me) => { if (c.lines >= 3) me.n += 3; if (me.n) c.boost(me.n); },
   },
   {
     id: 'duster', name: 'Feather Duster', tier: S, builds: ['bigpop'], helps: 'coins',
-    text: () => 'All Clears give [x:\u00d73 Boost] instead of \u00d72, and pay [g:3 coins].',
+    text: () => `Clears that leave [k:${DUST_LEFT} squares or fewer] on the board get [x:\u00d72 Boost]. All Clears get [x:\u00d73] instead of \u00d72, and pay [g:3 coins].`,
   },
   {
     id: 'kaleido', name: 'Kaleidoscope', tier: T, builds: ['bigpop'],
@@ -228,8 +238,8 @@ export const TILES = [
     endTray: (api, me) => api.grow(me, GREEN),
   },
   {
-    id: 'cooker', name: 'Pressure Cooker', tier: S, builds: ['brink'], n: 0, grows: true,
-    text: (me) => `Gains [b:+1 Boost] for good after each tray that ends with the board two-thirds full.${nowBoost(me)}`,
+    id: 'cooker', name: 'Pressure Cooker', tier: S, builds: ['brink'], n: 0, grows: true, cap: GROW_BOOST,
+    text: (me) => `Gains [b:+1 Boost] for good after each tray that ends with the board two-thirds full.${grownBoost(me)}`,
     badge: (me) => plus(me.n),
     endTray: (api, me) => { if (api.fullness() >= 2 / 3) api.grew(me, 1); },
     score: (c, me) => me.n > 0 && c.boost(me.n),
@@ -241,8 +251,8 @@ export const TILES = [
     score: (c) => c.before >= 0.75 * c.cells && c.times(2),
   },
   {
-    id: 'balloon', name: 'Big Balloon', tier: S, builds: ['brink'], n: 0, grows: true,
-    text: (me) => `Gains [p:+8 Points] for good with each miss. Pops if a clear empties the board.${nowPoints(me)}`,
+    id: 'balloon', name: 'Big Balloon', tier: S, builds: ['brink'], n: 0, grows: true, cap: GROW_POINTS,
+    text: (me) => `Gains [p:+8 Points] for good with each miss. Pops if a clear empties the board.${grownPoints(me)}`,
     badge: (me) => plus(me.n),
     miss: (me) => { me.n += 8; },
     score: (c, me) => { if (me.n) c.points(me.n); if (c.remaining === 0) c.lose(me, 'popped'); },
@@ -283,8 +293,8 @@ export const TILES = [
     },
   },
   {
-    id: 'limepop', name: 'Lime Pop', tier: B, builds: ['paint'], n: 0, grows: true,
-    text: (me) => `Gains [p:+2 Points] for good for each green square you clear.${nowPoints(me)}`,
+    id: 'limepop', name: 'Lime Pop', tier: B, builds: ['paint'], n: 0, grows: true, cap: GROW_POINTS,
+    text: (me) => `Gains [p:+2 Points] for good for each green square you clear.${grownPoints(me)}`,
     badge: (me) => plus(me.n),
     square: (s, c, me) => { if (c.is(s, GREEN)) me.n += 2; return null; },
     score: (c, me) => me.n > 0 && c.points(me.n),
@@ -296,10 +306,10 @@ export const TILES = [
   },
   {
     id: 'grapepop', name: 'Grape Pop', tier: B, builds: ['paint'], helps: 'toolbox', n: 0,
-    text: (me) => `Every 12 purple squares you clear give a random [k:booster], if there is room. ${me?.n ?? 0} of 12 so far.`,
-    badge: (me) => `${me.n}/12`,
-    square: (s, c, me) => { if (c.is(s, PURPLE) && me.n < 12) me.n++; return null; },
-    score: (c, me) => { if (me.n >= 12 && c.gift(me)) me.n = 0; },
+    text: (me) => `Every ${GRAPES} purple squares you clear give a random [k:booster], if there is room. ${Math.min(me?.n ?? 0, GRAPES)} of ${GRAPES} so far.`,
+    badge: (me) => `${Math.min(me.n, GRAPES)}/${GRAPES}`,
+    square: (s, c, me) => { if (c.is(s, PURPLE) && me.n < GRAPES) me.n++; return null; },
+    score: (c, me) => { if (me.n >= GRAPES && c.gift(me)) me.n = 0; },
   },
   {
     id: 'brush', name: 'Paint Brush', tier: B, builds: ['paint'],
@@ -318,8 +328,11 @@ export const TILES = [
     endLevel: (run, me, api) => api.dye(me, 2),
   },
   {
-    id: 'chameleon', name: 'Chameleon', tier: S, builds: ['paint'],
-    text: () => 'After each clear, squares touching the cleared lines take their most common color.',
+    id: 'chameleon', name: 'Chameleon', tier: S, builds: ['paint'], n: 0,
+    text: () => `After each clear, squares touching the cleared lines take their most common color. Each square it changes gives your next clear [p:+${CHAMELEON_POINTS} Points].`,
+    badge: (me) => (me.n ? plus(me.n) : ''),
+    ready: (me) => me.n > 0,
+    score: (c, me) => { if (me.n) { c.points(me.n); me.n = 0; } },
   },
   {
     id: 'spraycan', name: 'Spray Can', tier: T, builds: ['paint'],
@@ -390,22 +403,24 @@ export const TILES = [
   // ================================================ Tiny: lots of small blocks
   {
     id: 'marbles', name: 'Marbles', tier: B, builds: ['tiny'],
-    text: () => '[b:+8 Boost] when a block of 3 squares or fewer makes the clear.',
-    score: (c) => c.size > 0 && c.size <= 3 && c.boost(8),
+    text: () => '[b:+12 Boost] when a block of 3 squares or fewer makes the clear.',
+    score: (c) => c.size > 0 && c.size <= 3 && c.boost(12),
   },
   {
     id: 'jellybeans', name: 'Jellybeans', tier: B, builds: ['tiny'],
-    text: () => '[p:+5 Points] on every clear for each block of 3 squares or fewer you placed this level.',
-    badge: (me, run) => (playing(run) && run.level.small ? plus(5 * run.level.small) : ''),
-    score: (c) => c.f.small > 0 && c.points(5 * c.f.small),
+    text: () => '[p:+8 Points] on every clear for each block of 3 squares or fewer you placed this level.',
+    badge: (me, run) => (playing(run) && run.level.small ? plus(8 * run.level.small) : ''),
+    score: (c) => c.f.small > 0 && c.points(8 * c.f.small),
   },
   {
     id: 'antfarm', name: 'Ant Farm', tier: B, builds: ['tiny'],
-    text: () => 'Block Packs show [k:1 more], and every block in them has 3 squares or fewer.',
+    text: () => '[p:+3 Points] on every clear for each block of 3 squares or fewer in your bag. Block Packs show [k:1 more], and only small ones.',
+    badge: (me, run) => (run ? plus(3 * smallInBag(run)) : ''),
+    score: (c) => { const n = smallInBag(c.run); return n > 0 && c.points(3 * n); },
   },
   {
     id: 'gumdrop', name: 'Gumdrop', tier: S, builds: ['tiny'],
-    text: () => 'Every tray comes with a bonus [k:1-square block].',
+    text: () => `Every tray comes with [k:${GUMDROPS} bonus 1-square blocks].`,
   },
   {
     id: 'lunchbox', name: 'Lunchbox', tier: S, builds: ['tiny'],
@@ -414,28 +429,28 @@ export const TILES = [
   },
   {
     id: 'boomerang', name: 'Boomerang', tier: S, builds: ['tiny'], helps: 'juggle',
-    text: () => 'A corner block that makes a clear [k:comes back] in your next tray.',
+    text: () => 'A corner block that makes a clear [k:comes back] in your next tray, as a bonus block.',
   },
   {
     id: 'tweezers', name: 'Tweezers', tier: S, builds: ['tiny'], helps: 'juggle',
-    text: () => 'Once per level, tap this crown to turn a block in your tray into a [k:1-square block].',
-    ready: (me, run) => playing(run) && me.used !== run.stats.levels,
+    text: () => 'Once per tray, tap this crown to turn a block in your tray into a [k:1-square block].',
+    ready: (me, run) => playing(run) && me.used !== run.stats.levels * 100 + run.level.trayNo,
     tap: { word: 'Pick a block', target: 'shape', when: 'play' },
   },
   {
     id: 'mousetrap', name: 'Mouse Trap', tier: T, builds: ['tiny'],
-    text: () => '[x:\u00d73 Boost] when a block of 1 or 2 squares makes the clear.',
-    score: (c) => c.size > 0 && c.size <= 2 && c.times(3),
+    text: () => '[x:\u00d73 Boost] when a block of 3 squares or fewer makes the clear.',
+    score: (c) => c.size > 0 && c.size <= 3 && c.times(3),
   },
   {
     id: 'abacus', name: 'Abacus', tier: T, builds: ['tiny'],
-    text: () => '[x:\u00d71 Boost], plus 0.2 for each 1-square block you placed this level.',
-    badge: (me, run) => (playing(run) && run.level.dots ? x(1 + 0.2 * run.level.dots) : ''),
-    score: (c) => c.f.dots > 0 && c.times(1 + 0.2 * c.f.dots),
+    text: () => '[x:\u00d71 Boost], plus 0.15 for each block of 3 squares or fewer you placed this level.',
+    badge: (me, run) => (playing(run) && run.level.small ? x(1 + 0.15 * run.level.small) : ''),
+    score: (c) => c.f.small > 0 && c.times(1 + 0.15 * c.f.small),
   },
   {
     id: 'matryoshka', name: 'Matryoshka', tier: M, builds: ['tiny'],
-    text: () => 'Placing a block of 2 squares or fewer puts a [k:new block] in its place in the tray.',
+    text: () => 'Placing a block of 3 squares or fewer puts a [k:new block] in its place in the tray. Each slot refills once a tray.',
   },
 
   // ================================================ Heavy: big blocks, big clears
@@ -463,8 +478,8 @@ export const TILES = [
     text: () => 'Squares of the block that made the clear [k:score twice].',
   },
   {
-    id: 'piledriver', name: 'Pile Driver', tier: S, builds: ['heavy'], n: 0, grows: true,
-    text: (me) => `Gains [b:+1 Boost] for good each time a block of 6 squares or more makes a clear.${nowBoost(me)}`,
+    id: 'piledriver', name: 'Pile Driver', tier: S, builds: ['heavy'], n: 0, grows: true, cap: GROW_BOOST,
+    text: (me) => `Gains [b:+1 Boost] for good each time a block of 6 squares or more makes a clear.${grownBoost(me)}`,
     badge: (me) => plus(me.n),
     score: (c, me) => { if (c.size >= 6) me.n += 1; if (me.n) c.boost(me.n); },
   },
@@ -494,7 +509,7 @@ export const TILES = [
     square: (s, c) => c.map.edge.has(s.i) && { points: 8 },
   },
   {
-    id: 'pinball', name: 'Pinball Bumpers', tier: B, builds: ['spots'],
+    id: 'pinball', name: 'Pinball Bumpers', tier: S, builds: ['spots'],
     text: () => 'Squares cleared in a corner of the board give [p:+40 Points] and [b:+5 Boost].',
     square: (s, c) => c.map.corner.has(s.i) && { points: 40, boost: 5 },
   },
@@ -522,8 +537,8 @@ export const TILES = [
     text: () => 'Star spaces give [x:\u00d71.5 Boost] instead of \u00d71.2.',
   },
   {
-    id: 'hulahoop', name: 'Hula Hoop', tier: S, builds: ['spots'], n: 0, grows: true,
-    text: (me) => `Gains [b:+2 Boost] for good for each edge row or column you clear.${nowBoost(me)}`,
+    id: 'hulahoop', name: 'Hula Hoop', tier: S, builds: ['spots'], n: 0, grows: true, cap: GROW_BOOST,
+    text: (me) => `Gains [b:+2 Boost] for good for each edge row or column you clear.${grownBoost(me)}`,
     badge: (me) => plus(me.n),
     score: (c, me) => { me.n += 2 * c.edge; if (me.n) c.boost(me.n); },
   },
@@ -596,8 +611,8 @@ export const TILES = [
     mods: { swaps: 3 },
   },
   {
-    id: 'recycler', name: 'Recycle Bin', tier: B, builds: ['juggle'], n: 0, grows: true,
-    text: (me) => `Gains [p:+10 Points] for good each time you swap a block.${nowPoints(me)}`,
+    id: 'recycler', name: 'Recycle Bin', tier: B, builds: ['juggle'], n: 0, grows: true, cap: GROW_POINTS,
+    text: (me) => `Gains [p:+10 Points] for good each time you swap a block.${grownPoints(me)}`,
     badge: (me) => plus(me.n),
     swap: (me) => { me.n += 10; },
     score: (c, me) => me.n > 0 && c.points(me.n),
@@ -683,8 +698,8 @@ export const TILES = [
     score: (c) => c.run.coins >= 2 && c.boost(Math.floor(c.run.coins / 2)),
   },
   {
-    id: 'cart', name: 'Shopping Cart', tier: S, builds: ['coins'], n: 0, grows: true,
-    text: (me) => `Gains [b:+1 Boost] for good for every 3 coins you spend in the shop.${nowBoost(me)}`,
+    id: 'cart', name: 'Shopping Cart', tier: S, builds: ['coins'], n: 0, grows: true, cap: GROW_BOOST,
+    text: (me) => `Gains [b:+1 Boost] for good for every 3 coins you spend in the shop.${grownBoost(me)}`,
     badge: (me) => plus(me.n),
     spent: (me, run, n) => { me.left = (me.left || 0) + n; me.n += Math.floor(me.left / 3); me.left %= 3; },
     score: (c, me) => me.n > 0 && c.boost(me.n),
@@ -740,8 +755,8 @@ export const TILES = [
     endLevel: (run, me, api) => api.gift(me),
   },
   {
-    id: 'album', name: 'Sticker Album', tier: S, builds: ['toolbox'], n: 0, grows: true,
-    text: (me) => `Gains [b:+2 Boost] for good each time you use a booster.${nowBoost(me)}`,
+    id: 'album', name: 'Sticker Album', tier: S, builds: ['toolbox'], n: 0, grows: true, cap: GROW_BOOST,
+    text: (me) => `Gains [b:+2 Boost] for good each time you use a booster.${grownBoost(me)}`,
     badge: (me) => plus(me.n),
     used: (me) => { me.n += 2; },
     score: (c, me) => me.n > 0 && c.boost(me.n),
@@ -768,7 +783,7 @@ export const TILES = [
 
   // ================================================ Tempo: the right moment
   {
-    id: 'sparkler', name: 'Sparkler', tier: B, builds: ['tempo'], n: 20,
+    id: 'sparkler', name: 'Sparkler', tier: S, builds: ['tempo'], n: 20,
     text: (me) => `[b:+${me?.n ?? 20} Boost] on every clear. Burns down by 4 each tray, and lights again every level.`,
     badge: (me) => plus(me.n),
     start: (run, me) => { me.n = 20; },
@@ -804,8 +819,8 @@ export const TILES = [
     score: (c) => c.f.trayMax - c.f.trayNo < 2 && c.times(2.5),
   },
   {
-    id: 'stopwatch', name: 'Stopwatch', tier: S, builds: ['tempo'], n: 0, grows: true,
-    text: (me) => `Gains [b:+2 Boost] for good each time you win a level with 3 or more trays to spare.${nowBoost(me)}`,
+    id: 'stopwatch', name: 'Stopwatch', tier: S, builds: ['tempo'], n: 0, grows: true, cap: GROW_BOOST,
+    text: (me) => `Gains [b:+2 Boost] for good each time you win a level with 3 or more trays to spare.${grownBoost(me)}`,
     badge: (me) => plus(me.n),
     endLevel: (run, me, api) => { if (api.spare() >= 3) api.grew(me, 2); },
     score: (c, me) => me.n > 0 && c.boost(me.n),
@@ -816,15 +831,15 @@ export const TILES = [
   },
   {
     id: 'racecar', name: 'Race Car', tier: T, builds: ['tempo'],
-    text: () => '[x:\u00d71 Boost], plus 0.3 for each tray left after this one.',
-    badge: (me, run) => (playing(run) && run.level.trayMax > run.level.trayNo ? x(1 + 0.3 * (run.level.trayMax - run.level.trayNo)) : ''),
-    score: (c) => c.f.trayMax > c.f.trayNo && c.times(1 + 0.3 * (c.f.trayMax - c.f.trayNo)),
+    text: () => '[x:\u00d71 Boost], plus 0.2 for each tray left after this one.',
+    badge: (me, run) => (playing(run) && run.level.trayMax > run.level.trayNo ? x(1 + 0.2 * (run.level.trayMax - run.level.trayNo)) : ''),
+    score: (c) => c.f.trayMax > c.f.trayNo && c.times(1 + 0.2 * (c.f.trayMax - c.f.trayNo)),
   },
   {
     id: 'cuckoo', name: 'Cuckoo Clock', tier: T, builds: ['tempo'],
-    text: () => '[x:\u00d71 Boost], plus 0.3 for each tray you already used this level.',
-    badge: (me, run) => (playing(run) && run.level.trayNo > 1 ? x(1 + 0.3 * (run.level.trayNo - 1)) : ''),
-    score: (c) => c.f.trayNo > 1 && c.times(1 + 0.3 * (c.f.trayNo - 1)),
+    text: () => '[x:\u00d71 Boost], plus 0.2 for each tray you already used this level.',
+    badge: (me, run) => (playing(run) && run.level.trayNo > 1 ? x(1 + 0.2 * (run.level.trayNo - 1)) : ''),
+    score: (c) => c.f.trayNo > 1 && c.times(1 + 0.2 * (c.f.trayNo - 1)),
   },
   {
     id: 'timemachine', name: 'Time Machine', tier: M, builds: ['tempo'],
@@ -840,7 +855,7 @@ export const TILES = [
     endStage: (run, me, api) => api.levelFavourite(me),
   },
   {
-    id: 'walkie', name: 'Walkie-Talkie', tier: B, builds: ['encore'],
+    id: 'walkie', name: 'Walkie-Talkie', tier: S, builds: ['encore'],
     text: () => '[b:+10 Boost] when a clear has the same pattern as the one before it.',
     score: (c) => c.f.prev === c.pattern && c.boost(10),
   },
@@ -858,8 +873,8 @@ export const TILES = [
     text: () => 'Every 8th time you play a pattern, it goes up [k:1 level].',
   },
   {
-    id: 'cassette', name: 'Cassette', tier: S, builds: ['encore'], n: 0, grows: true,
-    text: (me) => `Gains [b:+1 Boost] for good each time you play your most played pattern.${nowBoost(me)}`,
+    id: 'cassette', name: 'Cassette', tier: S, builds: ['encore'], n: 0, grows: true, cap: GROW_BOOST,
+    text: (me) => `Gains [b:+1 Boost] for good each time you play your most played pattern.${grownBoost(me)}`,
     badge: (me) => plus(me.n),
     score: (c, me) => { if (c.favourite()) me.n += 1; if (me.n) c.boost(me.n); },
   },
@@ -886,7 +901,7 @@ export const TILES = [
 
   // ================================================ Court: crowns for your other crowns
   {
-    id: 'papercrown', name: 'Paper Crown', tier: B, builds: ['court'],
+    id: 'papercrown', name: 'Paper Crown', tier: S, builds: ['court'],
     text: () => '[b:+2 Boost] for each crown on your shelf.',
     badge: (me, run) => (run ? plus(2 * run.tiles.filter((t) => !t.lent).length) : ''),
     score: (c) => c.boost(2 * c.run.tiles.filter((t) => !t.lent).length),
@@ -907,8 +922,8 @@ export const TILES = [
     text: () => 'Once per shop, [k:trade] one of your crowns for a random one of the same rarity.',
   },
   {
-    id: 'garagesale', name: 'Garage Sale', tier: S, builds: ['court'], helps: 'coins', n: 0, grows: true,
-    text: (me) => `Gains [b:+3 Boost] for good each time you sell a crown.${nowBoost(me)}`,
+    id: 'garagesale', name: 'Garage Sale', tier: S, builds: ['court'], helps: 'coins', n: 0, grows: true, cap: GROW_BOOST,
+    text: (me) => `Gains [b:+3 Boost] for good each time you sell a crown.${grownBoost(me)}`,
     badge: (me) => plus(me.n),
     sold: (me) => { me.n += 3; },
     score: (c, me) => me.n > 0 && c.boost(me.n),
@@ -1030,7 +1045,9 @@ export const TILES = [
   },
   {
     id: 'swiss', name: 'Swiss Army Knife', tier: S, builds: [], every: true,
-    text: () => 'Counts as [k:every build].',
+    text: () => '[b:+1 Boost] for each different build among your other crowns. Counts as [k:every build].',
+    badge: (me, run) => (run ? plus(buildsBesides(run, me)) : ''),
+    score: (c, me) => { const n = buildsBesides(c.run, me); return n > 0 && c.boost(n); },
   },
   {
     id: 'wishbone', name: 'Wishbone', tier: S, builds: [],
@@ -1046,8 +1063,8 @@ export const TILES = [
     score: (c) => c.f.glued > 0 && c.times(1 + 0.5 * c.f.glued),
   },
   {
-    id: 'slimejar', name: 'Slime Jar', tier: S, builds: ['brink'], n: 0, grows: true, boss: 'slimeball',
-    text: (me) => `After each tray a [k:slime square] drops onto the board. Gains [b:+3 Boost] for good for each slime square you clear.${nowBoost(me)}`,
+    id: 'slimejar', name: 'Slime Jar', tier: S, builds: ['brink'], n: 0, grows: true, cap: GROW_BOOST, boss: 'slimeball',
+    text: (me) => `After each tray a [k:slime square] drops onto the board. Gains [b:+3 Boost] for good for each slime square you clear.${grownBoost(me)}`,
     badge: (me) => plus(me.n),
     endTray: (api, me) => api.slime(me),
     score: (c, me) => {
@@ -1085,8 +1102,8 @@ export const TILES = [
     tap: { word: 'Spin', when: 'play' },
   },
   {
-    id: 'shades', name: 'Star Shades', tier: S, builds: ['bigpop'], n: 0, grows: true, boss: 'bigshot',
-    text: (me) => `Gains [b:+2 Boost] for good with each clear of 2 or more lines. A Single line takes it back to 0.${nowBoost(me)}`,
+    id: 'shades', name: 'Star Shades', tier: S, builds: ['bigpop'], n: 0, grows: true, cap: GROW_BOOST, boss: 'bigshot',
+    text: (me) => `Gains [b:+2 Boost] for good with each clear of 2 or more lines. A Single line takes it back to 0.${grownBoost(me)}`,
     badge: (me) => plus(me.n),
     score: (c, me) => {
       if (c.lines >= 2) me.n += 2;
@@ -1112,8 +1129,8 @@ export const TILES = [
     pay: () => 5,
   },
   {
-    id: 'tophat', name: 'Top Hat', tier: S, builds: ['coins'], n: 0, grows: true, boss: 'taxman',
-    text: (me) => `Every clear costs [g:1 coin] while you have one, and gives this crown [b:+2 Boost] for good.${nowBoost(me)}`,
+    id: 'tophat', name: 'Top Hat', tier: S, builds: ['coins'], n: 0, grows: true, cap: GROW_BOOST, boss: 'taxman',
+    text: (me) => `Every clear costs [g:1 coin] while you have one, and gives this crown [b:+2 Boost] for good.${grownBoost(me)}`,
     badge: (me) => plus(me.n),
     score: (c, me) => {
       if (c.run.coins > 0) { c.coin(-1); me.n += 2; }

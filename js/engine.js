@@ -10,8 +10,8 @@
 import { roll, rollInt, pick, shuffle, pickWeighted, hash, randomSeed } from './rng.js';
 import { SHAPES, SHAPE_IDS } from './shapes.js';
 import {
-  ALL_COLORS, BASE_POCKETS, BASE_SHELF, BASE_SWAPS, BASE_TRAYS, COLORS, PACK, PACKS, PACK_SIZE, PACK_SIZES, FINAL_BOSS, FINAL_PAIRS,
-  EFFECTS, LAST_STAGE, MIN_BAG, BOSS, BOSSES, PATTERN, PATTERNS, PATTERN_PRICE, POWER, POWERS, POWER_COST, ROUND_PAY,
+  ALL_COLORS, BASE_POCKETS, BASE_SHELF, BASE_SWAPS, BASE_TRAYS, COLORS, PACK, PACKS, PACK_SIZE, PACK_SIZES, FINAL_BOSS, FINAL_PAIRS, GUMDROPS, DUST_LEFT, CHAMELEON_POINTS,
+  EFFECTS, LAST_STAGE, MIN_BAG, HOLE_POINTS, BLAST_TIMES, DEAL_PATTERNS, BOSS, BOSSES, PATTERN, PATTERNS, PATTERN_PRICE, POWER, POWERS, POWER_COST, ROUND_PAY,
   COMBO_GRACE, BOOSTERS, BOOSTER, CHAOS, SHOP_CARDS, SQUARE_POINTS, STAR_TIMES, SHOP_LEAN, MONUMENT_CHANCE, HOLD_PRICE, HAUNTED, RED, BLUE,
   fmtTimes, patternFor, goalFor, movesWith, tokenSum,
 } from './content.js';
@@ -306,6 +306,7 @@ function each(run, ev, hook, ...args) {
     const was = me.n;
     def[hook](me, run, ...args);
     if (yolk) doubled(def, me, was);
+    topped(def, me);
     if (me.n !== was) ev?.push({ t: 'tileup', uid: me.uid });
   }
 }
@@ -315,15 +316,38 @@ function doubled(def, me, was) {
   if (def.grows && typeof was === 'number' && me.n > was) me.n += me.n - was;
 }
 
+/** A crown that grows for good stops at its cap (+10 Boost or +50 Points). */
+function topped(def, me) {
+  if (def.cap !== undefined && typeof me.n === 'number' && me.n > def.cap) me.n = def.cap;
+}
+
+/** Growing crowns saved above the caps are brought down to them. True if one was. */
+export function fitCrowns(run) {
+  let fixed = false;
+  for (const tile of run.tiles || []) {
+    for (const me of [tile, ...Object.values(tile.as || {})]) {
+      const def = TILE[me.id];
+      if (!def || def.cap === undefined || !(me.n > def.cap)) continue;
+      me.n = def.cap;
+      fixed = true;
+    }
+  }
+  return fixed;
+}
+
 /**
- * Double Yolk, while a crown scores: its counter goes up twice as far as the crown says, at once, so
- * what it gained counts in the same clear.
+ * While a growing crown scores, its counter is watched: with a Double Yolk it goes up twice as far as
+ * the crown says, and it never passes the crown's cap. Both happen at once, so they count in the same clear.
  */
-function yolked(def, me) {
-  if (!def.grows) return me;
+function yolked(def, me, yolk) {
+  if (!def.grows || (!yolk && def.cap === undefined)) return me;
   return new Proxy(me, {
     set(t, key, v) {
-      t[key] = key === 'n' && typeof v === 'number' && typeof t.n === 'number' && v > t.n ? t.n + 2 * (v - t.n) : v;
+      if (key === 'n' && typeof v === 'number' && typeof t.n === 'number' && v > t.n) {
+        if (yolk) v = t.n + 2 * (v - t.n);
+        if (def.cap !== undefined) v = Math.min(v, def.cap);
+      }
+      t[key] = v;
       return true;
     },
   });
@@ -369,12 +393,20 @@ function trayCount(run) {
   return Math.max(3, n);
 }
 
+/** Swaps each level before a boss's quirk or a Glue Pot takes them; below zero once Devil's Deals took them all. */
+function swapAllowance(run) {
+  // `curse`: one swap fewer for every Devil's Deal taken.
+  return BASE_SWAPS + (mapOf(run).swaps || 0) + tokenSum(run.difficulty, 'swaps') + 2 * power(run, 'swapper') + sumMods(run, 'swaps') - (run.curse || 0);
+}
+
 /** Swaps each level. `glue`: false to count the ones a Glue Pot takes away. */
 function swapCount(run, glue = true) {
   if (hasQuirk(run, 'sticky') || (glue && hasTile(run, 'gluepot'))) return 0;
-  // `curse`: one swap fewer for every Devil's Deal taken.
-  return Math.max(0, BASE_SWAPS + (mapOf(run).swaps || 0) + tokenSum(run.difficulty, 'swaps') + 2 * power(run, 'swapper') + sumMods(run, 'swaps') - (run.curse || 0));
+  return Math.max(0, swapAllowance(run));
 }
+
+/** A Devil's Deal needs a swap to give: once deals have taken them all, no more deals. */
+export const canDeal = (run) => swapAllowance(run) > 0;
 
 /** Blocks you must place before the next tray comes. */
 function handSize(run) {
@@ -627,24 +659,31 @@ function deal(run, ev) {
   }
   const hand = handSize(run);
   f.tray = [];
-  // A Boomerang's corner block comes back first.
-  if (f.back != null && pieceOf(run, f.back)) {
-    f.used = f.used.filter((id) => id !== f.back);
-    f.deck = f.deck.filter((id) => id !== f.back);
-    f.tray.push(f.back);
-  }
+  f.nested = [];
+  // A Boomerang's corner block comes back as a bonus block, on top of the usual ones.
+  const back = f.back != null && pieceOf(run, f.back) ? f.back : null;
   f.back = null;
+  if (back != null) {
+    f.used = f.used.filter((id) => id !== back);
+    f.deck = f.deck.filter((id) => id !== back);
+  }
   while (f.tray.length < hand + sumMods(run, 'deal')) {
     const id = drawShape(f, run);
     if (id == null) break;
     f.tray.push(id);
   }
   f.need = Math.min(hand, f.tray.length);
-  if (hasTile(run, 'gumdrop')) {
-    const dot = addShape(run, { shape: 'dot', color: pick(run, 'luck', mapOf(run).colors || ALL_COLORS), effect: null });
-    dot.temp = true;
-    f.tray.push(dot.id);
+  if (back != null) {
+    f.tray.push(back);
     f.need++;
+  }
+  if (hasTile(run, 'gumdrop')) {
+    for (let k = 0; k < GUMDROPS; k++) {
+      const dot = addShape(run, { shape: 'dot', color: pick(run, 'luck', mapOf(run).colors || ALL_COLORS), effect: null });
+      dot.temp = true;
+      f.tray.push(dot.id);
+      f.need++;
+    }
   }
   tintTray(run);
   f.step = 'place';
@@ -680,11 +719,13 @@ export function place(run, slot, r, c) {
   if (shape.size <= 3) f.small++;
   if (shape.size === 1) f.dots++;
   run.stats.placed++;
-  // Matryoshka: a block of 2 squares or fewer leaves a new one in its place.
-  const next = shape.size <= 2 && hasTile(run, 'matryoshka') ? drawShape(f, run) : null;
+  // Matryoshka: a block of 3 squares or fewer leaves a new one in its place, once per slot each tray.
+  const nest = shape.size <= 3 && hasTile(run, 'matryoshka') && !(f.nested || []).includes(slot);
+  const next = nest ? drawShape(f, run) : null;
   toss(run, piece.id);
   if (next != null) {
     f.tray[slot] = next;
+    (f.nested ||= []).push(slot);
     tintTray(run);
   } else f.need--;
   ev.push({ t: 'place', slot, cells, color, effect, crushed, wish });
@@ -1019,6 +1060,7 @@ function rewTray(run, ev) {
   f.board = back.board.map((cell) => cell && { ...cell });
   Object.assign(f, { score: back.score, combo: back.combo, grace: back.grace, misses: back.misses });
   f.tray = back.tray.map((id) => (ids.includes(id) ? id : null));
+  f.nested = [];
   f.need = Math.min(back.need, ids.length);
   f.step = 'place';
   tintTray(run);
@@ -1442,7 +1484,7 @@ const emptyCells = (run) => mapOf(run).cells.filter((i) => !run.level.board[i]);
 
 // ================================================================ the champions: the last fight of a run
 //
-// Every map has a champion of its own for 7-3, with one move for each token the run is played with
+// Every map has a champion of its own for the last fight (6-3), with one move for each token the run is played with
 // (see champs.js). A move that comes back every few trays is planned a tray ahead, so the screen can warn
 // about it, and no more than two of those land on the same tray. The moment the goal is reached,
 // everything a champion does stops, and whatever it took comes back.
@@ -2488,7 +2530,7 @@ function score(run, ev, src, rows, cols) {
         if (t.star) times *= starX;
         if (t.effect === 'lucky') for (let k = 0; k < effects; k++) if (clover || c.chance(1 / 3)) coin += 1;
         for (const [def, me] of perSquare) {
-          const got = def.square(t, c, yolk ? yolked(def, me) : me);
+          const got = def.square(t, c, yolked(def, me, yolk));
           if (!got) continue;
           dPoints += got.points || 0;
           dBoost += got.boost || 0;
@@ -2510,7 +2552,7 @@ function score(run, ev, src, rows, cols) {
   for (const [def, me] of crowns) {
     if (!def.score || !run.tiles.some((t) => t.uid === me.uid)) continue; // a crown can pop during this clear
     c.me = me;
-    def.score(c, yolk ? yolked(def, me) : me);
+    def.score(c, yolked(def, me, yolk));
   }
   c.me = null;
 
@@ -2520,6 +2562,9 @@ function score(run, ev, src, rows, cols) {
     if (duster) run.coins += 3;
     run.stats.sweeps = (run.stats.sweeps || 0) + 1;
     ev.push({ t: 'bonus', name: 'All clear', text: duster ? '×3' : '×2', points, boost, coins: run.coins });
+  } else if (remaining <= DUST_LEFT && has('duster')) {
+    boost *= 2;
+    ev.push({ t: 'bonus', name: 'Dusted', text: '×2', points, boost });
   }
   if (size >= 5 && has('gong')) {
     boost *= 2;
@@ -2529,6 +2574,16 @@ function score(run, ev, src, rows, cols) {
     f.doubled = false;
     boost *= 2;
     ev.push({ t: 'bonus', name: 'Double Up', text: '×2', points, boost });
+  }
+  // A Black Hole gives back what it swallowed.
+  if (f.pull) {
+    points += f.pull;
+    ev.push({ t: 'bonus', name: 'Black Hole', text: `+${f.pull}`, unit: 'Points', points, boost });
+    f.pull = 0;
+  }
+  if (src.times) {
+    boost *= src.times;
+    ev.push({ t: 'bonus', name: src.word, text: `×${src.times}`, points, boost });
   }
 
   // ---- score
@@ -2604,7 +2659,14 @@ function chameleon(run, ev, squares, removed) {
     return cell && cell.c >= 0 && !cell.k && cell.c !== top;
   });
   for (const i of cells) f.board[i].c = top;
-  if (cells.length) ev.push({ t: 'paint', cells, color: top, uid: uidOf(run, 'chameleon') });
+  if (!cells.length) return;
+  ev.push({ t: 'paint', cells, color: top, uid: uidOf(run, 'chameleon') });
+  // Each square it changes saves Points for the next clear.
+  const me = run.tiles.find((t) => t.id === 'chameleon');
+  if (me) {
+    me.n = (me.n || 0) + CHAMELEON_POINTS * cells.length;
+    ev.push({ t: 'tileup', uid: me.uid });
+  }
 }
 
 // ================================================================ crowns that act by themselves
@@ -2631,8 +2693,10 @@ function helperApi(run, ev, notes = null) {
     spare: () => Math.max(0, f.trayMax - f.trayNo),
     /** A crown's counter goes up for good: twice as far with a Double Yolk. */
     grew(me, n) {
+      const was = me.n;
       me.n = (me.n || 0) + n * (hasTile(run, 'yolk') ? 2 : 1);
-      ev.push({ t: 'tileup', uid: me.uid });
+      topped(TILE[me.id], me);
+      if (me.n !== was) ev.push({ t: 'tileup', uid: me.uid });
     },
     /** Slime Jar: a slime square drops into a random gap. */
     slime(me) {
@@ -2761,7 +2825,7 @@ function finish(run, ev) {
 
 // ================================================================ the last fight, against the clock
 //
-// Every 7-3 fight, a champion's or his, is against the clock instead of a count of trays: trays never run out, the
+// Every last fight (6-3), a champion's or his, is against the clock instead of a count of trays: trays never run out, the
 // goal is much bigger, and when the time is up the run is over. Being stuck costs a share of the goal instead of
 // the tray. The rules keep the time, but the screen runs it (tick): they never wait for anything.
 
@@ -2880,6 +2944,32 @@ export function goEndless(run) {
   if (run.phase !== 'victory') return null;
   openShop(run);
   return run.phase;
+}
+
+/**
+ * Runs were seven stages long before 2.13. A run saved on its way through the old stage 6 or 7 is fitted to six:
+ * stage 6 now ends with the map's champion, and a run already past that fight goes back to a shop right before it.
+ * True if the run was changed.
+ */
+export function fitRun(run) {
+  if (run.won || run.test || run.proto || run.stage < LAST_STAGE || run.phase === 'over' || run.phase === 'victory') return false;
+  const past = run.stage > LAST_STAGE || (run.round === 2 && run.phase === 'shop');
+  if (!past) {
+    if (run.boss?.champ) return false;
+    chooseBoss(run);
+    // Waiting for 6-3, or in it against the boss it had: it starts again, as the champion's fight.
+    if (run.round === 2 && run.phase !== 'cleared') prepare(run);
+    return true;
+  }
+  if (run.payout) {
+    run.coins += run.payout.total;
+    run.payout = null;
+  }
+  const shopping = run.phase === 'shop';
+  [run.stage, run.round] = [LAST_STAGE, 1];
+  chooseBoss(run);
+  if (!shopping) openShop(run);
+  return true;
 }
 
 // ================================================================ the shop
@@ -3129,7 +3219,7 @@ export function buyPower(run) {
   run.coins -= cost;
   offer.sold = true;
   spent(run, cost);
-  run.powers[offer.id] = power(run, offer.id) + 1;
+  run.powers[offer.id] = (run.powers[offer.id] || 0) + 1; // what was bought: a Thermos doubles power(), not this
   if (offer.id === 'allup') for (const p of PATTERNS) run.patterns[p.id]++;
   if (offer.id === 'belt') run.boosters.push(pickWeighted(run, 'shop', BOOSTERS).id);
   if (offer.id === 'window') addOffer(run);
@@ -3224,6 +3314,16 @@ export function smash(run, id) {
   spent(run, cost);
   run.bag = run.bag.filter((p) => p.id !== id);
   return 'ok';
+}
+
+/** The blocks in the bag for good: a Shrink Ray's squares and a Gumdrop's only last a tray. */
+export const bagSize = (run) => run.bag.filter((p) => !p.temp).length;
+
+/** An Eraser takes a block you could play, but never the bag below its smallest. A block that only lasts this tray can always go. */
+export function canErase(run, slot) {
+  const id = run.level?.tray[slot];
+  if (id == null || !canPlay(run, slot)) return false;
+  return !!pieceOf(run, id)?.temp || bagSize(run) > MIN_BAG;
 }
 
 // ---------------------------------------------------------------- packs
@@ -3363,6 +3463,7 @@ export function canUse(run, i, target) {
       case 'sacrifice': return activeTiles(run).length > 0 && rares(run).length > 0;
       case 'overtime': return !f.hit;
       case 'midas': return f.board.some(plain);
+      case 'devil': return canDeal(run);
       default: return true;
     }
   }
@@ -3370,9 +3471,9 @@ export function canUse(run, i, target) {
     if (def.target === 'filled') return f.board.some((cell) => cell && cell.c >= 0);
     if (def.target === 'empty' || def.target === 'row') return freeCells(run).length > 0;
     if (def.target === 'cell') return f.board.some(Boolean);
-    return f.tray.some((id, slot) => id != null && canPlay(run, slot));
+    return f.tray.some((id, slot) => id != null && (def.id === 'eraser' ? canErase(run, slot) : canPlay(run, slot)));
   }
-  if (def.target === 'shape') return canPlay(run, target);
+  if (def.target === 'shape') return def.id === 'eraser' ? canErase(run, target) : canPlay(run, target);
   if (!map.on[target]) return false;
   const shut = blocked(run); // a champion's squares can't be filled
   if (def.target === 'empty') return !f.board[target] && !shut.includes(target);
@@ -3523,6 +3624,22 @@ export function useBooster(run, i, target) {
       ev.push({ t: 'enchanted', slot: target, effect: piece.effect });
       break;
     }
+    case 'eraser': {
+      // Out of the tray and out of the bag. A new block takes its place, when there is one.
+      const id = f.tray[target];
+      untint(run, id);
+      const { shape, color, effect } = pieceOf(run, id);
+      run.bag = run.bag.filter((p) => p.id !== id);
+      const next = drawShape(f, run);
+      f.tray[target] = next;
+      ev.push({ t: 'erased', slot: target, piece: { shape, color, effect } });
+      if (next == null) f.need = Math.min(f.need, f.tray.filter((x) => x != null).length);
+      else {
+        tintTray(run);
+        ev.push({ t: 'refill', slot: target, id: next });
+      }
+      break;
+    }
 
     // ---- chaos
     case 'coinflip': {
@@ -3535,8 +3652,11 @@ export function useBooster(run, i, target) {
     }
     case 'blackhole': {
       const cells = area.filter((cell) => f.board[cell]);
+      // What it swallows comes back as Points on the next clear: real squares only, not stones or Player 2's.
+      const gain = HOLE_POINTS * cells.filter((cell) => f.board[cell].c >= 0 && !f.board[cell].k && !f.board[cell].p2).length;
       for (const cell of cells) f.board[cell] = null;
-      ev.push({ t: 'smash', cells, at: target, area: def.area, word: 'Black Hole!' });
+      f.pull = (f.pull || 0) + gain;
+      ev.push({ t: 'smash', cells, at: target, area: def.area, word: 'Black Hole!', gain, pull: f.pull });
       f.board[target] = { c: -1, g: null, k: 'stone', hp: 2, t: f.trayNo };
       sprout(f, ev, 'stone', [target]);
       break;
@@ -3555,12 +3675,16 @@ export function useBooster(run, i, target) {
       ev.push({ t: 'jackpot', gain: 12, coins: run.coins });
       addTrays(run, ev, -1);
       break;
-    case 'devil':
-      for (const p of PATTERNS) run.patterns[p.id]++;
+    case 'devil': {
+      // Your most played patterns go up a level; a tie goes to the one earlier in the list.
+      const plays = run.stats.plays;
+      const ups = PATTERNS.map((p) => p.id).sort((a, b) => (plays[b] || 0) - (plays[a] || 0)).slice(0, DEAL_PATTERNS);
+      for (const id of ups) run.patterns[id]++;
       run.curse = (run.curse || 0) + 1;
       f.swaps = Math.max(0, f.swaps - 1);
-      ev.push({ t: 'devil', swaps: f.swaps, curse: run.curse });
+      ev.push({ t: 'devil', swaps: f.swaps, curse: run.curse, ups });
       break;
+    }
     case 'shrink': {
       const slots = [];
       f.tray = f.tray.map((id, slot) => {
@@ -3596,12 +3720,12 @@ export function useBooster(run, i, target) {
       break;
     }
     case 'dynamite': {
-      const had = f.combo;
+      // The Cross scores with the combo you have, three times over. Then the combo is gone.
+      ev.push({ t: 'blast', at: target, cells: area });
+      score(run, ev, { cells: [target], times: BLAST_TIMES, word: 'Dynamite' }, [rowOf(target)], [colOf(target)]);
       f.combo = 0;
       f.grace = graceSize(run);
-      if (had) ev.push({ t: 'combo', combo: 0, grace: f.grace, lost: true });
-      ev.push({ t: 'blast', at: target, cells: area });
-      score(run, ev, { cells: [target] }, [rowOf(target)], [colOf(target)]);
+      ev.push({ t: 'combo', combo: 0, grace: f.grace, lost: true });
       break;
     }
     default:
@@ -3645,7 +3769,7 @@ export function canTap(run, uid) {
     case 'vending': return run.coins >= 4 && pocketsUsed(run) < pocketSize(run) ? def.tap : null;
     case 'brush': return me.used !== trayKey(run) && f.tray.some((id) => id != null) ? def.tap : null;
     case 'easel': return me.used !== run.stats.levels ? def.tap : null;
-    case 'tweezers': return me.used !== run.stats.levels && f.tray.some((id, slot) => canPlay(run, slot) && pieceOf(run, id).shape !== 'dot') ? def.tap : null;
+    case 'tweezers': return me.used !== trayKey(run) && f.tray.some((id, slot) => canPlay(run, slot) && pieceOf(run, id).shape !== 'dot') ? def.tap : null;
     case 'cubby': return me.held ? { word: 'Bring it back', when: 'play' } : f.tray.some((id, slot) => canPlay(run, slot)) ? def.tap : null;
     // Not while a champion is on the board: its guards, cages and naps stay where they are.
     case 'top': return me.used !== trayKey(run) && !f.champ ? def.tap : null;
@@ -3733,7 +3857,7 @@ export function tapTile(run, uid, target) {
       dot.temp = true;
       toss(run, piece.id);
       f.tray[target] = dot.id;
-      me.used = run.stats.levels;
+      me.used = trayKey(run);
       ev.push({ t: 'shrunk', slots: [target], tray: [...f.tray] });
       return ev;
     }

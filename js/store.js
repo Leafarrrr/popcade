@@ -1,6 +1,6 @@
 // What is kept on the phone: the run in progress, records, unlocks and settings.
-import { LAST_STAGE, fromEight, openTo } from './content.js';
-import { isValidSave } from './engine.js';
+import { fromEight, openTo } from './content.js';
+import { fitCrowns, fitRun, isValidSave } from './engine.js';
 import { MAP, MAPS } from './maps.js';
 
 const PREFIX = 'popcade.';
@@ -96,6 +96,9 @@ export function loadRun(slot) {
   if (!isValidSave(run)) return null;
   // Bullseye and Smiley were taken out in 2.7.1. Both were 8 by 8, so a run on one goes on, on the Classic board.
   if (!MAP[run.map]) run.map = 'classic';
+  // Before 2.13 runs were 7 stages long, and crowns that grow for good had no cap.
+  const stages = fitRun(run);
+  if (fitCrowns(run) || stages) write(slot, run);
   return run;
 }
 export const saveRun = (slot, run) => write(slot, run);
@@ -148,14 +151,18 @@ export function today() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-export function finishDaily(run) {
-  meta.daily = { [run.daily]: { stage: run.stage, round: run.round, won: run.won, best: run.stats.best } };
-  saveMeta();
+/** What a finished daily keeps: enough to draw its picture again later, to share (js/card.js). */
+export function dailyResult(run) {
+  const { stats: s, before = {} } = run;
+  const { score, goal } = run.level || { score: s.score, goal: s.score };
+  return {
+    stage: run.stage, round: run.round, won: !!run.won, best: s.best,
+    map: run.map, score, goal, lines: s.lines, sweeps: s.sweeps || 0, clock: !!run.level?.clock,
+    record: s.best > 0 && before.clear > 0 && s.best > before.clear,
+  };
 }
 
-/** A result to paste into a chat: one square per stage. */
-export function dailyText(date, result) {
-  const full = result.won ? LAST_STAGE : result.stage - 1;
-  const row = Array.from({ length: LAST_STAGE }, (_, i) => (i < full ? '\u{1F7E9}' : i === full ? '\u{1F7E5}' : '⬛')).join('');
-  return `Popcade daily ${date}\n${row}\nBest pop: ${result.best.toLocaleString('en-US')}`;
+export function finishDaily(run) {
+  meta.daily = { [run.daily]: dailyResult(run) };
+  saveMeta();
 }

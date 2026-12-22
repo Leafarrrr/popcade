@@ -2,10 +2,10 @@
 import * as E from './engine.js';
 import { PAINT, blockCanvas, mapCanvas, patternCanvas, square } from './art.js';
 import {
-  BOOSTER, BOSSES, BOSS_TALK, COLORS, EFFECT, FINAL_BOSS, GAME_VERSION, LAST_STAGE, PATTERNS, POWER, POWERS, TOKEN, TOKENS, levelName, tokenRules,
+  BOOSTER, BOSSES, BOSS_TALK, COLORS, EFFECT, FINAL_BOSS, GAME_VERSION, LAST_STAGE, MIN_BAG, PATTERNS, POWER, POWERS, TOKEN, TOKENS, levelName, tokenRules,
 } from './content.js';
 import * as C from './champ-view.js';
-import { CHAMPS } from './champs.js';
+import { CHAMPS, champName } from './champs.js';
 import * as D from './demo.js';
 import * as music from './music.js';
 import { FEAT, FEATS, FEAT_GROUPS, earned } from './feats.js';
@@ -15,7 +15,8 @@ import { art, bigStar, boardPreview, cloud, hands, iconPic, island, mapBadge, ma
 import { MAP, MAPS } from './maps.js';
 import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
-import { SPEEDS, dailyText, eraseAll, isOpen, loadRun, meta, saveMeta, today, topToken } from './store.js';
+import { SPEEDS, dailyResult, eraseAll, isOpen, loadRun, meta, saveMeta, today, topToken } from './store.js';
+import { cardFile, cardText, link } from './card.js';
 import { BUILDS, TILE, TILES } from './tiles.js';
 import { $, $$, bossName, bump, buildTags, chip, closeCover, closeSheet, coverOpen, fmt, fmtBoost, middle, move, openCover, openSheet, plural, toast, words } from './ui.js';
 import { isLocked, lockText } from './unlocks.js';
@@ -48,15 +49,91 @@ function confirm(title, text, yes, then, back = () => {}) {
 }
 
 export function dailyDone(app, date, result) {
-  openSheet('Daily done', `<p class="lead">${result.won ? 'You beat the Block King!' : `You got to level ${when(result)}.`} Your best pop was <b>${fmt(result.best)}</b>.<br>A new one starts at midnight.</p>
-    <button class="candy go" data-do="share">${icon('share')}<span>Share</span></button>`, { onDismiss: () => {}, actions: { share: () => share(dailyText(date, result)) } });
+  const share = dailyShare(date, result);
+  const paper = openSheet('Daily done', `<p class="lead">${result.won ? 'You beat the Block King!' : `You got to level ${when(result)}.`} Your best pop was <b>${fmt(result.best)}</b>.<br>A new one starts at midnight.</p>
+    <div class="cardpic"></div>
+    <button class="candy go" data-do="share">${icon('share')}<span>Share</span></button>`, { onDismiss: () => {}, actions: { share } });
+  // The picture that gets shared, shown here as soon as it is drawn.
+  share.made().then((pic) => {
+    const box = $('.cardpic', paper);
+    if (pic && box?.isConnected) box.innerHTML = `<img src="${pic.url}" alt="Your daily, as a picture">`;
+  });
 }
 
-async function share(text) {
-  const full = `${text}\n${location.origin}${location.pathname}`;
+/**
+ * The Share button of a finished daily: the end screen as a picture (js/card.js). It is drawn `wait` ms after the
+ * button shows, so a tap can hand it to the share sheet at once: an iPhone only opens that straight from a tap.
+ */
+function dailyShare(date, result, wait = 0, on = '') {
+  let pic = null;
+  let job = null;
+  const made = () => (job ||= cardFile(date, result).then((p) => (pic = p), () => null));
+  // Drawn ahead only while its screen is still up (`on`: the class of that cover).
+  const timer = setTimeout(() => { if (!on || (coverOpen() && $('#cover').classList.contains(on))) made(); }, wait);
+  const go = async () => {
+    clearTimeout(timer);
+    const text = `${cardText(date, result)}\n${link()}`;
+    const ready = pic || await made();
+    if (ready && navigator.canShare?.({ files: [ready.file] })) {
+      try {
+        await navigator.share({ files: [ready.file], text });
+        return;
+      } catch (err) {
+        if (err.name === 'AbortError') return;
+      }
+    }
+    if (ready) showCard(ready, text);
+    else shareText(text);
+  };
+  go.made = made;
+  return go;
+}
+
+/**
+ * The picture, when the share sheet couldn't take it straight away: Share tries the share sheet again (it can
+ * take the picture now that it is drawn, or else the words), and Save and Copy work everywhere else.
+ */
+function showCard(pic, text) {
+  const save = () => {
+    const a = Object.assign(document.createElement('a'), { href: pic.url, download: pic.file.name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+  };
+  const send = async () => {
+    const files = navigator.canShare?.({ files: [pic.file] }) ? [pic.file] : undefined;
+    try {
+      await navigator.share(files ? { files, text } : { text });
+    } catch (err) {
+      if (err.name !== 'AbortError') toast('Sharing did not work here.');
+    }
+  };
+  const both = `<div class="duo"><button class="candy ${navigator.share ? 'blue' : 'go'}" data-do="save"><span>Save picture</span></button><button class="candy blue" data-do="copy"><span>Copy picture</span></button></div>`;
+  openSheet('Share your Daily', `<div class="cardpic big"><img src="${pic.url}" alt="Your daily, as a picture"></div>
+    ${navigator.share ? `<button class="candy go" data-do="send">${icon('share')}<span>Share</span></button>` : ''}${both}`, {
+    onDismiss: () => {},
+    actions: { save, send, copy: () => copyPicture(pic, text) },
+  });
+}
+
+async function copyPicture(pic, text) {
   try {
-    if (navigator.share) await navigator.share({ text: full });
-    else { await navigator.clipboard.writeText(full); toast('Copied! Paste it anywhere.'); }
+    await navigator.clipboard.write([new ClipboardItem({ [pic.file.type]: pic.file })]);
+    toast('Picture copied! Paste it anywhere.');
+  } catch {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('Copied the words! Paste them anywhere.');
+    } catch {
+      toast('Copying did not work here.');
+    }
+  }
+}
+
+async function shareText(text) {
+  try {
+    if (navigator.share) await navigator.share({ text });
+    else { await navigator.clipboard.writeText(text); toast('Copied! Paste it anywhere.'); }
   } catch (err) {
     if (err.name !== 'AbortError') toast('Sharing did not work here.');
   }
@@ -353,7 +430,7 @@ function summary(run, won) {
   const row = (i, pic, label, value, extra = '') => `<li style="--i:${i}">${art(pic)}<span>${label}</span>${value}${extra}</li>`;
   return `<section class="slab tally">${hands()}
     <p class="where">${mapBadge(map.id)}<span>${map.name}</span><i></i><span>${won ? `Stage ${run.stage}` : `Level ${dashed(when(run))}`}</span></p>
-    <h3 class="why">${won ? 'Block King beaten!' : run.level?.clock ? 'Out of time!' : 'Out of trays!'}</h3>
+    <h3 class="why">${won ? `${champName(run.map)} beaten!` : run.level?.clock ? 'Out of time!' : 'Out of trays!'}</h3>
     <div class="meter ${won ? 'full' : ''}" role="img" aria-label="${fmt(score)} of ${fmt(goal)}"><i style="--p:${Math.min(1, goal ? score / goal : 1).toFixed(3)}"></i><span><b data-count="${score}">0</b>&nbsp;/&nbsp;${fmt(goal)}</span></div>
     <ul class="facts">
       ${row(0, 'trophy', 'Best clear', `<b class="gold" data-count="${s.best}">0</b>`, record ? `<em class="best pic" aria-label="New record!">${titlePic('record')}</em>` : '')}
@@ -403,6 +480,7 @@ const orbit = () => `<span class="orbit"><i class="ring"></i>${[0, 1, 2, 3].map(
 
 export function over(app) {
   const { run } = app;
+  const share = run.daily ? dailyShare(run.daily, meta.daily[run.daily] || dailyResult(run), 1400, 'runover') : () => {};
   const cover = openCover('runover', `
     ${sparkles(20, 11)}
     ${title([['Run', 'white'], ['over', 'gold']])}
@@ -416,7 +494,7 @@ export function over(app) {
     again: () => app.quit(() => setup(app)),
     // A test run tries again as a test run, from the level it started on.
     retry: () => app.start({ map: run.map, difficulty: run.difficulty, seed: run.seed, ...(run.test ? { test: run.test, at: run.test.at, crowns: run.test.crowns } : {}) }),
-    share: () => share(dailyText(run.daily, meta.daily[run.daily])),
+    share,
     copy: (seed) => copy(seed),
   }, 0.16);
   paintTitles(cover);
@@ -427,6 +505,7 @@ export function over(app) {
 
 export function victory(app) {
   const { run } = app;
+  const share = run.daily ? dailyShare(run.daily, meta.daily[run.daily] || dailyResult(run), 1400, 'runover') : () => {};
   const cover = openCover('runover victory', `
     ${sparkles(24, 5)}
     ${title([['You', 'white'], ['win!', 'gold']])}
@@ -439,7 +518,7 @@ export function victory(app) {
     finish: () => app.finish(),
     again: () => app.finish(() => setup(app)),
     more: () => app.endless(),
-    share: () => share(dailyText(run.daily, meta.daily[run.daily])),
+    share,
     copy: (seed) => copy(seed),
   }, 0.3);
   paintTitles(cover);
@@ -576,11 +655,16 @@ export function boosterSheet(app, i) {
   if (!def) return;
   const usable = E.canUse(run, i);
   const worn = E.isWorn(run, i);
+  // Why it can't be used: an Eraser stops at the smallest bag, the same as the shop's Remove, and a
+  // Devil's Deal needs a swap to give.
+  const why = usable || run.phase !== 'play' ? ''
+    : def.id === 'eraser' && E.bagSize(run) <= MIN_BAG ? `Your bag can’t go below ${MIN_BAG} blocks.`
+      : def.id === 'devil' && !E.canDeal(run) ? 'No swaps left to give. Deals took them all.' : '';
   openSheet(def.name, `<div class="hero">${chip(def.id, 'round')}<span class="kind">${worn ? 'Booster, last use' : 'Booster, one use'}</span></div><p class="big">${words(def.text)}</p>
-    ${E.hasQuirk(run, 'lock') && run.phase === 'play' ? '<p class="lead">The Lock won’t let boosters work in this level.</p>' : ''}
+    ${E.hasQuirk(run, 'lock') && run.phase === 'play' ? '<p class="lead">The Lock won’t let boosters work in this level.</p>' : why ? `<p class="lead">${why}</p>` : ''}
     <button class="candy go ${usable ? '' : 'off'}" data-do="use" data-quiet><span>Use it</span></button>`, {
     onDismiss: () => app.refresh(),
-    actions: { use: () => { if (!usable) { sound.deny(); toast('You can’t use this right now.'); return; } closeSheet(); app.play.useOrAim(i); } },
+    actions: { use: () => { if (!usable) { sound.deny(); toast(why || 'You can’t use this right now.'); return; } closeSheet(); app.play.useOrAim(i); } },
   });
 }
 
@@ -916,7 +1000,7 @@ export function help(back = () => {}) {
     ['trophy', 'Crowns', 'Crowns do something on every pop, from left to right along your shelf. Each one belongs to a build, a way to play, and crowns of the same build work together. They come as Bricks, Stacks, Towers and, once in a while, a Monument. Some you tap to use: tap a crown to read about it.'],
     ['magnet', 'The shop', 'The two cards on top are mostly crowns, now and then an effect, a pattern or a booster. Can’t afford one yet? Hold it for 1 coin and it waits for you in the next shop. The Blockprint lasts the whole run.'],
     ['pack', 'Packs', 'A pack lets you pick a block, an effect, a pattern to level up, a booster, a crown or a chaos booster. A Chunk pack shows 5 to pick from, and a Cluster pack lets you take 2 of its 5. A Crown Pack opens even with a full shelf: sell a crown to make room.'],
-    ['slimeball', 'Bosses', 'The third level of every stage is a boss with a trick up its sleeve. Beat the Block King in stage 7 to win the run.'],
+    ['slimeball', 'Bosses', `The third level of every stage is a boss with a trick up its sleeve. The last one, ${levelName(LAST_STAGE, 2)}, is the map’s champion: beat it to win the run.`],
     ['token', 'Maps and tokens', 'Every run starts with a map and a token. Maps are boards with their own shape and rules, and more of them open as you get further. Every map has 5 tokens, and each one makes the game harder. Each map starts with only the White Token: win a run with the hardest token you have on a map to open the next one there.'],
   ];
   const paper = openSheet('How to play', `<div class="scroll">${parts.map(([art, name, text]) => `<section class="tip"><span class="pic" data-art="${art}"></span><span><h3>${name}</h3><p>${text}</p></span></section>`).join('')}</div><button class="candy go" data-do="ok"><span>Got it</span></button>`, { onDismiss: back, cls: 'tall', actions: { ok: () => { closeSheet(); back(); } } });
