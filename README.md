@@ -1,6 +1,6 @@
 # Popcade
 
-A bright, bouncy block puzzle for phones where every run is different. Pick a map, drag blocks onto the board, pop rows and columns, chain combos, and collect crowns that send your score through the roof. Seven stages and seven bosses stand between you and the win.
+A bright, bouncy block puzzle for phones where every run is different. Pick a map, drag blocks onto the board, pop rows and columns, chain combos, and collect crowns that send your score through the roof. Six stages and six bosses stand between you and the win.
 
 **[Play it](https://leafarrrr.github.io/popcade/)**. It installs from the browser, runs full screen and works offline.
 
@@ -44,7 +44,7 @@ After every level there is something new on the shelves:
 - **One Blockprint per stage.** It lasts the whole run.
 - **Two packs.** Pick one of three cards: a new block for your bag, a special effect for a block you own, a level-up for a pattern, a booster or a crown.
 
-There are 177 crowns in 15 builds, from common Bricks to rare Monuments, plus 11 Blockprints, 19 boosters, 6 block effects, 17 bosses and 8 champions. Some crowns stay locked until you do something that suits them, and every boss you beat opens a crown of its own. The daily run is the same for everyone, map included.
+There are 177 crowns in 15 builds, from common Bricks to rare Monuments, plus 11 Blockprints, 20 boosters, 6 block effects, 17 bosses and 8 champions. Some crowns stay locked until you do something that suits them, and every boss you beat opens a crown of its own. The daily run is the same for everyone, map included, and you can share how you did as a picture.
 
 ### Big moments and achievements
 

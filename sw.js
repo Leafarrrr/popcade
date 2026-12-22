@@ -2,13 +2,13 @@
 //
 // When any file changes, change VERSION too. The new files are then downloaded in the
 // background, and the game offers a restart once all of them have arrived.
-const VERSION = '2.12.0';
+const VERSION = '2.13.0';
 const CACHE = `popcade-${VERSION}`;
 
 // The painted pictures the game shows, by folder in img/. A picture the game shows must be named
 // here too. The board and the blocks are drawn in code, so img/blocks is not shown and not listed.
 const PICTURES = {
-  boosters: 'copycat doubleup empty filler fresh hammer paint patch spare wand blackhole coinflip devil dynamite gravity jackpot midas overtime sacrifice shrink',
+  boosters: 'copycat doubleup empty eraser filler fresh hammer paint patch spare wand blackhole coinflip devil dynamite gravity jackpot midas overtime sacrifice shrink',
   bosses: 'bandit banditdazed bigshot blockhead dizzy double frame giant judge king kingdazed leaky lock mochi mochidazed mouse mousedazed peekaboo pooper rivet rivetdazed slimeball snatcher speedy sticky stoplight stoplightdazed sweetheart sweetheartdazed taxman thief twins twinsdazed',
   // What the champions use on the board: guards, a cage, a cat asleep… (js/champ-view.js).
   props: 'ball boots cage car chute coffee cone door guard heart hook light march mouse nap oneway paw reel splatblue splatred stretch swipe sword valentine',
@@ -35,6 +35,7 @@ const FILES = [
   'icons/apple-touch-icon.png',
   'js/arena.js',
   'js/art.js',
+  'js/card.js',
   'js/champ-view.js',
   'js/champs.js',
   'js/content.js',
