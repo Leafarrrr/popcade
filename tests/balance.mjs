@@ -1,6 +1,6 @@
 // Plays many runs and prints how they went. Run with: npm run balance -- [runs] [casual|careful] [token] [map]
 import { playRun, seen } from './bot.mjs';
-import { BOSSES, goalFor } from '../js/content.js';
+import { BOSSES, LAST_STAGE, goalFor } from '../js/content.js';
 import { BUILDS, TIERS, TILES } from '../js/tiles.js';
 
 const [runs = '200', skill = 'casual', difficulty = '1', map = 'classic'] = process.argv.slice(2);
@@ -56,7 +56,7 @@ for (let i = 0; i < N; i++) {
 console.log(`${N} ${skill} runs, token ${difficulty}, ${map}: ${wins} won (${((100 * wins) / N).toFixed(1)}%)  ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 console.log(`lines per level ${(lines / levels).toFixed(1)}   patterns ${Object.entries(plays).map(([k, n]) => `${k} ${n}`).join('  ')}`);
 console.log('\nlevel      goal  got there  passed  score/goal  spare trays  superpop  coins  powers');
-for (let stage = 1; stage <= 7; stage++) {
+for (let stage = 1; stage <= LAST_STAGE; stage++) {
   for (let round = 0; round < 3; round++) {
     const k = `${stage}-${round + 1}`;
     const row = at[k];

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import * as E from '../js/engine.js';
 import { SHAPES, SHAPE_IDS } from '../js/shapes.js';
 import {
-  BASE_SHELF, BASE_SWAPS, BASE_TRAYS, BOOSTER, BOOSTERS, BOSSES, CHAOS, EFFECTS, FINAL_PAIRS, MIN_BAG, PACK, PACKS, PACK_SIZE, PACK_SIZES,
-  GAME_VERSION, LAST_STAGE, PATTERNS, POWERS, ROUND_PAY, TOKEN, TOKENS, fromEight, goalFor, movesWith, openTo, packName, packText,
+  BASE_SHELF, BASE_SWAPS, BASE_TRAYS, BLAST_TIMES, BOOSTER, BOOSTERS, BOSSES, CHAOS, DEAL_PATTERNS, EFFECTS, FINAL_PAIRS, GROW_BOOST, GROW_POINTS, HOLE_POINTS, MIN_BAG, PACK, PACKS, PACK_SIZE, PACK_SIZES,
+  GAME_VERSION, LAST_STAGE, PATTERNS, POWERS, PURPLE, ROUND_PAY, TOKEN, TOKENS, fromEight, goalFor, movesWith, openTo, packName, packText,
   tokenOfMove, tokenRules, tokenSum,
 } from '../js/content.js';
 import { BOSS_CROWN, BUILDS, RARITIES, TILE, TILES, tileCost } from '../js/tiles.js';
@@ -652,6 +652,29 @@ test('a Patch Kit fills a row and scores it', () => {
   assert.equal(scoreOf(E.useBooster(run, 0, 2)).pattern, 'single');
 });
 
+test('an Eraser takes a block out of the tray and out of the bag for good', () => {
+  const run = setup({ tray: ['dot', 'h2', 'q2'] });
+  run.boosters = ['eraser'];
+  const gone = run.level.tray[1];
+  const size = E.bagSize(run);
+  const ev = E.useBooster(run, 0, 1);
+  assert.deepEqual(ev.find((e) => e.t === 'erased'), { t: 'erased', slot: 1, piece: { shape: 'h2', color: 0, effect: null } });
+  assert.ok(!E.pieceOf(run, gone), 'gone from the bag');
+  assert.equal(E.bagSize(run), size - 1);
+  const fresh = run.level.tray[1];
+  assert.ok(fresh != null && fresh !== gone, 'a new block takes its place');
+  assert.equal(ev.find((e) => e.t === 'refill').id, fresh);
+  assert.ok(![...run.level.deck, ...run.level.used].includes(gone));
+  assert.equal(run.level.need, 3, 'the tray still wants all three');
+  // Never below the smallest bag, the same as the shop's Remove.
+  const small = setup({ tray: ['dot', 'h2', 'q2'] });
+  small.boosters = ['eraser'];
+  const tray = new Set(small.level.tray);
+  small.bag = [...small.bag.filter((p) => tray.has(p.id)), ...small.bag.filter((p) => !tray.has(p.id))].slice(0, MIN_BAG);
+  assert.equal(E.canUse(small, 0), false);
+  assert.equal(E.canUse(small, 0, 1), false);
+});
+
 // ---------------------------------------------------------------- chaos boosters
 
 /** A run in a level with a busy board and one chaos booster in a slot. */
@@ -689,15 +712,25 @@ test('a Coin Flip doubles the score or halves it', () => {
   assert.equal(E.canUse(run, 0), false, 'nothing to flip yet');
 });
 
-test('a Black Hole swallows a 5x5 area and leaves a stone', () => {
+test('a Black Hole swallows a 5x5 area, leaves a stone, and gives Points back on the next clear', () => {
   const run = chaos('blackhole');
   assert.equal(E.reachOf(run, 0, E.at(3, 3)).length, 25);
   assert.equal(E.reachOf(run, 0, 0).length, 25, 'it stays on the board');
   assert.deepEqual(E.reachOf(run, 0, 0).slice(0, 5), [0, 1, 2, 3, 4]);
   const ev = E.useBooster(run, 0, E.at(1, 1));
-  assert.equal(ev.find((e) => e.t === 'smash').cells.length, 5 + 5 + 2);
+  const hole = ev.find((e) => e.t === 'smash');
+  assert.equal(hole.cells.length, 5 + 5 + 2);
+  assert.equal(hole.gain, 12 * HOLE_POINTS);
+  assert.equal(run.level.pull, 12 * HOLE_POINTS);
   assert.deepEqual(run.level.board[E.at(1, 1)], { c: -1, g: null, k: 'stone', hp: 2, t: 1 });
   assert.ok(run.level.board.every((cell, i) => !cell || i === E.at(1, 1) || E.rowOf(i) > 4 || E.colOf(i) > 4));
+  paint(run, [E8, E8, E8, E8, E8, E8, E8, '.1111111']);
+  const next = E.place(run, 0, 7, 0);
+  const back = next.find((e) => e.t === 'bonus' && e.name === 'Black Hole');
+  assert.deepEqual([back.text, back.unit], [`+${12 * HOLE_POINTS}`, 'Points']);
+  const lines = next.find((e) => e.t === 'lines');
+  assert.ok(back.points >= lines.points + 12 * HOLE_POINTS);
+  assert.equal(run.level.pull, 0, 'only the one clear gets them');
 });
 
 test('Gravity pulls every square down, and full lines pop', () => {
@@ -723,11 +756,14 @@ test('a Jackpot pays 12 coins and takes a tray', () => {
   assert.equal(E.canUse(last, 0), false, 'not on the last tray');
 });
 
-test('a Devil’s Deal levels every pattern up and costs a swap every level after', () => {
+test('a Devil’s Deal levels up your 3 most played patterns and costs a swap every level after', () => {
   const run = chaos('devil');
+  run.stats.plays = { single: 9, cross: 4, quad: 4, double: 1 };
   const swaps = run.level.swaps;
-  E.useBooster(run, 0);
-  assert.ok(PATTERNS.every((p) => run.patterns[p.id] === 2));
+  assert.ok(BOOSTER.devil.text.includes(`${DEAL_PATTERNS} most played`));
+  const deal = E.useBooster(run, 0).find((e) => e.t === 'devil');
+  assert.deepEqual(deal.ups, ['single', 'cross', 'quad'], 'a tie goes to the pattern earlier in the list');
+  assert.deepEqual(PATTERNS.map((p) => run.patterns[p.id]), PATTERNS.map((p) => (deal.ups.includes(p.id) ? 2 : 1)));
   assert.equal(run.level.swaps, swaps - 1);
   run.level.hit = true;
   E.cashIn(run);
@@ -735,6 +771,72 @@ test('a Devil’s Deal levels every pattern up and costs a swap every level afte
   E.leaveShop(run);
   E.light(run);
   assert.equal(run.level.swaps, swaps - 1, 'still one fewer in the next level');
+
+  // Before anything is played, the first three patterns go up.
+  const fresh = chaos('devil');
+  fresh.stats.plays = {};
+  assert.deepEqual(E.useBooster(fresh, 0).find((e) => e.t === 'devil').ups, PATTERNS.slice(0, DEAL_PATTERNS).map((p) => p.id));
+});
+
+test('a Devil’s Deal needs a swap to give', () => {
+  const run = chaos('devil', { tiles: [] });
+  assert.equal(E.canUse(run, 0), true);
+  run.curse = BASE_SWAPS; // every swap already traded away
+  assert.equal(E.canDeal(run), false);
+  assert.equal(E.canUse(run, 0), false);
+  assert.equal(E.useBooster(run, 0), null);
+  run.powers.swapper = 1; // a Swapper Blockprint brings two back
+  assert.equal(E.canUse(run, 0), true);
+});
+
+test('crowns that grow for good stop at +10 Boost or +50 Points', () => {
+  const grows = TILES.filter((t) => t.grows);
+  assert.equal(grows.length, 16);
+  for (const t of grows) {
+    assert.ok([GROW_BOOST, GROW_POINTS].includes(t.cap), t.id);
+    assert.ok(t.text(null).includes(`Up to [${t.cap === GROW_BOOST ? 'b' : 'p'}:+${t.cap} `), t.id);
+  }
+  // While it scores: Star Shades near the top stops at +10, with a Double Yolk too, and +10 is what counts.
+  const plain = scoreOf(twoRows([]).ev).boost;
+  for (const tiles of [[{ id: 'shades', n: 9 }], [{ id: 'shades', n: 7 }, 'yolk']]) {
+    const run = twoRows(tiles);
+    assert.equal(run.tiles.find((t) => t.id === 'shades').n, GROW_BOOST);
+    assert.equal(scoreOf(run.ev).boost, plain + GROW_BOOST);
+  }
+  // Between clears: a Garage Sale at +8 sells a crown and stops at +10.
+  const sale = inShop();
+  sale.tiles = [{ uid: 1, id: 'garagesale', n: 8 }, { uid: 2, id: 'duck', paid: 4 }];
+  E.sellTile(sale, 2);
+  assert.equal(sale.tiles[0].n, GROW_BOOST);
+  // A Stopwatch grows at the end of a level, through the same cap.
+  const watch = setup({ tiles: [{ id: 'stopwatch', n: 9 }] });
+  watch.level.hit = true;
+  E.cashIn(watch);
+  assert.ok(watch.tiles[0].n <= GROW_BOOST);
+  // A run saved before the caps comes down to them, a Puppet Theatre's copies too.
+  const old = setup({ tiles: [{ id: 'cart', n: 25 }, { id: 'balloon', n: 120 }, { id: 'metronome', n: 4 }, 'puppet'] });
+  const puppet = old.tiles[3];
+  puppet.as = { cassette: { uid: puppet.uid, id: 'cassette', n: 30 } };
+  assert.equal(E.fitCrowns(old), true);
+  assert.deepEqual(old.tiles.slice(0, 3).map((t) => t.n), [GROW_BOOST, GROW_POINTS, 4]);
+  assert.equal(puppet.as.cassette.n, GROW_BOOST);
+  assert.equal(E.fitCrowns(old), false, 'nothing left to fix');
+});
+
+test('a Tally Counter gives +1 Boost for each clear made this level', () => {
+  const at = (n) => scoreOf(twoRows(['tally'], (run) => { run.level.clears = n; }).ev).boost;
+  assert.ok(near(at(6) - at(5), 1));
+  assert.ok(TILE.tally.text().startsWith('[b:+1 Boost]'));
+});
+
+test('buying a Blockprint with a Thermos counts what you bought, not what the Thermos doubles', () => {
+  const run = inShop();
+  run.tiles = [{ uid: 1, id: 'thermos' }];
+  run.powers = { extratray: 1 };
+  run.offer = { id: 'extratray' };
+  assert.equal(E.buyPower(run), 'ok');
+  assert.equal(run.powers.extratray, 2);
+  assert.equal(E.power(run, 'extratray'), 4);
 });
 
 test('a Shrink Ray turns the tray into single squares for one tray only', () => {
@@ -787,15 +889,21 @@ test('a Midas Touch turns plain squares to Gem and takes the swaps', () => {
   assert.equal(run.level.swaps, 0);
 });
 
-test('Dynamite blows up a row and a column as a Cross, after the combo resets', () => {
+test('Dynamite blows up a row and a column as a Cross with ×3 Boost, then the combo resets', () => {
   const run = chaos('dynamite');
   run.level.combo = 4;
   assert.equal(E.reachOf(run, 0, E.at(1, 2)).length, 15);
   const ev = E.useBooster(run, 0, E.at(1, 2));
   const lines = ev.find((e) => e.t === 'lines');
-  assert.deepEqual([lines.rows, lines.cols, lines.pattern, lines.combo], [[1], [2], 'cross', 1]);
+  assert.deepEqual([lines.rows, lines.cols, lines.pattern], [[1], [2], 'cross']);
+  assert.ok(lines.combo > 4, 'it scores with the combo there was');
+  const blast = ev.find((e) => e.t === 'bonus' && e.name === 'Dynamite');
+  const before = ev.slice(0, ev.indexOf(blast)).reverse().find((e) => e.boost !== undefined).boost;
+  assert.equal(blast.text, `×${BLAST_TIMES}`);
+  assert.ok(Math.abs(blast.boost - BLAST_TIMES * before) < 1e-9);
   assert.equal(scoreOf(ev).removed.length, 5 + 1, 'the five in its row and the one above in its column');
   assert.ok(run.level.board.every((cell, i) => !cell || (E.rowOf(i) !== 1 && E.colOf(i) !== 2)));
+  assert.equal(run.level.combo, 0, 'the combo is gone after');
   const empty = chaos('dynamite');
   assert.equal(E.canUse(empty, 0, E.at(5, 7)), false, 'nothing there to blow up');
 });
@@ -1126,7 +1234,7 @@ test('204 crowns in four rarities and fifteen builds, each build with ten or mor
     assert.ok(t.builds.length <= 2 && t.builds.every((b) => builds.has(b)) && (!t.helps || builds.has(t.helps)), t.id);
   }
   for (const b of BUILDS) assert.ok(TILES.filter((t) => t.builds.includes(b.id)).length >= 10, b.id);
-  assert.deepEqual(RARITIES.map((r, n) => TILES.filter((t) => t.tier === n).length), [65, 69, 45, 25]);
+  assert.deepEqual(RARITIES.map((r, n) => TILES.filter((t) => t.tier === n).length), [60, 74, 45, 25]);
 });
 
 test('a Mirror copies the crown to its right, a Puppet Theatre both sides, a Baton makes one work twice', () => {
@@ -1242,26 +1350,133 @@ test('a Paint Brush paints a block for good once a tray, and an Easel colors the
   assert.equal(E.canTap(easel, 1000), null, 'once a level');
 });
 
-test('a Matryoshka refills the slot of a small block, and a Gumdrop adds a dot to every tray', () => {
-  const run = setup({ tiles: ['matryoshka'] });
+test('a Matryoshka refills the slot of a block of 3 squares or fewer, once per slot each tray, and a Gumdrop adds 2 dots to every tray', () => {
+  const run = setup({ tiles: ['matryoshka'], tray: ['h3', 'h4', 'dot'] });
   E.place(run, 0, 0, 0);
-  assert.notEqual(run.level.tray[0], null);
+  assert.notEqual(run.level.tray[0], null, 'a 3-square block leaves a new one');
   assert.equal(run.level.need, 3);
+  const dot = { id: run.nextId++, shape: 'dot', color: 0, effect: null };
+  run.bag.push(dot);
+  run.level.tray[0] = dot.id;
+  E.place(run, 0, 2, 0);
+  assert.equal(run.level.tray[0], null, 'that slot already refilled this tray');
+  E.place(run, 1, 4, 0);
+  assert.equal(run.level.tray[1], null, 'a 4-square block leaves nothing');
+  assert.equal(run.level.need, 1);
+  E.place(run, 2, 6, 0);
+  assert.deepEqual([run.level.nested, run.level.need], [[0, 2], 1], 'the last dot refills its slot too');
+  const fit = firstFit(run);
+  assert.equal(fit[0], 2);
+  E.place(run, ...fit);
+  assert.equal(run.level.trayNo, 2, 'its new block ends the tray');
+  assert.deepEqual(run.level.nested, [], 'and a new tray refills again');
   const gum = E.newRun({ seed: 'GUM' });
   gum.tiles = [{ uid: 1, id: 'gumdrop' }];
   E.light(gum);
-  assert.deepEqual([gum.level.tray.length, gum.level.need], [4, 4]);
-  assert.ok(E.pieceOf(gum, gum.level.tray[3]).temp);
+  assert.deepEqual([gum.level.tray.length, gum.level.need], [5, 5]);
+  assert.ok(E.pieceOf(gum, gum.level.tray[3]).temp && E.pieceOf(gum, gum.level.tray[4]).temp);
+  assert.equal(SHAPES[E.pieceOf(gum, gum.level.tray[4]).shape].size, 1);
 });
 
-test('a Boomerang brings back a corner block that made a clear', () => {
+test('a Boomerang brings back a corner block that made a clear, as a bonus block', () => {
   const run = setup({ tiles: ['boomerang'], tray: ['c1', 'dot', 'dot'] });
   paint(run, ['000000..', '000000..', E8, E8, E8, E8, E8, '1.......']);
   const id = run.level.tray[0];
   assert.ok(scoreOf(E.place(run, 0, 0, 6)));
   E.place(run, 1, 4, 0);
   E.place(run, 2, 4, 2);
-  assert.equal(run.level.tray[0], id);
+  assert.equal(run.level.tray.at(-1), id);
+  assert.deepEqual([run.level.tray.length, run.level.need], [4, 4], 'on top of the usual three');
+  assert.equal(run.level.tray.filter((x) => x === id).length, 1);
+});
+
+test('Tweezers work once per tray', () => {
+  const run = setup({ tiles: ['tweezers'], tray: ['h4', 'h4', 'h4'] });
+  assert.ok(E.canTap(run, 1000));
+  assert.ok(E.tapTile(run, 1000, 0));
+  assert.equal(E.pieceOf(run, run.level.tray[0]).shape, 'dot');
+  assert.equal(E.canTap(run, 1000), null, 'once this tray');
+  E.place(run, 0, 0, 0);
+  E.place(run, 1, 1, 0);
+  E.place(run, 2, 2, 0);
+  assert.equal(run.level.trayNo, 2);
+  assert.ok(E.canTap(run, 1000), 'and again the next tray');
+});
+
+test('Tiny crowns pay off for blocks of 3 squares or fewer', () => {
+  // A single line, made by a block of `shape` after `before` small blocks this level.
+  const clear = (tiles, shape, before = 0) => {
+    const run = setup({ tiles, tray: [shape] });
+    run.level.small = before;
+    const n = SHAPES[shape].size;
+    paint(run, ['1'.repeat(8 - n) + '.'.repeat(n), E8, E8, E8, E8, E8, E8, '1.......']);
+    return scoreOf(E.place(run, 0, 0, 8 - n));
+  };
+  const plain = clear([], 'h3');
+  assert.equal(clear(['marbles'], 'h3').boost, plain.boost + 12);
+  assert.equal(clear(['marbles'], 'h4').boost, plain.boost);
+  assert.equal(clear(['mousetrap'], 'h3').boost, plain.boost * 3);
+  assert.equal(clear(['mousetrap'], 'h4').boost, plain.boost);
+  assert.ok(Math.abs(clear(['abacus'], 'h3', 4).boost - plain.boost * 1.75) < 1e-9, '5 small blocks: \u00d71.75');
+  assert.equal(clear(['abacus'], 'h4').boost, plain.boost, 'none yet');
+  assert.equal(clear(['jellybeans'], 'h3', 2).points, plain.points + 8 * 3);
+  // Ant Farm: +3 Points for each small block in the bag; one that only lasts a tray doesn't count.
+  const run = setup({ tiles: ['antfarm'], tray: ['h4'] });
+  run.bag.push({ id: run.nextId++, shape: 'dot', color: 0, effect: null, temp: true });
+  const small = run.bag.filter((p) => !p.temp && SHAPES[p.shape].size <= 3).length;
+  assert.ok(small >= 5);
+  paint(run, ['1111....', E8, E8, E8, E8, E8, E8, '1.......']);
+  assert.equal(scoreOf(E.place(run, 0, 0, 4)).points, clear([], 'h4').points + 3 * small);
+});
+
+test('a Feather Duster gives \u00d72 Boost to a clear that leaves 10 squares or fewer, and \u00d73 and 3 coins to an All Clear', () => {
+  const clear = (tiles, row6, row7) => {
+    const run = setup({ tiles });
+    paint(run, ['0000000.', E8, E8, E8, E8, E8, row6, row7]);
+    const coins = run.coins;
+    const s = scoreOf(E.place(run, 0, 0, 7));
+    return [s.boost, run.coins - coins];
+  };
+  assert.deepEqual(clear([], '111.....', '1111111.'), [2, 0]);
+  assert.deepEqual(clear(['duster'], '111.....', '1111111.'), [4, 0], '10 squares left');
+  assert.deepEqual(clear(['duster'], '1111....', '1111111.'), [2, 0], '11 squares left');
+  assert.deepEqual(clear([], E8, E8), [4, 0], 'an All Clear');
+  assert.deepEqual(clear(['duster'], E8, E8), [6, 3], 'an All Clear with a Feather Duster');
+});
+
+test('a Swiss Army Knife gives +1 Boost for each build among the other crowns', () => {
+  const boost = (tiles) => {
+    const run = setup({ tiles });
+    paint(run, ['0000000.', E8, E8, E8, E8, E8, E8, '1.......']);
+    return scoreOf(E.place(run, 0, 0, 7)).boost;
+  };
+  assert.equal(boost(['swiss']), 2, 'no other crowns');
+  assert.equal(boost(['swiss', 'gumdrop', 'periscope', 'bulldozer']), 2 + 3, 'Tiny, Juggle and Heavy');
+  assert.equal(boost(['swiss', 'gumdrop', 'lunchbox']), 2 + 1, 'one build twice');
+  assert.equal(boost(['swiss', 'gumdrop', { id: 'bulldozer', lent: true }]), 2 + 1, 'a crown lent to a boss doesn\u2019t count');
+});
+
+test('a Grape Pop gives a booster for every 6 purple squares', () => {
+  const run = setup({ tiles: ['grapepop'], colors: [PURPLE, PURPLE, PURPLE] });
+  const P5 = String(PURPLE).repeat(4);
+  paint(run, [`${P5}000.`, E8, E8, E8, E8, E8, E8, '1.......']);
+  E.place(run, 0, 0, 7);
+  assert.deepEqual([run.tiles[0].n, run.boosters.length], [5, 0], '5 purple squares');
+  paint(run, [E8, `${P5}000.`, E8, E8, E8, E8, E8, '1.......']);
+  E.place(run, 1, 1, 7);
+  assert.deepEqual([run.tiles[0].n, run.boosters.length], [0, 1], 'the 6th gives a booster');
+});
+
+test('a Chameleon saves 10 Points for the next clear for each square it changes', () => {
+  const plainRun = setup();
+  paint(plainRun, ['0000000.', E8, E8, E8, E8, E8, E8, '1.......']);
+  const plain = scoreOf(E.place(plainRun, 0, 0, 7)).points;
+  const run = setup({ tiles: [{ id: 'chameleon', n: 30 }] });
+  paint(run, ['0000000.', '11......', E8, E8, E8, E8, E8, '1.......']);
+  const s = scoreOf(E.place(run, 0, 0, 7));
+  assert.equal(s.points, plain + 30, 'the saved Points go to this clear');
+  assert.deepEqual([run.level.board[8].c, run.level.board[9].c], [0, 0], 'the squares touching the line change color');
+  assert.equal(run.tiles[0].n, 2 * 10, 'and those 2 save 20 for the next clear');
 });
 
 test('a Color Bomb pops every square of the color of a one-color line', () => {
@@ -1592,7 +1807,8 @@ function checkRun(run) {
   assert.ok(run.tiles.length <= E.shelfSize(run), 'too many tiles');
   assert.ok(run.boosters.length <= E.pocketSize(run), 'too many boosters');
   assert.equal(new Set(run.tiles.map((t) => t.id)).size, run.tiles.length, 'same tile twice');
-  for (const p of POWERS) assert.ok(E.power(run, p.id) <= p.max, `too much ${p.id}`);
+  // What was bought: a Thermos doubles most of them on top of that.
+  for (const p of POWERS) assert.ok((run.powers[p.id] || 0) <= p.max, `too much ${p.id}`);
   const f = run.level;
   const { on } = E.mapOf(run);
   assert.equal(f.board.length, on.length);
@@ -2257,9 +2473,48 @@ test('bots play every boss crown without breaking a rule', () => {
   }
 });
 
+test('a run is won at 6-3, and a run saved on its way through the old stage 6 or 7 is fitted to that', () => {
+  assert.equal(LAST_STAGE, 6);
+  assert.equal(E.newRun({ seed: 'SIX', map: 'classic', difficulty: 1, at: [LAST_STAGE, 0] }).boss.champ, true, 'stage 6 ends with the champion');
+  // At 6-1 with the boss stage 6 had when a run was 7 stages long: it gets the champion instead.
+  const early = E.newRun({ seed: 'FIT1', map: 'classic', difficulty: 1, at: [LAST_STAGE, 0] });
+  early.boss = { id: 'slimeball', quirks: ['slimeball'] };
+  assert.equal(E.fitRun(early), true);
+  assert.deepEqual([early.stage, early.round, early.phase, early.boss.champ], [LAST_STAGE, 0, 'ready', true]);
+  assert.equal(E.fitRun(early), false, 'only once');
+  // Waiting for 6-3 with the old boss: the fight is made again, against the clock.
+  const waiting = E.newRun({ seed: 'FIT2', map: 'classic', difficulty: 1, at: [LAST_STAGE, 2] });
+  waiting.boss = { id: 'slimeball', quirks: ['slimeball'] };
+  waiting.level.clock = 0;
+  assert.equal(E.fitRun(waiting), true);
+  assert.ok(waiting.boss.champ && waiting.level.clock, 'the champion, against the clock');
+  // Already past it, at 7-2: a shop right before the champion's fight, with what the level had paid.
+  const late = E.newRun({ seed: 'FIT3', map: 'classic', difficulty: 1, at: [LAST_STAGE + 1, 1] });
+  late.phase = 'cleared';
+  late.payout = { total: 7 };
+  const coins = late.coins;
+  assert.equal(E.fitRun(late), true);
+  assert.deepEqual([late.stage, late.round, late.phase, late.boss.champ, late.coins, late.payout], [LAST_STAGE, 1, 'shop', true, coins + 7, null]);
+  assert.ok(E.leaveShop(late));
+  assert.deepEqual([late.stage, late.round, late.phase], [LAST_STAGE, 2, 'ready']);
+  assert.ok(late.level.clock, 'the champion’s fight');
+  // In the shop after the old 6-3: the champion is next.
+  const shop = E.newRun({ seed: 'FIT4', map: 'classic', difficulty: 1, at: [LAST_STAGE, 2] });
+  Object.assign(shop, { phase: 'shop', shop: { rerolls: 0, offers: [], packs: [] }, boss: { id: 'slimeball', quirks: ['slimeball'] } });
+  assert.equal(E.fitRun(shop), true);
+  assert.deepEqual([shop.stage, shop.round, shop.phase, shop.boss.champ], [LAST_STAGE, 1, 'shop', true]);
+  // A won run going on into the endless stages, a finished one and a test are left as they are.
+  const endless = E.newRun({ seed: 'FIT5', map: 'classic', difficulty: 1, at: [LAST_STAGE + 2, 0] });
+  endless.won = true;
+  const over = E.newRun({ seed: 'FIT6', map: 'classic', difficulty: 1, at: [LAST_STAGE + 1, 0] });
+  over.phase = 'over';
+  const tried = E.newRun({ seed: 'FIT7', map: 'classic', difficulty: 1, at: [LAST_STAGE + 1, 0], test: { at: [LAST_STAGE + 1, 0] } });
+  assert.deepEqual([E.fitRun(endless), E.fitRun(over), E.fitRun(tried)], [false, false, false]);
+});
+
 // ---------------------------------------------------------------- the last fight, against the clock
 
-/** The last fight of the first stage, a champion's (7-3). */
+/** The last fight of the first stage, a champion's (6-3). */
 const lastFight = (seed, opts = {}) => E.newRun({ seed, map: 'classic', difficulty: 1, at: [LAST_STAGE, 2], ...opts });
 const kinds = (ev) => (ev || []).map((e) => e.t);
 
