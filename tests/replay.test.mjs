@@ -2,7 +2,7 @@
 // This plays many runs with random tiles and boosters, applies those events to a copy of the
 // board the way js/play.js does, and checks that the copy always ends up the same.
 import * as E from '../js/engine.js';
-import { BOOSTERS, BOOSTER, CHAOS, TOKENS } from '../js/content.js';
+import { BOOSTERS, BOOSTER, CHAOS, LAST_STAGE, TOKENS } from '../js/content.js';
 import { TILES, tileCost } from '../js/tiles.js';
 import { MAPS } from '../js/maps.js';
 import { plan, shop } from './bot.mjs';
@@ -30,6 +30,7 @@ function apply(v, events, map) {
       case 'square': case 'tile': case 'tax': v.coins = e.coins; break;
       case 'bonus': if (e.coins !== undefined) v.coins = e.coins; break;
       case 'refill': v.tray[e.slot] = e.id; break;
+      case 'erased': v.tray[e.slot] = null; break;
       case 'stash': v.tray[e.slot] = null; break;
       case 'hatch': v.tiles = v.tiles.split(',').map((uid) => (Number(uid) === e.uid ? String(e.fresh) : uid)).join(); break;
       // A Time Machine puts everything back: the screen draws it all again.
@@ -167,7 +168,7 @@ const runs = [];
 for (let n = 0; n < RUNS; n++) runs.push({ map: MAPS[n % MAPS.length].id, difficulty: 1 + (Math.floor(n / MAPS.length) % TOKENS.length) });
 // And the last fight on Classic with the Gold Token, where someone else plays too: each of his meetings, before and
 // after he has quit a run on the player, and his own game.
-for (let n = 0; n < Math.ceil(RUNS / 4); n++) runs.push({ map: 'classic', difficulty: TOKENS.length, at: [7, 2], fight: 1 + (n % 12), quit: n % 12 >= 8 });
+for (let n = 0; n < Math.ceil(RUNS / 4); n++) runs.push({ map: 'classic', difficulty: TOKENS.length, at: [LAST_STAGE, 2], fight: 1 + (n % 12), quit: n % 12 >= 8 });
 for (let n = 0; n < Math.ceil(RUNS / 12); n++) runs.push({ map: 'prototype', fight: 9, quit: true });
 for (const [n, opts] of runs.entries()) {
   const seed = `replay-${n}-${Math.random().toString(36).slice(2)}`;

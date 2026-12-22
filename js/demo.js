@@ -6,7 +6,7 @@
 import * as E from './engine.js';
 import { INK, square } from './art.js';
 import { CHAMP } from './champs.js';
-import { FINAL_BOSS, LAST_STAGE } from './content.js';
+import { FINAL_BOSS, LAST_STAGE, levelName } from './content.js';
 import { calm, clamp, out, rnd } from './fx.js';
 import { sticker, stickerImage } from './icons.js';
 import { CUFF, handOut, handPoint, handPose, handReady, loadHands, paintArm, printArt, printScale, UNIT } from './hand.js';
@@ -18,7 +18,7 @@ import { menu as pauseMenu } from './screens.js';
 import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
 import { meta, saveMeta, today } from './store.js';
-import { $, bump, closeCover, coverOpen, fmt, middle, move, openCover } from './ui.js';
+import { $, bump, closeCover, coverOpen, fmt, middle, move, openCover, sheetOpen } from './ui.js';
 
 // ================================================================ what he remembers
 
@@ -2070,9 +2070,13 @@ export function admit(title, done) {
   }, t + 400);
 }
 
+/** The title is his to play with only while it is in plain view: no sticker book, achievements, settings or anything else over it. */
+const titleFree = (title) => !title.root.hidden && !document.hidden && !coverOpen() && !sheetOpen() && !document.getElementById('handsoff');
+
 /**
  * After the end he only plays with the title's blocks: now and then his hand comes up, picks one off the top of the
- * pile and sets it down on another column.
+ * pile and sets it down on another column. If anything opens over the title meanwhile, the hand is gone at once and
+ * the block is where it was going.
  */
 export function titlePlay(title) {
   clearTimeout(title.demoTimer);
@@ -2080,7 +2084,7 @@ export function titlePlay(title) {
   const later = () => { title.demoTimer = setTimeout(() => titlePlay(title), rnd(7000, 12000)); };
   title.demoTimer = setTimeout(() => {
     if (title.root.hidden) return;
-    if (title.busy || coverOpen() || !title.blocks?.length || !title.size || document.getElementById('handsoff')) { later(); return; }
+    if (title.busy || !titleFree(title) || !title.blocks?.length || !title.size) { later(); return; }
     const box = title.canvas.getBoundingClientRect();
     const size = title.size / title.dpr;
     const here = title.blocks.filter((b) => !b.gone && !b.held);
@@ -2102,20 +2106,28 @@ export function titlePlay(title) {
     const tall = size + 130 * UNIT * s;
     hand.set({ ...below(a[0], a[1], arm, tall), ...arm, s, orbit: 0, pose: frames(1, [0, 1], [330, 2], [500, 3]), pin: GRIP, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, size, carry: null, aim: art })
       .to({ x: a[0], y: a[1] }, 600, 'back');
-    setTimeout(() => {
-      if (title.root.hidden) { hand.stop(); return; }
+    const land = () => { Object.assign(b, { c: c2, r: r2, held: false, hop: performance.now() }); title.fx.wake(); };
+    // Something opened over the title: no hand over it, and the block goes straight to its new spot.
+    const quit = () => {
+      clearInterval(watch);
+      clearTimeout(grab);
+      clearTimeout(drop);
+      if (b.held) land();
+      hand.stop();
+    };
+    const watch = setInterval(() => { if (!titleFree(title)) quit(); }, 60);
+    const grab = setTimeout(() => {
       b.held = true;
       hand.set({ carry: art, pose: frames(1, [0, 4], [90, z[0] >= a[0] ? 5 : 6]) }).to({ sq: 0.1 }, 90, 'out').to({ sq: 0, lift: 1 }, 80, 'out')
         .to({ x: z[0], y: z[1] }, 520, 'inout').to({ lift: 0, sq: 0.08, pose: 4 }, 110, 'in');
       sound.pick();
     }, 620);
-    setTimeout(() => {
-      Object.assign(b, { c: c2, r: r2, held: false, hop: performance.now() });
-      title.fx.wake();
-      if (title.root.hidden) { hand.stop(); return; }
+    const drop = setTimeout(() => {
+      land();
       hand.set({ carry: null, pose: frames(1, [0, 7], [110, 8]) }).to({ sq: -0.04 }, 110, 'out').to({ sq: 0 }, 110, 'inout')
         .to({ ...below(z[0], z[1], arm, tall) }, 470, 'in', 'hide');
       sound.place(1);
+      setTimeout(() => clearInterval(watch), 720); // keep watching until the hand is out of sight
     }, 620 + 900);
     later();
   }, rnd(2500, 5000));
@@ -2303,8 +2315,9 @@ export function tornPage(force = false) {
   if (!s.won && !force) return '';
   const when = s.first || today();
   const where = MAP[s.map]?.name || 'Classic';
-  return `<h3>???</h3><div class="ripped" data-log="${where.toUpperCase()} · GOLD TOKEN · 7-3 · ${when}"><canvas class="smear" aria-hidden="true"></canvas>
-    <p class="note">7-3. The lights went out. Two knocks. Someone else played.</p><p class="log" aria-label="${where}, Gold Token, 7-3, ${when}"></p></div>`;
+  const last = levelName(LAST_STAGE, 2);
+  return `<h3>???</h3><div class="ripped" data-log="${where.toUpperCase()} · GOLD TOKEN · ${last} · ${when}"><canvas class="smear" aria-hidden="true"></canvas>
+    <p class="note">${last}. The lights went out. Two knocks. Someone else played.</p><p class="log" aria-label="${where}, Gold Token, ${last}, ${when}"></p></div>`;
 }
 
 /** Draws the page's smudge and its log line, once the page is on the screen. */

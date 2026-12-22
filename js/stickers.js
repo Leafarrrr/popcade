@@ -51,6 +51,12 @@ const icePop = (main, light, dark) => `<g transform="translate(32 32) rotate(17)
   ${line('M26.5 19v19M37.5 19v19', dark, 4)}${shine('M21.5 24v-3.5c0-5 2.5-8.5 6.5-9.8', 3.2)}
   ${dot(42, 40, 1.8, light)}${dot(22.5, 41, 1.5, light)}</g>`;
 
+// The Eraser's rubber on its own, as in its painting: pink at both ends, in a blue sleeve. The erase
+// animation rubs it over the block; the Eraser's drawn sticker (only a fallback now) adds a ghost block and crumbs.
+const RUBBER = spin(-32, `<rect x="9" y="19" width="48" height="25" rx="7.5" fill="${PKd}"/><rect x="9" y="16" width="48" height="24" rx="7.5" fill="${PK}"/>
+  <rect x="26" y="14" width="19" height="30" rx="4" fill="${Bd}"/><rect x="26" y="14" width="19" height="26" rx="4" fill="${B}"/>
+  ${shine('M14 21h7', 2.6)}${shine('M29.5 19.5h11', 2.6)}${shine('M48.5 21h4.5', 2.6)}`, 34, 28);
+
 export const STICKERS = {
   // An arcade's second-player panel: a stick and two buttons, and a big 2.
   playertwo: `<g transform="rotate(-8 32 32)">${rect(5, 24, 54, 34, 9, K)}${rect(5, 24, 54, 30, 9, '#3a3f58')}${rect(9, 28, 46, 3, 1.5, '#565c78')}
@@ -334,6 +340,13 @@ export const STICKERS = {
   wand: `${spin(-40, `<rect x="27.5" y="22" width="9" height="46" rx="4.5" fill="${Pd}"/><rect x="27.5" y="22" width="6" height="46" rx="3" fill="${P}"/><rect x="27.5" y="59" width="9" height="9" rx="4" fill="${W}"/>`, 32, 32)}
     <path d="${starPath(23, 22, 21, 0.54)}" fill="${Yd}" stroke="${Yd}" stroke-width="4" stroke-linejoin="round" transform="translate(0 1.8)"/><path d="${starPath(23, 22, 21, 0.54)}" fill="${Y}" stroke="${Y}" stroke-width="4" stroke-linejoin="round"/>
     ${dot(18.5, 21, 2.3, K)}${dot(28, 21, 2.3, K)}${line('M20 26c2 2 4.5 2 6.5 0', K, 2.2)}${twinkle(54, 13, 9, Yl)}${twinkle(10, 54, 7, PKl)}${twinkle(57, 34, 5)}`,
+
+  // A pink eraser in its blue sleeve, rubbing out a block: only crumbs and a ghost of it are left.
+  eraser: `<g opacity=".42">${mini(3, 36, 24, [Gl, G, Gd])}</g>
+    ${RUBBER}
+    ${rect(30, 50, 7, 4.5, 2.2, PK)}${rect(39, 56, 5.5, 3.6, 1.8, PKl)}${rect(25, 58, 4.5, 3.2, 1.6, PKd)}${twinkle(57, 52, 6, PKl)}${twinkle(7, 9, 5)}`,
+  // The rubber alone, in the middle: what the erase animation rubs over the block.
+  rubber: `<g transform="translate(-2 3)">${RUBBER}</g>`,
 
   // ---------------------------------------------------------- chaos boosters (the game shows their painted badges)
   coinflip: `${line('M5 26C7 13 15 5 26 3', W, 3.6)}<path d="M24-1.5l8 4.5-7.5 5z" fill="${W}"/>${line('M59 38c-2 13-10 21-21 23', W, 3.6)}<path d="M40 65.5l-8-4.5 7.5-5z" fill="${W}"/>

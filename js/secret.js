@@ -250,7 +250,7 @@ function panel(app) {
       else if (key === 'fight') pick.fight = FIGHTS[(FIGHTS.indexOf(fight) + n + FIGHTS.length) % FIGHTS.length].key;
       else if (key === 'token') pick.token = ((pick.token - 1 + n + TOKENS.length) % TOKENS.length) + 1;
       else {
-        // Levels run 1-1 to 7-3, then round again.
+        // Levels run 1-1 to the last fight (6-3), then round again.
         const all = LAST_STAGE * 3;
         const at = ((pick.stage - 1) * 3 + pick.round + n + all) % all;
         [pick.stage, pick.round] = [Math.floor(at / 3) + 1, at % 3];

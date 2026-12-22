@@ -3,7 +3,7 @@
 // Most are earned in a run, from the events a move returns and from the run as it is after it.
 // Some follow from records the game kept before there were achievements, so a player who already
 // beat the Block King has that one from the start. They change nothing in the game itself.
-import { BOSSES, FINAL_BOSS, TOKEN } from './content.js';
+import { BOSSES, FINAL_BOSS, LAST_STAGE, TOKEN, levelName } from './content.js';
 import { MAPS } from './maps.js';
 import { TILE, TILES } from './tiles.js';
 
@@ -66,7 +66,7 @@ export const FEATS = [
   { id: 'daily', group: 'tokens', name: 'Daily Popper', text: 'Finish a daily run.', pic: ['icon', 'daily'] },
   { id: 'dailywin', group: 'tokens', name: 'Daily Champ', text: 'Beat the Block King in a daily run.', pic: ['icon', 'daily'], tag: '★' },
 
-  { id: 'knock', group: 'secret', name: 'Knock Knock', text: 'Win 7-3 on Classic with the Gold Token.', pic: ['icon', 'knock'], hidden: true },
+  { id: 'knock', group: 'secret', name: 'Knock Knock', text: `Win ${levelName(LAST_STAGE, 2)} on Classic with the Gold Token.`, pic: ['icon', 'knock'], hidden: true },
   { id: 'playerone', group: 'secret', name: 'Player One', text: 'Beat him in his own game.', pic: ['icon', 'finish'], hidden: true },
 ];
 export const FEAT = Object.fromEntries(FEATS.map((f) => [f.id, f]));

@@ -4,7 +4,10 @@
 //   careful plans the whole tray
 import * as E from '../js/engine.js';
 import { SHAPES } from '../js/shapes.js';
-import { BOOSTER, MIN_BAG, STAR_TIMES, patternFor } from '../js/content.js';
+import { BOOSTER, LAST_STAGE, MIN_BAG, STAR_TIMES, patternFor } from '../js/content.js';
+
+/** Against the clock, each thing the bot does takes a player about this long to think and do. */
+export const STEP_MS = 3000;
 import { TILE } from '../js/tiles.js';
 
 // How much the bot likes each crown: by rarity, less for crowns whose trick it never uses (it
@@ -199,10 +202,14 @@ export function plan(run, careful) {
 }
 
 /** Plays from 'play' until the phase changes. Calls check(run) after every action. */
-export function playLevel(run, { careful = false, check = () => {} } = {}) {
+export function playLevel(run, { careful = false, check = () => {}, stepMs = STEP_MS } = {}) {
   let guard = 0;
   while (run.phase === 'play' || run.phase === 'hit') {
     if (++guard > 900) throw new Error('this level never ends');
+    if (run.level?.clock && run.phase === 'play') {
+      E.tick(run, stepMs);
+      if (run.phase !== 'play') { check(run); continue; }
+    }
     if (run.phase === 'hit') {
       // Push for the bonus when there is plenty of time left.
       const spare = run.level.trayMax - run.level.trayNo;
@@ -340,7 +347,10 @@ function useGoodBooster(run) {
       if (spot >= 0 && E.useBooster(run, i, spot)) return;
     }
     if (def.target === 'shape' && E.canUse(run, i)) {
-      const slot = run.level.tray.findIndex((id, s) => E.canPlay(run, s));
+      // An Eraser takes the biggest block it can. The others go on the first block they can.
+      const size = (s) => SHAPES[E.pieceOf(run, run.level.tray[s]).shape].size;
+      const slots = run.level.tray.map((id, s) => s).filter((s) => E.canUse(run, i, s));
+      const slot = def.id === 'eraser' ? slots.reduce((a, b) => (size(b) > size(a) ? b : a), slots[0] ?? -1) : run.level.tray.findIndex((id, s) => E.canPlay(run, s));
       if (slot >= 0 && E.useBooster(run, i, slot)) return;
     }
     if (def.id === 'patch' || def.id === 'filler') {
@@ -423,7 +433,7 @@ export function shop(run, check = () => {}) {
 function takePack(run) {
   const rank = {
     double: 5, cross: 5, triple: 6, single: 4, quad: 3, megapop: 2, glitter: 6, zap: 5, gem: 4, lucky: 3, rainbow: 2, jelly: 1,
-    doubleup: 7, spare: 6, filler: 5, patch: 5, wand: 4, hammer: 3, fresh: 3, copycat: 2, paint: 0,
+    doubleup: 7, spare: 6, filler: 5, patch: 5, wand: 4, hammer: 3, fresh: 3, eraser: 3, copycat: 2, paint: 0,
     gravity: 7, devil: 6, jackpot: 6, dynamite: 6, overtime: 5, midas: 5, sacrifice: 4, coinflip: 4, shrink: 3, blackhole: 3,
   };
   for (let guard = 0; run.pack && guard < 6; guard++) {
@@ -447,17 +457,17 @@ function takePack(run) {
 }
 
 /** Plays one run to the last boss, or until it is lost. */
-export function playRun(opts = {}, { careful = false, check = () => {}, maxStage = 7, onLevel = null } = {}) {
+export function playRun(opts = {}, { careful = false, check = () => {}, maxStage = LAST_STAGE, onLevel = null, stepMs = STEP_MS } = {}) {
   const run = E.newRun(opts);
   while (run.phase !== 'over') {
     if (run.phase === 'ready') {
       E.light(run);
       check(run);
-      playLevel(run, { careful, check });
+      playLevel(run, { careful, check, stepMs });
       if (onLevel) onLevel(run);
     } else if (run.phase === 'cleared') E.collect(run);
     else if (run.phase === 'victory') {
-      if (maxStage <= 7) break;
+      if (maxStage <= LAST_STAGE) break;
       E.goEndless(run);
     } else if (run.phase === 'shop') {
       if (run.stage > maxStage) break;

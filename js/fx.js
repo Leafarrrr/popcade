@@ -288,7 +288,7 @@ export class FX {
   }
 
   /** A glowing dot that swoops from one place to another. */
-  orb(x, y, tx, ty, { color = '#fff', size = 15, life = 0.36, wait = 0, art = null, done = null, bend = rnd(-70, 70) } = {}) {
+  orb(x, y, tx, ty, { color = '#ffffff', size = 15, life = 0.36, wait = 0, art = null, done = null, bend = rnd(-70, 70) } = {}) {
     const [cx, cy] = [(x + tx) / 2 + bend, (y + ty) / 2 + rnd(10, 60)];
     const at = (q) => { const k = 1 - q; return [k * k * x + 2 * k * q * cx + q * q * tx, k * k * y + 2 * k * q * cy + q * q * ty]; };
     const img = art || glow(color);
