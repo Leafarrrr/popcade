@@ -1,6 +1,6 @@
 // What is kept on the phone: the run in progress, records, unlocks and settings.
 import { fromEight, openTo } from './content.js';
-import { fitCrowns, fitRun, fitTrays, isValidSave } from './engine.js';
+import { easeFight, fitCrowns, fitRun, fitTrays, isValidSave } from './engine.js';
 import { MAP, MAPS } from './maps.js';
 
 const PREFIX = 'popcade.';
@@ -92,6 +92,11 @@ export function loadRun(slot) {
     run.difficulty = Math.max(1, fromEight(run.difficulty));
     if (run.opened) run.opened = nextOfEight(run.opened);
     run.v = 4;
+  }
+  // Before 2.15 the last fights had far bigger goals and less time.
+  if (run?.v === 4) {
+    easeFight(run);
+    run.v = 5;
   }
   if (!isValidSave(run)) return null;
   // Bullseye and Smiley were taken out in 2.7.1. Both were 8 by 8, so a run on one goes on, on the Classic board.

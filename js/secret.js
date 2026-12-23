@@ -8,6 +8,7 @@
 import * as D from './demo.js';
 import * as E from './engine.js';
 import * as music from './music.js';
+import { KITS } from './kits.js';
 import { BOSSES, FINAL_BOSS, LAST_STAGE, TOKENS, levelName } from './content.js';
 import { CHAMPS } from './champs.js';
 import { MAP, MAPS } from './maps.js';
@@ -138,6 +139,8 @@ const attr = (text) => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 function panel(app) {
   const t = (meta.test ||= {});
   const pick = (t.pick ||= { map: 'classic', token: TOKENS.length, stage: LAST_STAGE, round: 2 });
+  // With no crowns, or random ones, nobody wins a last fight: from 2.15 a test run has a real run's build, unless asked.
+  if (t.kit === undefined) Object.assign(t, { kit: true, crowns: false });
   const s = D.story();
   const saved = loadRun('test');
   const map = MAPS.find((m) => m.id === pick.map) || MAPS[0];
@@ -185,6 +188,8 @@ function panel(app) {
     <h3 data-px="- TEST RUNS -" data-size="2.5" data-color="#ffd23a"></h3>
     <div class="tm-list">
       ${toggle('tiny', 'TINY GOALS')}
+      ${toggle('kit', 'REAL BUILD')}
+      <p class="tm-where" data-px="WHAT A RUN HAS BY THEN" data-size="2" data-color="#8f97b8"></p>
       ${toggle('crowns', 'RANDOM CROWNS')}
       ${toggle('night', 'PRETEND IT IS 2 AM')}
     </div>
@@ -237,6 +242,7 @@ function panel(app) {
     },
     flip: (key) => {
       t[key] = !t[key];
+      if (t.kit && t.crowns) t[key === 'kit' ? 'crowns' : 'kit'] = false; // one or the other
       saveMeta();
       sound.tap();
       panel(app);
@@ -309,7 +315,10 @@ function keepAnEar(app) {
   }, 400);
 }
 
-/** Starts a test run: its own save, its own seed, at the level asked for, and against the boss asked for, if any. */
+/**
+ * Starts a test run: its own save, its own seed, at the level asked for, with the next of the kits or with random
+ * crowns if those are on, and against the boss asked for, if any.
+ */
 function start(app, { map, token, at, boss = null }) {
   const t = meta.test || {};
   hush(app);
@@ -318,6 +327,11 @@ function start(app, { map, token, at, boss = null }) {
   closeCover();
   dropRun('test');
   const test = { tiny: !!t.tiny, at, crowns: !!t.crowns, ...(boss ? { boss } : {}) };
+  if (t.kit && map !== 'prototype') {
+    t.nth = ((t.nth ?? -1) + 1) % KITS.length;
+    test.kit = KITS[t.nth];
+    saveMeta();
+  }
   app.start({ map, difficulty: token, at, seed: `test-${Date.now().toString(36)}`, test, crowns: !!t.crowns });
 }
 

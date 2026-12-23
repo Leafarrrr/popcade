@@ -20,8 +20,9 @@ import { BOSS_CROWN, BUILDS, RARITIES, TILE, TILES, growLimit, tileCost } from '
 import { MAP, SIZE, at, colOf, rowOf } from './maps.js';
 
 export { at, colOf, rowOf };
-// 4 since 2.12, when every map went from 8 tokens to 5: a run counts its token out of 5. store.js turns a saved 3 into a 4.
-export const SAVE_VERSION = 4;
+// 4 since 2.12, when every map went from 8 tokens to 5: a run counts its token out of 5. 5 since 2.15, when the last
+// fights got a smaller goal and more time. store.js brings older runs up to date.
+export const SAVE_VERSION = 5;
 
 // ================================================================ setup
 
@@ -859,12 +860,12 @@ function advance(run, ev) {
       erupt(run, ev); // lines still waiting pop before the level ends
     } else if (!f.hit && !f.snoozed && hasTile(run, 'snooze')) {
       f.snoozed = true;
-      f.trayMax += 2;
-      ev.push({ t: 'snooze' }, { t: 'trays', ...trays(f), n: 2 });
+      ev.push({ t: 'snooze' });
+      addTrays(run, ev, 2);
     } else if (f.hit) {
       finish(run, ev);
     } else if (f.clock) {
-      newSet(run, ev); // out of trays against the clock: it costs score, and they all come back
+      newSet(run, ev); // out of trays against the clock: they all come back
     } else gameOver(run, ev);
   }
 }
@@ -1496,6 +1497,9 @@ const REELS = ['sticky', 'slimeball', 'thief', 'peekaboo', 'dizzy', 'bigshot', '
 // The Blockprints that can take a coffee break: the ones that still matter in the middle of a level.
 const BREAKS = ['turbo', 'heavy', 'keeper', 'payday', 'extratray', 'swapper'];
 
+// Hot Streak: lines on this many trays in a row, and the reels spin again.
+const HOT_TRAYS = 3;
+
 /** The moves that come back: the first tray they can come on, and every how many trays. */
 const TIMED = {
   decree: [3, () => 4], guards: [2, (c) => (c.rage ? 1 : 2)], knighted: [4, () => 3],
@@ -1563,7 +1567,7 @@ function newChamp(run, moves = null) {
     guards: [], cage: null, freed: null, coffee: null, nap: null, stretch: null,
     lights: 0, red: [], door: 0, way: null, nextWay: null, paid: 0,
     held: [], holdAll: false, owed: 0, away: [], ban: null, beat: true, turn: 'spark', flip: 0, keep: null, love: [],
-    spun: [], wild: false, cleared: -1, streak: 0,
+    spun: [], wild: false, cleared: -1, hot: 0,
   };
 }
 const clampN = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
@@ -1625,7 +1629,7 @@ function champStart(run, ev) {
     }
     if (c.coffee) ev.push({ t: 'champCoffee', on: true, ...c.coffee });
   }
-  if (knows(c, 'guards')) addGuards(run, ev, 2);
+  if (knows(c, 'guards')) addGuard(run, ev);
   if (knows(c, 'catnap')) nap(run, ev, napSpot(run));
   if (knows(c, 'confiscate')) cage(run, ev);
   if (knows(c, 'stash')) steal(run, ev, 'stash', 0);
@@ -1710,7 +1714,7 @@ function champRage(run, ev) {
     if (TIMED[m] && TIMED[m][1]({ rage: true }) < TIMED[m][1]({ rage: false })) c.next[m] = Math.min(c.next[m], f.trayNo + 2);
   }
   ev.push({ t: 'champRage' });
-  if (knows(c, 'longlive')) addGuards(run, ev, 2);
+  if (knows(c, 'longlive')) addGuard(run, ev);
   if (knows(c, 'rushhour')) lights(run, ev);
 }
 
@@ -1779,12 +1783,13 @@ function champCleared(run, ev, { rows, cols, cells, lines }) {
     }
   }
   if (knows(c, 'hotstreak')) {
-    if (c.cleared === f.trayNo - 1 && c.streak !== f.trayNo) {
-      c.streak = f.trayNo;
+    if (c.cleared !== f.trayNo) c.hot = c.cleared === f.trayNo - 1 ? (c.hot ?? 1) + 1 : 1;
+    c.cleared = f.trayNo;
+    if (c.hot >= HOT_TRAYS) {
+      c.hot = 0; // the next streak starts with the next tray
       ev.push({ t: 'champSay', move: 'hotstreak' });
       spinIn(run, ev, reels(run, c.rage && knows(c, 'loaded') ? 2 : 1), f.trayNo + 1);
     }
-    c.cleared = f.trayNo;
   }
 }
 
@@ -1904,9 +1909,9 @@ function guardSpots(run, n, keep = []) {
   const ranked = shuffle(run, 'fate', freeCells(run).filter((i) => !keep.includes(i))).sort((a, b) => fill(b) - fill(a));
   return some(run, ranked.slice(0, Math.max(n * 3, 6)), n);
 }
-function addGuards(run, ev, n) {
+function addGuard(run, ev) {
   const c = champOf(run);
-  const cells = guardSpots(run, n);
+  const cells = guardSpots(run, 1, c.guards);
   if (!cells.length) return;
   c.guards.push(...cells);
   reblock(run);
@@ -2843,22 +2848,24 @@ function finish(run, ev) {
 // ================================================================ the last fight, against the clock
 //
 // Every last fight (6-3), a champion's or his, is against the clock: the goal is much bigger, and when the time is up
-// the run is over. Running out of trays doesn't end it: each time, the score drops by a share of the goal and all the
-// trays come back. Being stuck costs a share of the goal too, instead of the tray. The rules keep the time, but the
-// screen runs it (tick): they never wait for anything.
+// the run is over. Running out of trays doesn't end it, and costs nothing: they all come back. Being stuck costs a
+// share of the goal instead of the tray. The rules keep the time, but the screen runs it (tick): they never wait for
+// anything.
 
-// Sized with bots at 3 to 4 seconds a move: most fights are won with time left, and few are won in a hurry.
-const CLOCK = { champ: 240000, demo: 360000, proto: 1200000 }; // 4 minutes for a champion, 6 for him, 20 in his game
-const CLOCK_GOAL = { champ: 4, demo: 10 };                     // times the goal the level would have had
+// Sized with bots that play at a person's pace, 5 to 6 seconds a block, and misjudge some moves as people do. A good
+// player wins about 9 in 10 of the champion fights with the first two tokens and about 2 in 3 with the Black Token,
+// and about 3 in 4 of his. A casual one wins about 3 in 4, 1 in 3 and half.
+const CLOCK = { champ: [4, 5, 6, 7], demo: 8, proto: 20 }; // minutes: a champion's fight gets one more with each token
+const CLOCK_GOAL = { champ: 2.5, demo: 4 };                // times the goal the level would have had
 export { TRAY_MS };
 export const STRETCH_MS = 30000;  // the last stretch, when a champion makes its last move
-const SET_SHARE = { fight: 0.1, proto: 0.01 }; // what running out of trays costs, of the goal
+
 const JAM_SHARE = 0.05;           // what being stuck costs, of the goal
 const FAKE_MS = 240000;           // stuck this early in the Prototype, he pretends the run is over
 
 /** Is the last fight of this run against the clock? Every champion's, and every one of his. */
 const againstClock = (run) => !!run.boss?.champ || run.boss?.demo > 0;
-const clockFor = (run) => (run.proto ? CLOCK.proto : run.boss.demo > 0 ? CLOCK.demo : CLOCK.champ);
+const clockFor = (run) => 60000 * (run.proto ? CLOCK.proto : run.boss.demo > 0 ? CLOCK.demo : CLOCK.champ[Math.min(run.difficulty, CLOCK.champ.length) - 1]);
 const clockTime = (run) => Math.max(60000, clockFor(run) + (trayCount(run) - ownTrays(run)) * TRAY_MS);
 
 /** Which tray this is, how many had been used before this set of them, and the last of the set: what the screen shows. */
@@ -2879,30 +2886,19 @@ function sameTray(f) {
   f.trayMax++;
 }
 
-/**
- * What running out of trays costs against the clock: a tenth of the goal. It is less where a level gives fewer blocks
- * before its trays run out, and far less in the Prototype, where a set of trays scores little.
- */
-export function setCost(run) {
-  const blocks = (ownTrays(run) * (mapOf(run).hand || 3)) / (BASE_TRAYS * 3);
-  return roundGoal(run.level.goal * (run.proto ? SET_SHARE.proto : SET_SHARE.fight * Math.min(1, blocks)));
-}
-
-/** What to tell the player before a fight against the clock: its time in ms, its trays, and what running out of them costs. */
-export const fightRules = (run) => (run.level.clock ? { ms: clockTime(run), trays: trayCount(run), cost: setCost(run) } : null);
+/** What to tell the player before a fight against the clock: its time in ms, and how many trays come at a time. */
+export const fightRules = (run) => (run.level.clock ? { ms: clockTime(run), trays: trayCount(run) } : null);
 
 /**
- * Out of trays against the clock: the score drops, and there are as many trays as at the start again. The board stays.
+ * Out of trays against the clock: there are as many as at the start again, for nothing. The board and the score stay.
  * To some crowns it is like a new level (`newSet` in tiles.js): they start over.
  */
 function newSet(run, ev) {
   const f = run.level;
-  const loss = Math.min(f.score, setCost(run));
-  f.score -= loss;
   f.sets = (f.sets || 0) + 1;
   allTrays(run);
   const crowns = acting(run).filter(([def]) => def.newSet);
-  ev.push({ t: 'newset', loss, score: f.score, ...trays(f), uids: [...new Set(crowns.map(([, me]) => me.uid))] });
+  ev.push({ t: 'newset', ...trays(f), uids: [...new Set(crowns.map(([, me]) => me.uid))] });
   const api = helperApi(run, ev);
   for (const [def, me] of crowns) def.newSet(run, me, api);
 }
@@ -3034,6 +3030,22 @@ export function fitTrays(run) {
   if (!f?.clock || f.from !== undefined) return false;
   f.from = 0;
   if (f.trayNo) allTrays(run, 1);
+  return true;
+}
+
+/**
+ * Before 2.15 a champion's goal was 4 times the level's own in 4 minutes, and his 10 times in 6. A fight saved then,
+ * under way or about to start, goes on with today's goal and the minutes it is short of. True if the run was changed.
+ */
+export function easeFight(run) {
+  const f = run.level;
+  if (!f?.clock || run.proto) return false;
+  const [who, times, minutes] = run.boss.demo > 0 ? ['demo', 10, 6] : ['champ', 4, 4];
+  const more = clockFor(run) - minutes * 60000;
+  if (!run.test?.tiny) f.goal = roundGoal((f.goal * CLOCK_GOAL[who]) / times);
+  f.clock.total += more;
+  f.clock.left += more;
+  f.clock.stretch = f.clock.left <= STRETCH_MS;
   return true;
 }
 
@@ -4124,6 +4136,31 @@ export function giveCrowns(run) {
     run.tiles.push(newTile(run, def.id));
   }
   fitPockets(run);
+}
+
+/**
+ * For the test panel: what a real run had when it got to 6-3 (kits.js), so that a fight started there is as hard as
+ * in a run. At an earlier level it is less: the crowns come in the first shops, and all the rest grows with about the
+ * square of the levels passed.
+ */
+export function giveKit(run, { crowns, patterns, prints, blocks, boosters, coins }) {
+  const past = (run.stage - 1) * 3 + run.round;
+  if (run.proto || !past) return; // nothing helps in his game, and a run starts with nothing
+  const part = (n) => Math.round(n * (past / (LAST_STAGE * 3 - 1)) ** 2);
+  for (const { id, max } of POWERS) if (part(prints[id] || 0)) run.powers[id] = Math.min(max, part(prints[id]));
+  for (const [id, level] of Object.entries(patterns)) run.patterns[id] = 1 + part(level - 1);
+  run.tiles = [];
+  for (const [id, n] of Object.entries(crowns).slice(0, Math.ceil(past * 1.5))) {
+    const tile = addTile(run, id);
+    if (n) tile.n += part(n - tile.n); // how far it has grown
+  }
+  while (run.tiles.length > shelfSize(run)) run.tiles.pop(); // with fewer blockprints there can be less room
+  fitCrowns(run);
+  const plain = shuffle(run, 'bag', run.bag.filter((p) => !p.effect));
+  for (const [effect, n] of Object.entries(blocks)) for (const p of plain.splice(0, part(n))) p.effect = effect;
+  run.boosters = boosters.slice(0, pocketSize(run));
+  run.coins = Math.max(run.coins, Math.min(coins, part(coins)));
+  prepare(run);
 }
 
 // ================================================================ misc

@@ -39,6 +39,7 @@ const app = {
     // Once he has quit a run on you, he never does it again: `quit` leaves that out of his last trick list.
     this.run = E.newRun({ ...opts, fight: D.story().met + 1, locked, quit: !!D.story().proto });
     if (opts.test && opts.crowns) E.giveCrowns(this.run);
+    if (opts.test?.kit) E.giveKit(this.run, opts.test.kit);
     this.run.before = { ...meta.best };
     if (!opts.test) meta.runs++;
     this.save();

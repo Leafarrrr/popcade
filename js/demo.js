@@ -18,7 +18,7 @@ import { menu as pauseMenu } from './screens.js';
 import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
 import { meta, saveMeta, today } from './store.js';
-import { $, bump, closeCover, coverOpen, fmt, middle, move, openCover, sheetOpen } from './ui.js';
+import { $, bump, closeCover, coverOpen, fmt, middle, move, openCover, seat, sheetOpen } from './ui.js';
 
 // ================================================================ what he remembers
 
@@ -2167,11 +2167,29 @@ export function titleSay(title, lines, wait = 0) {
 // ================================================================ the boss screen of his fight
 
 /**
- * The boss screen of his fight. The map's champion starts to speak and is cut off, with its music, a fist knocks on
- * the glass twice, then opens, takes hold of the champion's sticker and pulls it away. Its name and moves scramble,
- * and only then can the level start.
+ * The boss screen of his fight. The first time, the map's champion starts to speak and is cut off, with its music, and
+ * a fist knocks on the glass twice, then opens. After that he needs no introduction: once the champion has landed, his
+ * hand comes up. Either way it takes hold of the champion's sticker and pulls it away. Its name and moves scramble, and
+ * only then can the level start.
  */
 export function takeover(app, cover) {
+  him(app.play); // his hand is fetched by the time it is needed
+  const king = $('.boss', cover);
+  $('[data-do="go"]', cover).classList.add('wait');
+  // It starts once the champion has landed: when its fall ends on the screen, which can be late on a slow phone. A hand
+  // that comes too early finds it still high above.
+  let begun = false;
+  const begin = () => {
+    if (begun || !king.isConnected || cover.hidden) return;
+    begun = true;
+    takeAway(app, cover);
+  };
+  if (!calm()) king.addEventListener('animationend', (e) => { if (e.target === king && e.animationName === 'drop') begin(); });
+  // Should it never land, it is put in its place: without this scene there is no button to go on.
+  setTimeout(() => { if (!begun) king.style.animation = 'none'; begin(); }, calm() ? 900 : 4000);
+}
+
+function takeAway(app, cover) {
   const { hand } = him(app.play);
   const again = story().met > 0;
   const go = $('[data-do="go"]', cover);
@@ -2181,8 +2199,7 @@ export function takeover(app, cover) {
   const live = () => king.isConnected && !cover.hidden;
   const later = (ms, fn) => setTimeout(() => { if (live()) fn(); }, ms);
   const quick = calm();
-  go.classList.add('wait');
-  let t = 1050;
+  let t = 130;
   const words = CHAMP[app.run?.boss.id]?.cut || 'Bow before the Bl';
   let scratched = false;
   const scratch = () => { if (!scratched) { scratched = true; music.cut(); music.ready('demo'); } }; // and his own song is fetched
@@ -2200,73 +2217,90 @@ export function takeover(app, cover) {
     t += 320;
   } else {
     bubble?.remove();
-    t = again ? 900 : 1150;
+    t = again ? 80 : 230;
   }
-  // His fist comes up from below in front of the champion and knocks on the glass twice. It is placed all along by
-  // where it will hold the champion; its knuckles are a little off that.
+  // The hand is placed all along by where it will hold the champion: in its lower half.
   const size = clamp(innerWidth / 300, 1.1, 1.6);
   const k = UNIT * size;
-  let [grab, arm, tall] = [null, null, 0];
-  if (!quick) {
-    later(t - 460, () => {
-      const [x, y] = middle(king);
-      arm = shoulder(x);
-      const [kx, ky] = [x - (KNOCK[0] - GRAB[0]) * k, y + 24 - (KNOCK[1] - GRAB[1]) * k];
-      const poses = [[0, 31], [460, 32], [540, 31], [840, 32], [920, 31], [1240, 21], [1640, 22], [1740, 23], [1960, 24]];
-      hand.set({ ...below(kx, ky, arm, 140 * k), ...arm, s: size, orbit: 0, pose: poses, pin: GRAB, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null })
-        .to({ x: kx, y: ky + 26 }, 420, 'out')
-        .to({ y: ky }, 40, 'in')
-        .to({ y: ky + 26 }, 240, 'out')
-        .to({ y: ky + 26 }, 100)
-        .to({ y: ky }, 40, 'in')
-        .to({ y: ky + 34 }, 320, 'out');
+  const still = { s: size, orbit: 0, pin: GRAB, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null };
+  const holdAt = () => { const [x, y] = seat(king); return [x, y + king.offsetHeight * 0.18]; };
+  if (!again) {
+    // His fist comes up from below in front of the champion and knocks on the glass twice: its knuckles are a little
+    // off where it holds things.
+    if (!quick) {
+      later(t - 460, () => {
+        const [x, y] = seat(king);
+        const arm = shoulder(x);
+        const [kx, ky] = [x - (KNOCK[0] - GRAB[0]) * k, y + 24 - (KNOCK[1] - GRAB[1]) * k];
+        const poses = [[0, 31], [460, 32], [540, 31], [840, 32], [920, 31], [1240, 21], [1640, 22], [1740, 23], [1960, 24]];
+        hand.set({ ...still, ...below(kx, ky, arm, 140 * k), ...arm, pose: poses })
+          .to({ x: kx, y: ky + 26 }, 420, 'out')
+          .to({ y: ky }, 40, 'in')
+          .to({ y: ky + 26 }, 240, 'out')
+          .to({ y: ky + 26 }, 100)
+          .to({ y: ky }, 40, 'in')
+          .to({ y: ky + 34 }, 320, 'out');
+        sound.creak();
+      });
+    }
+    for (const n of [0, 1]) {
+      later(t + n * 380, () => {
+        scratch();
+        sound.knock();
+        buzz.go(40);
+        if (quick) return;
+        move(cover, [{ transform: 'none' }, { transform: 'translate(2px, 3px) scale(1.006)' }, { transform: 'translate(-2px, -1px)' }, { transform: 'none' }], { duration: 180, easing: 'ease-out' });
+        const [x, y] = seat(king);
+        app.fx.ring(x, y + 30, 30, 170, { width: 6, color: 'rgba(225, 230, 245, .55)', life: 0.5 });
+      });
+    }
+    // Then it opens wide and reaches for the champion.
+    if (!quick) later(t + 760, () => { const [x, y] = holdAt(); hand.to({ x, y }, 520, 'inout'); });
+    t += quick ? 940 : 1280;
+  } else if (!quick) {
+    // An open hand comes straight up to the champion.
+    later(t, () => {
+      const [x, y] = holdAt();
+      const arm = shoulder(x);
+      hand.set({ ...still, ...below(x, y, arm, 170 * k), ...arm, pose: [[0, 21], [330, 22], [540, 23], [760, 24]] }).to({ x, y }, 520, 'out');
       sound.creak();
     });
+    t += 540;
   }
-  for (const n of [0, 1]) {
-    later(t + n * 380, () => {
-      scratch();
-      sound.knock();
-      buzz.go(40);
-      if (quick) return;
-      move(cover, [{ transform: 'none' }, { transform: 'translate(2px, 3px) scale(1.006)' }, { transform: 'translate(-2px, -1px)' }, { transform: 'none' }], { duration: 180, easing: 'ease-out' });
-      const [x, y] = middle(king);
-      app.fx.ring(x, y + 30, 30, 170, { width: 6, color: 'rgba(225, 230, 245, .55)', life: 0.5 });
-    });
-  }
-  t += 380; // the second knock
   if (!quick) {
-    // Then the fist opens wide, reaches for the champion's lower half, takes hold and pulls it down out of sight.
-    later(t + 380, () => {
-      const box = king.getBoundingClientRect();
-      const [x, y] = middle(king);
-      [grab, tall] = [[x, y + box.height * 0.18], box.height];
-      arm ||= shoulder(x);
-      hand.to({ x: grab[0], y: grab[1] }, 520, 'inout');
-    });
-    later(t + 900, () => {
+    // It takes hold, and pulls the champion down out of sight.
+    let off = [0, 0]; // how far it was from its place as it was taken: it bobs up and down
+    later(t, () => {
+      scratch();
       hand.to({ sq: 0.1 }, 100, 'out').to({ sq: 0 }, 80, 'out');
       sound.pick();
+      buzz.go(20);
+      const was = middle(king);
       king.style.animation = 'none';
+      const now = middle(king);
+      off = [was[0] - now[0], was[1] - now[1]];
+      king.style.translate = `${off[0]}px ${off[1]}px`;
       king.style.zIndex = '3'; // dragged down in front of his name and his tricks, still under the hand
     });
-    later(t + 1120, () => {
-      if (!grab) return;
-      hand.to({ ...below(grab[0], grab[1], arm, tall * 0.6) }, 720, 'in', 'hide');
-      const [h0, tilt0] = [hand.mem.held || grab, hand.mem.tilt || 0];
+    later(t + 220, () => {
+      const [x, y] = holdAt();
+      hand.to(below(x, y, shoulder(x), king.offsetHeight * 0.6), 720, 'in', 'hide');
+      const tilt0 = hand.mem.tilt || 0;
+      // It goes where the hand is right now, not where the hand was last drawn: at this speed, that is a long way behind.
       const follow = () => {
-        if (!hand.at() || !live()) return;
-        const held = hand.mem.held || h0;
-        king.style.translate = `${held[0] - h0[0]}px ${held[1] - h0[1]}px`;
+        const at = hand.at();
+        if (!at || !live()) return;
+        king.style.translate = `${off[0] + at.x - x}px ${off[1] + at.y - y}px`;
         king.style.rotate = `${((hand.mem.tilt || 0) - tilt0) * 57}deg`;
         requestAnimationFrame(follow);
       };
       follow();
     });
-    t += 1120 + 760;
-  } else t += 560;
+    t += 980;
+  }
   // His name and his tricks fall apart.
   later(t, () => {
+    scratch();
     king.style.visibility = 'hidden';
     sound.fuzz();
     buzz.go([20, 30, 20]);

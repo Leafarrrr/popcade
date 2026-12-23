@@ -6,7 +6,7 @@
 // The moves follow one pattern on every map, so a player learns what each token brings:
 //   1 White   a signature move              5 Purple  stones of its own kind
 //   2 Green   a second move on a timer      6 Black   at half the goal, a move gets stronger
-//   3 Green   it punishes a habit           7 Black   one big move on the last tray
+//   3 Green   it punishes a habit           7 Black   one big move in the last 30 seconds
 //   4 Purple  it goes after crowns, boosters, Blockprints or coins
 
 export const CHAMPS = [
@@ -68,12 +68,12 @@ export const champName = (map) => (CHAMP_OF_MAP[map] || CHAMP_OF_MAP.classic).na
 export const MOVES = {
   // The Block King
   decree: { name: 'Royal Decree', text: 'Every 4th tray he bans the pattern you’ve cleared most. For that tray it scores nothing.', shout: 'By royal decree!' },
-  guards: { name: 'Guards!', text: 'Two guards stand on the board, and nothing can be placed on a guard. Every 2nd tray they march; footprints show where.', shout: 'Guards, march!' },
+  guards: { name: 'On Guard!', text: 'A guard stands on the board, and nothing can be placed on him. Every 2nd tray he marches; footprints show where.', shout: 'Guard, march!' },
   bow: { name: 'Bow!', text: 'Use a booster and every block in your tray makes a quarter turn.', shout: 'Bow!' },
   confiscate: { name: 'Confiscated!', text: 'He locks your newest crown in a cage on the board. It does nothing until you clear a line through the cage.', shout: 'Confiscated!' },
   knighted: { name: 'Knighted', text: 'Every 3rd tray he knights 2 of your squares, and they turn to stone.', shout: 'Arise, Sir Square!' },
-  longlive: { name: 'Long Live the King', text: 'At half the goal, 2 more guards arrive, and the guards march every tray.', shout: 'Guards! GUARDS!' },
-  allhail: { name: 'All Hail!', text: 'On your last tray every crown bows to him and stops working, except one you freed from his cage.', shout: 'All hail the King!' },
+  longlive: { name: 'Long Live the King', text: 'At half the goal another guard arrives, and the guards march every tray.', shout: 'Guards! GUARDS!' },
+  allhail: { name: 'All Hail!', text: 'In the last 30 seconds every crown bows to him and stops working, except one you freed from his cage.', shout: 'All hail the King!' },
   // Rivet
   newfloor: { name: 'New Floor', text: 'Every 3rd tray the tower grows: everything moves up a row, and a concrete floor with one gap fills the bottom. Concrete scores nothing.', shout: 'New floor coming up!' },
   girder: { name: 'Girder Drop', text: 'Every 2nd tray a girder 3 squares tall drops down the column under his hook. Girders score nothing.', shout: 'Mind your head!' },
@@ -81,7 +81,7 @@ export const MOVES = {
   coffee: { name: 'Coffee Break', text: 'Your newest Blockprint takes a coffee break (with none, your newest crown does): it does nothing until you clear 2 lines at once.', shout: 'Coffee break!' },
   cement: { name: 'Cement Mixer', text: 'Every 3rd tray he pours cement into the 3 lowest gaps, and it sets into stone.', shout: 'Fresh cement!' },
   doubleshift: { name: 'Double Shift', text: 'At half the goal: a new floor every 2nd tray, and 2 girders at a time.', shout: 'Double shift!' },
-  topping: { name: 'Topping Out', text: 'On your last tray the tower grows two floors at once.', shout: 'Topping out!' },
+  topping: { name: 'Topping Out', text: 'In the last 30 seconds the tower grows two floors at once.', shout: 'Topping out!' },
   // Sprinkles
   nibble: { name: 'Nibble', text: 'Every 2nd tray he eats 2 of your squares next to the hole, with no score. He sniffs at them a tray before.', shout: 'Nom nom!' },
   door: { name: 'Door Shut', text: 'Every 4th tray he shuts his door for 2 trays: lines stop jumping over the hole.', shout: 'Door’s shut!' },
@@ -89,7 +89,7 @@ export const MOVES = {
   stash: { name: 'Stash', text: 'He steals one of your boosters into his hole. Clear a line that jumps the hole to get it back.', shout: 'Mine now!' },
   sugar: { name: 'Sugar Cubes', text: 'Every 3rd tray he rolls 2 sugar cubes out of the hole. They’re hard as stone.', shout: 'Sugar cubes!' },
   sugarrush: { name: 'Sugar Rush', text: 'At half the goal he goes hyper: he nibbles every tray, 3 squares at a time.', shout: 'SUGAR RUSH!' },
-  bigbite: { name: 'Big Bite', text: 'On your last tray he eats a whole quarter of the Donut, with no score. Teeth marks show which, a tray before.', shout: 'Big bite!' },
+  bigbite: { name: 'Big Bite', text: 'In the last 30 seconds he eats a whole quarter of the Donut, with no score. Teeth marks show which, a tray before.', shout: 'Big bite!' },
   // Sweetheart
   heartbeat: { name: 'Heartbeat', text: 'Her heart beats every 2nd tray. Clears between beats score half.', shout: 'Ba-dum!' },
   holdhand: { name: 'Hold My Hand', text: 'Every 3rd tray she holds one block in your tray. You can’t place it until you clear a line.', shout: 'Hold my hand!' },
@@ -97,7 +97,7 @@ export const MOVES = {
   bemine: { name: 'Be Mine', text: 'Every 3rd tray she sends one of your crowns a Valentine. It’s too busy reading to work for 2 trays.', shout: 'Be mine!' },
   candy: { name: 'Candy Hearts', text: 'Every 3rd tray 2 candy hearts land on the board. They’re hard as stone.', shout: 'Candy for you!' },
   heartache: { name: 'Heartache', text: 'At half the goal her heart sinks: it beats only every 3rd tray.', shout: 'My heart…' },
-  dontgo: { name: 'Don’t Go!', text: 'On your last tray she holds every block but one. Each line you clear frees another.', shout: 'Don’t go!' },
+  dontgo: { name: 'Don’t Go!', text: 'In the last 30 seconds she holds every block of a tray but one. Each line you clear frees another.', shout: 'Don’t go!' },
   // Stoplight
   redlight: { name: 'Red Light', text: 'Each tray one arm of the Crossroads is red, and nothing can be placed there. The next one glows yellow.', shout: 'Red light!' },
   traffic: { name: 'Traffic', text: 'Every 2nd tray a car zooms along one road and pushes its squares one step; the last one drops off. Headlights show the road a tray before.', shout: 'Beep beep!' },
@@ -105,7 +105,7 @@ export const MOVES = {
   toll: { name: 'Toll Booth', text: 'Each tray your first block in the middle costs a coin. With no coins, the middle is closed.', shout: 'Toll, please!' },
   roadblock: { name: 'Roadblock', text: 'Every 4th tray a barrier of 4 stones drops across one arm.', shout: 'Road closed!' },
   rushhour: { name: 'Rush Hour', text: 'At half the goal, two arms are red at once.', shout: 'RUSH HOUR!' },
-  gridlock: { name: 'Gridlock', text: 'On your last tray all four arms are red: only the middle is open.', shout: 'Gridlock!' },
+  gridlock: { name: 'Gridlock', text: 'In the last 30 seconds all four arms are red for a tray: only the middle is open.', shout: 'Gridlock!' },
   // Spark & Splash
   turns: { name: 'Taking Turns', text: 'Each tray is one twin’s turn, and the other twin’s color scores nothing. Spark is red, Splash is blue.', shout: 'My turn!' },
   paintfight: { name: 'Paint Fight', text: 'Every 3rd tray they splash 4 of your squares the other color.', shout: 'Paint fight!' },
@@ -113,7 +113,7 @@ export const MOVES = {
   finders: { name: 'Finders Keepers', text: 'Each twin grabs one of your crowns. One works only on Spark’s turns, the other only on Splash’s.', shout: 'Finders keepers!' },
   fort: { name: 'Fort', text: 'Every 4th tray they build a fort of 3 stones where the two halves meet.', shout: 'Fort!' },
   teamup: { name: 'Team-Up', text: 'At half the goal they team up against you: a paint fight every tray.', shout: 'Team-up!' },
-  switcheroo: { name: 'Switcheroo', text: 'On your last tray every square on the board, and every block in your tray, swaps color.', shout: 'Switcheroo!' },
+  switcheroo: { name: 'Switcheroo', text: 'In the last 30 seconds every square on the board, and every block in your tray, swaps color.', shout: 'Switcheroo!' },
   // Mochi
   knock: { name: 'Knock It Off', text: 'Every 2nd tray he swats one block off your new tray.', shout: '*swat*' },
   catnap: { name: 'Cat Nap', text: 'He naps on a 3 by 3 spot, and nothing can be placed under him. Every 3rd tray he moves; paw prints show where.', shout: 'Zzz…' },
@@ -121,17 +121,17 @@ export const MOVES = {
   iffits: { name: 'If I Fits', text: 'He squeezes into one of your booster slots, and that booster can’t be used for 3 trays.', shout: 'If I fits, I sits.' },
   hairballs: { name: 'Hairballs', text: 'Every 3rd tray he coughs up 2 hairballs beside him. They’re hard as stone.', shout: '*hack hack*' },
   zoomies: { name: 'Zoomies', text: 'At half the goal he gets the zoomies: he naps somewhere new and swats a block every tray.', shout: 'ZOOMIES!' },
-  stretch: { name: 'Big Stretch', text: 'On your last tray he stretches across a whole row and a whole column: nothing there can be placed or cleared.', shout: 'Strrrretch…' },
+  stretch: { name: 'Big Stretch', text: 'In the last 30 seconds he stretches across a whole row and a whole column: nothing there can be placed or cleared.', shout: 'Strrrretch…' },
   // Bandit
   spin: { name: 'Spin', text: 'Every 2nd tray he pulls his lever, and the reels land on another boss’s trick for 2 trays.', shout: 'Spin!' },
   paytoplay: { name: 'Pay to Play', text: 'Every swap costs 2 coins. No coins, no swaps.', shout: 'Pay to play!' },
-  hotstreak: { name: 'Hot Streak', text: 'Clear lines on 2 trays in a row and he spins again straight away.', shout: 'Hot streak!' },
+  hotstreak: { name: 'Hot Streak', text: 'Clear lines on 3 trays in a row and he spins again straight away.', shout: 'Hot streak!' },
   cashout: { name: 'Cash Out', text: 'Every 3rd tray he takes 3 of your coins. With none, he takes a swap.', shout: 'Cash out!' },
   leadcoins: { name: 'Lead Coins', text: 'Every 3rd tray 2 lead coins drop in from the top and fall as far as they can. They’re hard as stone.', shout: 'Heads up!' },
   loaded: { name: 'Loaded Reels', text: 'At half the goal every spin lands two tricks at once.', shout: 'Loaded reels!' },
-  spintowin: { name: 'Spin to Win', text: 'On your last tray the reels never stop: a new trick lands after every block you place.', shout: 'Spin to win!' },
+  spintowin: { name: 'Spin to Win', text: 'In the last 30 seconds the reels never stop: a new trick lands after every block you place.', shout: 'Spin to win!' },
 };
 
-/** The move of each champion that wakes up at half the goal, and the one for the last tray. */
+/** The move of each champion that wakes up at half the goal, and the one for the last 30 seconds. */
 export const RAGES = new Set(['longlive', 'doubleshift', 'sugarrush', 'heartache', 'rushhour', 'teamup', 'zoomies', 'loaded']);
 export const FINALES = new Set(['allhail', 'topping', 'bigbite', 'dontgo', 'gridlock', 'switcheroo', 'stretch', 'spintowin']);
