@@ -201,7 +201,9 @@ img.art { display: block; object-fit: contain; -webkit-user-select: none; user-s
 #board { display: block; touch-action: none; }
 #rack { flex: none; position: relative; height: var(--rack, 108px); }
 #tray { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
-#hint { position: absolute; left: 50%; bottom: calc(100% - var(--dip, 3px)); transform: translateX(-50%); width: max-content; max-width: calc(100% - 6px); padding: 8px 14px 9px; border-radius: 14px; background: #fff; color: var(--ink); font: 800 14px/1.15 var(--text); text-align: center; text-wrap: balance; box-shadow: 0 4px 0 rgba(20, 24, 74, .35); animation: nudge .55s ease-in-out infinite alternate; pointer-events: none; z-index: 2; }
+#hint { position: absolute; left: 50%; bottom: calc(100% - var(--dip, 3px)); transform: translateX(-50%); width: max-content; max-width: calc(100% - 6px); padding: 8px 14px 9px; border-radius: 14px; background: #fff; color: var(--ink); font: 800 14px/1.15 var(--text); text-align: center; text-wrap: balance; box-shadow: 0 4px 0 rgba(20, 24, 74, .35); animation: nudge .55s ease-in-out infinite alternate; pointer-events: none; z-index: 2; transition: opacity .16s .22s; }
+/* Out of the way while a block is in hand. It comes back once the block is home. */
+#hint.away { opacity: 0; transition: opacity .1s; }
 #hint::after { content: ""; position: absolute; left: 50%; bottom: -6px; width: 14px; height: 14px; margin-left: -7px; background: #fff; border-radius: 3px; transform: rotate(45deg); }
 @keyframes nudge { to { translate: 0 -7px; } }
 #hint.up { left: auto; right: 2px; top: 4px; bottom: auto; transform: none; animation-direction: alternate-reverse; }

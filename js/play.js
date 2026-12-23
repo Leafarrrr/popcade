@@ -443,9 +443,13 @@ export class Play {
     hint.innerHTML = text || '';
     hint.hidden = !text;
     hint.classList.toggle('up', up);
+    this.aside();
     const home = up ? wrap : rack;
     if (hint.parentNode !== home) home.append(hint);
   }
+
+  /** The tip steps aside while a block is in hand: it can lie over the very row the block is meant for. */
+  aside() { this.node.hint.classList.toggle('away', !!this.drag); }
 
   /** A message with a button. It never covers the board, or the tray when the player needs it. */
   notice(html, needTray = false) {
@@ -1124,6 +1128,7 @@ export class Play {
     this.seq.speed = Math.max(2.6, this.base);
     sound.pick();
     buzz.go(8);
+    this.aside();
     this.hold();
   }
 
@@ -1197,10 +1202,12 @@ export class Play {
     if (!cancelled && ghost) {
       const shape = SHAPES[piece.shape];
       const [tx, ty] = this.fromBoard(FRAME + (ghost.c + shape.w / 2) * this.css, FRAME + (ghost.r + shape.h / 2) * this.css);
+      this.hint('');
       go({ tx, ty, tsize: this.css, ms: 62, land: true });
       this.act(() => E.place(this.run, slot, ghost.r, ghost.c));
       return;
     }
+    this.aside();
     const tap = !cancelled && d.moved < 9 && performance.now() - d.t0 < 400;
     if (tap && E.hasTile(this.run, 'spinner') && this.act(() => E.rotate(this.run, slot))) { this.fx.held = null; return; }
     const [tx, ty] = this.slotCenter(slot);
