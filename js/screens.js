@@ -18,7 +18,7 @@ import { buzz, sound } from './sound.js';
 import { SPEEDS, dailyResult, eraseAll, isOpen, loadRun, meta, saveMeta, today, topToken } from './store.js';
 import { cardFile, cardText, link } from './card.js';
 import { BUILDS, TILE, TILES } from './tiles.js';
-import { $, $$, bossName, bump, buildTags, chip, closeCover, closeSheet, coverOpen, fmt, fmtBoost, middle, move, openCover, openSheet, plural, toast, words } from './ui.js';
+import { $, $$, bossName, bump, buildTags, chip, closeCover, closeSheet, coverOpen, fmt, fmtBoost, middle, move, openCover, openSheet, plural, seat, toast, words } from './ui.js';
 import { isLocked, lockText } from './unlocks.js';
 
 const when = (run) => levelName(run.stage, run.round);
@@ -241,7 +241,7 @@ export function setup(app) {
     }
     const { name, rules = [], text: normal } = tokenOf(token);
     if (list[k].proto) {
-      $('.rules', cover).innerHTML = `<span class="nothing">?</span><div><h3>No tokens</h3><p>One fight. 20 minutes on the clock. No crowns, no boosters, no swaps. Each time your trays run out, you lose some points and get new trays.</p></div>`;
+      $('.rules', cover).innerHTML = `<span class="nothing">?</span><div><h3>No tokens</h3><p>One fight. 20 minutes on the clock. No crowns, no boosters, no swaps. When your trays run out, you get new ones.</p></div>`;
       paintStart();
       return;
     }
@@ -283,7 +283,7 @@ export function protoIntro(app) {
     ${title([['Stage', 'white'], ['?', 'gold']])}
     <p class="stagepill"><span>Prototype <i class="dot" aria-hidden="true"></i> no tokens</span></p>
     <div class="lvls"><div class="lvl now foe" style="--i:0"><b class="name">His game</b><span class="pic nothing">?</span><small>Goal</small><strong>${fmt(run.level.goal)}</strong></div></div>
-    <div class="bosscard"><div><p><em>Boss</em><b>???</b></p><span class="tell">20 minutes on the clock. No crowns. No boosters. No swaps. Out of trays? −${fmt(E.setCost(run))} points.</span></div></div>
+    <div class="bosscard"><div><p><em>Boss</em><b>???</b></p><span class="tell">20 minutes on the clock. No crowns. No boosters. No swaps. Out of trays? You get new ones.</span></div></div>
     <button class="candy go big" data-do="go"><span>Let’s go!</span>${art('chevron')}</button>`, { go: () => done() }, 0.16);
   paintTitles(cover);
   let gone = false;
@@ -347,13 +347,13 @@ export function stageIntro(app) {
   for (let i = 0; i < 3; i++) later(560 + i * 130, () => sound.flip(i));
 }
 
-/** What the last fight is about: its goal, its time, its trays, and what running out of them costs. */
+/** What the last fight is about: its goal, its time and its trays, which come back when they run out. */
 function stakes(run) {
-  const { ms, trays, cost } = E.fightRules(run);
+  const { ms, trays } = E.fightRules(run);
   const time = `${Math.floor(ms / 60000)}:${String(Math.round(ms / 1000) % 60).padStart(2, '0')}`;
   const one = (pic, name, text) => `<li aria-label="${name}: ${text}">${iconPic(pic)}<b>${text}</b></li>`;
   return `<div class="stakes"><ul>${one('target', 'Goal', fmt(run.level.goal))}${one('stopwatch', 'Time', time)}${one('trays', 'Trays', plural(trays, 'tray'))}</ul>
-    <p>Out of trays? You lose <b>${fmt(cost)}</b> points, then you get ${trays} new trays.</p></div>`;
+    <p>Out of trays? You get <b>${trays} new ones</b> for free.</p></div>`;
 }
 
 export function bossIntro(app) {
@@ -371,7 +371,7 @@ export function bossIntro(app) {
   setTimeout(() => {
     const node = $('.boss', cover);
     if (!coverOpen() || !node) return;
-    const [x, y] = middle(node);
+    const [x, y] = seat(node);
     app.fx.cubes(x, y + 60, 46, 2, 16, 1.5);
     app.fx.ring(x, y + 50, 40, 210, { width: 18 });
     sound.splat();
@@ -1042,7 +1042,7 @@ export function help(back = () => {}) {
     ['magnet', 'The shop', 'The two cards on top are mostly crowns, now and then an effect, a pattern or a booster. Can’t afford one yet? Hold it for 1 coin and it waits for you in the next shop. The Blockprint lasts the whole run.'],
     ['pack', 'Packs', 'A pack lets you pick a block, an effect, a pattern to level up, a booster, a crown or a chaos booster. A Chunk pack shows 5 to pick from, and a Cluster pack lets you take 2 of its 5. A Crown Pack opens even with a full shelf: sell a crown to make room.'],
     ['slimeball', 'Bosses', `The third level of every stage is a boss with a trick up its sleeve. The last one, ${levelName(LAST_STAGE, 2)}, is the map’s champion: beat it to win the run.`],
-    ['stopwatch', 'The last fight', `${levelName(LAST_STAGE, 2)} is against the clock. When your trays run out there, the run goes on: you lose some of your score and get a new set of trays. Reach the goal before the time is up.`],
+    ['stopwatch', 'The last fight', `${levelName(LAST_STAGE, 2)} is against the clock. When your trays run out there, the run goes on: you get a new set of them for free. Reach the goal before the time is up.`],
     ['token', 'Maps and tokens', 'Every run starts with a map and a token. Maps are boards with their own shape and rules, and more of them open as you get further. Every map has 5 tokens, and each one makes the game harder. Each map starts with only the White Token: win a run with the hardest token you have on a map to open the next one there.'],
   ];
   const paper = openSheet('How to play', `<div class="scroll">${parts.map(([art, name, text]) => `<section class="tip"><span class="pic" data-art="${art}"></span><span><h3>${name}</h3><p>${text}</p></span></section>`).join('')}</div><button class="candy go" data-do="ok"><span>Got it</span></button>`, { onDismiss: back, cls: 'tall', actions: { ok: () => { closeSheet(); back(); } } });

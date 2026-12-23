@@ -51,8 +51,8 @@ function apply(v, events, map) {
         break;
       case 'deal': v.tray = [...e.tray]; count(v, e); break;
       case 'trays': count(v, e); break;
-      // Out of trays against the clock: the score drops, and they all come back.
-      case 'newset': v.score = e.score; count(v, e); refills++; break;
+      // Out of trays against the clock: they all come back.
+      case 'newset': count(v, e); refills++; break;
       case 'swap': v.tray[e.slot] = e.id; v.coins = e.coins; break;
       case 'gift': if (e.coins !== undefined) v.coins = e.coins; break;
       case 'scrap': v.tray = v.tray.map(() => null); break;

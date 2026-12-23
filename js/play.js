@@ -105,7 +105,7 @@ export class Play {
     this.app = app;
     this.fx = app.fx;
     this.root = $('#play');
-    this.node = Object.fromEntries(['level', 'coins', 'score', 'clock', 'goalbar', 'goal', 'fill', 'toll', 'sum', 'call', 'eq', 'points', 'boost', 'shelf', 'wrap', 'board', 'rack', 'tray', 'hint', 'notice', 'choice', 'bin', 'swaps', 'trays', 'left', 'bossbar'].map((id) => [id, $(`#${id}`)]));
+    this.node = Object.fromEntries(['level', 'coins', 'score', 'clock', 'goalbar', 'goal', 'fill', 'sum', 'call', 'eq', 'points', 'boost', 'shelf', 'wrap', 'board', 'rack', 'tray', 'hint', 'notice', 'choice', 'bin', 'swaps', 'trays', 'left', 'bossbar'].map((id) => [id, $(`#${id}`)]));
     this.g = this.node.board.getContext('2d');
     this.tg = this.node.tray.getContext('2d');
     this.plate = document.createElement('canvas');
@@ -211,7 +211,7 @@ export class Play {
     if (this.run.level.clock) this.ticker = setInterval(() => this.runClock(), 200);
   }
 
-  /** Against the clock, a clock sits beside the goal bar and the trays say what running out of them costs. */
+  /** Against the clock, a clock sits beside the goal bar and the trays say how many new ones come after them. */
   timed() {
     const on = !!this.run.level.clock;
     this.root.classList.toggle('timed', on);
@@ -371,9 +371,8 @@ export class Play {
     if (run.level.clock) {
       this.shownSecs = -1;
       this.paintClock();
-      this.paintToll();
-      const toll = run.phase === 'play' ? `<small><i>then </i><b>−${fmt(E.setCost(run))}</b></small>` : '';
-      n.trays.innerHTML = !v.max ? '' : `<div class="count${left || !toll ? '' : ' last'}"><span>${left === 0 ? 'Last tray!' : `${left}<i> more</i> ${left === 1 ? 'tray' : 'trays'}`}</span>${pips}${toll}</div>`;
+      const then = run.phase === 'play' ? `<small><i>then </i><b>+${E.fightRules(run).trays} new</b></small>` : '';
+      n.trays.innerHTML = !v.max ? '' : `<div class="count"><span>${left === 0 ? 'Last tray!' : `${left}<i> more</i> ${left === 1 ? 'tray' : 'trays'}`}</span>${pips}${then}</div>`;
       return;
     }
     n.trays.innerHTML = !v.max ? '' : run.level.over && run.phase !== 'cleared'
@@ -381,14 +380,6 @@ export class Play {
       : `<span>${left === 0 ? 'Last tray!' : `${left} more ${left === 1 ? 'tray' : 'trays'}`}</span>${pips}`;
   }
 
-  /** Against the clock, on the last tray: the end of the goal bar that running out of trays will take is striped red. */
-  paintToll() {
-    const { run, view: v, node: n } = this;
-    const near = !!run.level.clock && run.phase === 'play' && v.max > 0 && v.no >= v.max;
-    const cost = near ? Math.min(v.score, E.setCost(run)) : 0;
-    n.toll.hidden = !cost;
-    n.toll.style.width = `${((cost / this.aimFor) * 100).toFixed(2)}%`;
-  }
 
   setScore(score, animate = false) {
     const from = this.view.score;
@@ -396,7 +387,6 @@ export class Play {
     const { node: n, aimFor } = this;
     n.fill.style.setProperty('--full', (clamp(score / aimFor, 0, 1) * 100).toFixed(1));
     n.goalbar.classList.toggle('done', score >= aimFor);
-    this.paintToll();
     const show = (x) => { const text = fmt(x); n.score.textContent = text; n.score.classList.toggle('long', text.length > 7); };
     cancelAnimationFrame(this.counting);
     if (!animate || from === score) { show(score); return; }
@@ -1934,22 +1924,11 @@ export class Play {
       this.paintHud();
       if (fast) return;
       sound.deal();
-      if (this.run.level.clock && e.no >= e.max) this.warnLast();
     });
   }
 
   /** Which tray this is, and how many there are, as an event says. */
   count({ no, from = 0, max }) { Object.assign(this.view, { no, from, max }); }
-
-  /** Against the clock: the last tray before running out costs score. */
-  warnLast() {
-    const { trays } = this.node;
-    const [x, y] = middle(trays);
-    this.fx.label(x, y - 44, 'Last tray!', { size: 30, colors: ['#fff3b0', '#ff5a3c'], life: 1.4, rise: 18, wait: 0.12 });
-    bump(trays, 1.25, 420);
-    setTimeout(() => { if (!this.root.hidden) sound.deny(); }, 260);
-    buzz.go([20, 40, 20]);
-  }
 
   on_swap(e) {
     this.step(190, () => { this.view.tray[e.slot] = null; });
@@ -2586,29 +2565,11 @@ export class Play {
   }
 
   /**
-   * Out of trays: the score drops, and its red end breaks off the goal bar. Then every tray comes back, one pip at a
-   * time, and the crowns that go by a level's first or last trays start over. The clock stands still meanwhile.
+   * Out of trays: every tray comes back, one pip at a time, and the crowns that go by a level's first or last trays
+   * start over. The clock stands still meanwhile.
    */
   on_newset(e) {
     const all = e.max - e.from;
-    this.step(1350, (fast) => {
-      if (fast) { this.setScore(e.score); return; }
-      const { fx, node: n } = this;
-      fx.boom(...this.center(), 'Out of trays!', { sub: e.loss ? `−${fmt(e.loss)} points` : 'No points to lose yet', color: '#fb3b50', lite: '#ffd0d6', size: Math.min(48, innerWidth / 8), life: 1.45 });
-      this.punch(8);
-      buzz.go([40, 40, 80]);
-      sound.lose();
-      if (!e.loss) return;
-      fx.flash(0.28, '#ff3b50');
-      setTimeout(() => {
-        if (this.root.hidden) return;
-        this.dropToll();
-        const [x, y] = middle(n.score);
-        fx.label(x, y + 34, `−${fmt(e.loss)}`, { size: 38, colors: ['#ffe3e7', '#ff4a60'], life: 1.5, rise: -30 });
-        this.setScore(e.score, true);
-        sound.smash();
-      }, 420);
-    });
     this.step(all * 70 + 520, (fast) => {
       this.count(e);
       this.paintHud();
@@ -2629,21 +2590,6 @@ export class Play {
         fx.stars(...middle(node), 7, { power: 1.1, colors: ['#fff', '#ffe14a'] });
       }
     });
-  }
-
-  /** The red end of the goal bar breaks off and falls. */
-  dropToll() {
-    const { toll } = this.node;
-    const box = toll.getBoundingClientRect();
-    toll.hidden = true;
-    if (!(box.width > 1) || calm()) return;
-    const bit = document.createElement('i');
-    bit.className = 'tollbit';
-    Object.assign(bit.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
-    document.body.append(bit);
-    move(bit, [{ transform: 'none' }, { transform: 'translate(6px, -14px) rotate(8deg)', offset: 0.18 }, { transform: `translate(26px, ${innerHeight * 0.55}px) rotate(115deg)`, opacity: 0.2 }], { duration: 900, easing: 'cubic-bezier(.45, 0, .85, .6)', fill: 'forwards' });
-    setTimeout(() => bit.remove(), 920);
-    this.fx.cubes(box.right, box.top + box.height / 2, 24, 0, 9, 0.8);
   }
 
   /** The last 30 seconds: the clock goes red, and the champion's music hurries. */
@@ -2791,8 +2737,7 @@ export class Play {
     const f = run.level;
     // The last fight has a rule of its own. It is said as the fight starts, until the first block is placed.
     if (f.clock && run.phase === 'play' && !this.aim && f.trayNo === 1 && f.tray.every((id) => id != null)) {
-      const { cost, trays } = E.fightRules(run);
-      this.hint(`Out of trays? You lose <b>${fmt(cost)}</b>, then get ${trays} new ones!`);
+      this.hint(`Out of trays? You get <b>${E.fightRules(run).trays} new ones</b>!`);
       return;
     }
     if (meta.seen.coach || run.stage > 1 || run.round > 0 || run.phase !== 'play' || this.aim) return;

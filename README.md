@@ -25,7 +25,7 @@ Runs are saved on your phone. On an iPhone, the home screen app and Safari keep 
 - A full row or column pops and scores **Points × Boost**. Points come from the squares. Boost comes from how many lines you pop at once.
 - Pop again with one of your next two blocks to grow your **combo**, which adds Boost to every clear.
 - Reach the goal, then **cash in** for a coin per unused tray, or keep going. Double the goal is a **Superpop**, and it wins a free booster.
-- Every third level is a **boss** with a nasty trick. The last one on each map is that map's **champion**, with its own story, song and moving background, and new moves for every token you climb. That fight is against the clock, and running out of trays doesn't end it: you lose some of your score and get a new set.
+- Every third level is a **boss** with a nasty trick. The last one on each map is that map's **champion**, with its own story, song and moving background, and new moves for every token you climb. That fight is against the clock, and running out of trays doesn't end it: you get a new set.
 - Don't like a block? Tap **Swap**, then tap the block to trade it. You usually get three swaps a level.
 - **Boosters** are one-time helpers, such as a hammer that smashes a 3×3 hole. Two fit beside your crowns, and every run starts with one.
 

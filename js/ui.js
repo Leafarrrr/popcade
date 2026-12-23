@@ -69,6 +69,8 @@ const BOUNCE = 'cubic-bezier(.3, 1.8, .5, 1)';
 export const move = (node, frames, opts = {}) => node?.animate?.(frames, { duration: 260, easing: BOUNCE, ...opts });
 export const bump = (node, scale = 1.18, ms = 220) => move(node, [{ transform: 'scale(1)' }, { transform: `scale(${scale})`, offset: 0.3 }, { transform: 'scale(1)' }], { duration: ms, easing: 'ease-out' });
 export const middle = (node) => { const b = node.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; };
+/** The middle of the place something has on its cover, wherever it is on the way there. */
+export const seat = (node) => [node.offsetLeft + node.offsetWidth / 2, node.offsetTop + node.offsetHeight / 2];
 
 /** Calls the function named in data-do when something inside `root` is pressed. */
 export function wire(root, actions) {
