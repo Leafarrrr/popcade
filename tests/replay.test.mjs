@@ -14,9 +14,13 @@ const look = (run) => {
   const f = run.level;
   return {
     board: f.board.map((cell) => (cell ? { ...cell } : null)), tray: [...f.tray], cat: f.cat, x: f.x, score: f.score,
-    coins: run.coins, combo: f.combo, no: f.trayNo, max: f.trayMax, tiles: run.tiles.map((t) => t.uid).join(),
+    coins: run.coins, combo: f.combo, no: f.trayNo, from: f.from || 0, max: f.trayMax, tiles: run.tiles.map((t) => t.uid).join(),
   };
 };
+
+/** Which tray it is, and how many there are, the way an event tells the screen (count in js/play.js). */
+const count = (v, { no, from = 0, max }) => Object.assign(v, { no, from, max });
+let refills = 0;
 
 function apply(v, events, map) {
   for (const e of events) {
@@ -31,6 +35,7 @@ function apply(v, events, map) {
       case 'bonus': if (e.coins !== undefined) v.coins = e.coins; break;
       case 'refill': v.tray[e.slot] = e.id; break;
       case 'erased': v.tray[e.slot] = null; break;
+      case 'eaten': for (const s of e.slots) v.tray[s] = null; break;
       case 'stash': v.tray[e.slot] = null; break;
       case 'hatch': v.tiles = v.tiles.split(',').map((uid) => (Number(uid) === e.uid ? String(e.fresh) : uid)).join(); break;
       // A Time Machine puts everything back: the screen draws it all again.
@@ -44,8 +49,10 @@ function apply(v, events, map) {
         v.score = e.score;
         v.coins = e.coins;
         break;
-      case 'deal': v.tray = [...e.tray]; v.no = e.no; v.max = e.max; break;
-      case 'trays': v.no = e.no; v.max = e.max; break;
+      case 'deal': v.tray = [...e.tray]; count(v, e); break;
+      case 'trays': count(v, e); break;
+      // Out of trays against the clock: the score drops, and they all come back.
+      case 'newset': v.score = e.score; count(v, e); refills++; break;
       case 'swap': v.tray[e.slot] = e.id; v.coins = e.coins; break;
       case 'gift': if (e.coins !== undefined) v.coins = e.coins; break;
       case 'scrap': v.tray = v.tray.map(() => null); break;
@@ -90,7 +97,8 @@ function apply(v, events, map) {
       // His tricks (js/demo.js), and the clock's jam.
       case 'rew':
         v.board = e.board.map((cell) => (cell ? { ...cell } : null));
-        Object.assign(v, { score: e.score, combo: e.combo, tray: [...e.tray], no: e.no });
+        Object.assign(v, { score: e.score, combo: e.combo, tray: [...e.tray] });
+        count(v, e);
         break;
       case 'moveit':
         for (const i of e.from) v.board[i] = null;
@@ -106,7 +114,7 @@ function apply(v, events, map) {
       }
       case 'tswap': v.tray[e.slot] = e.id; break;
       case 'shake': v.score = e.score; break;
-      case 'fakewin': v.score = 0; v.combo = 0; break;
+      case 'fakewin': v.score = 0; v.combo = 0; count(v, e); break;
       case 'remap': v.board = RUN.level.board.map(() => null); break;
       case 'jam': v.board = v.board.map(() => null); v.score = e.score; v.combo = 0; break;
       default:
@@ -121,7 +129,7 @@ function difference(run, v) {
   const i = now.board.findIndex((cell, k) => !same(cell, v.board[k]));
   if (i >= 0) return `square ${i}: rules ${JSON.stringify(now.board[i])}, screen ${JSON.stringify(v.board[i])}`;
   // A lost Balloon or a Piñata shows up in the trays with the next deal.
-  for (const key of ['score', 'cat', 'x', 'coins', 'combo', 'no', 'tiles']) if (now[key] !== v[key]) return `${key}: rules ${now[key]}, screen ${v[key]}`;
+  for (const key of ['score', 'cat', 'x', 'coins', 'combo', 'no', 'from', 'max', 'tiles']) if (now[key] !== v[key]) return `${key}: rules ${now[key]}, screen ${v[key]}`;
   const left = (tray) => tray.filter((id) => id != null).join();
   if (run.phase === 'play' && left(now.tray) !== left(v.tray)) return `tray: rules ${now.tray}, screen ${v.tray}`;
   return null;
@@ -144,7 +152,12 @@ function move(run) {
     const { target } = BOOSTER[run.boosters[i]];
     if (E.canUse(run, i)) {
       if (target === 'none') return E.useBooster(run, i);
-      if (target === 'shape') return E.useBooster(run, i, f.tray.findIndex((id, s) => id != null && E.canPlay(run, s)));
+      if (target === 'shape') {
+        const { picks } = BOOSTER[run.boosters[i]];
+        const slots = [];
+        f.tray.forEach((_, s) => { if (slots.length < (picks || 1) && E.canUse(run, i, picks ? [...slots, s] : s)) slots.push(s); });
+        return E.useBooster(run, i, picks ? slots : slots[0]);
+      }
       return E.useBooster(run, i, any(f.board.map((_, k) => k).filter((k) => E.canUse(run, i, k))));
     }
   }
@@ -170,7 +183,9 @@ for (let n = 0; n < RUNS; n++) runs.push({ map: MAPS[n % MAPS.length].id, diffic
 // after he has quit a run on the player, and his own game.
 for (let n = 0; n < Math.ceil(RUNS / 4); n++) runs.push({ map: 'classic', difficulty: TOKENS.length, at: [LAST_STAGE, 2], fight: 1 + (n % 12), quit: n % 12 >= 8 });
 for (let n = 0; n < Math.ceil(RUNS / 12); n++) runs.push({ map: 'prototype', fight: 9, quit: true });
-for (const [n, opts] of runs.entries()) {
+// And every champion's last fight with a goal out of reach: the trays run out and come back until the time is up.
+for (let n = 0; n < Math.ceil(RUNS / 4); n++) runs.push({ map: MAPS[n % MAPS.length].id, difficulty: 1 + (Math.floor(n / MAPS.length) % (TOKENS.length - 1)), at: [LAST_STAGE, 2], long: true });
+for (const [n, { long, ...opts }] of runs.entries()) {
   const seed = `replay-${n}-${Math.random().toString(36).slice(2)}`;
   const run = E.newRun({ seed, ...opts });
   RUN = run;
@@ -179,7 +194,7 @@ for (const [n, opts] of runs.entries()) {
     let events = null;
     if (run.phase === 'ready') {
       stock(run);
-      run.level.goal = Math.round(run.level.goal * 0.35);
+      run.level.goal = Math.round(run.level.goal * (long ? 9 : 0.35));
       const before = look(run);
       events = E.light(run);
       v = { ...before, board: E.emptyBoard(run), score: run.level.score, cat: run.level.cat, x: run.level.x, combo: run.level.combo };
@@ -198,4 +213,4 @@ for (const [n, opts] of runs.entries()) {
     }
   }
 }
-console.log(`  ok    the screen's replay matched the rules for all ${moves} moves in ${runs.length} runs`);
+console.log(`  ok    the screen's replay matched the rules for all ${moves} moves in ${runs.length} runs, and ${refills} times that the trays ran out and came back`);
