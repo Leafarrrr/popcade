@@ -7,7 +7,7 @@
 //   [p:..] points   [b:..] boost   [x:..] boost multiplier   [g:..] coins   [k:..] keyword
 
 // The version of the game, shown faintly in the settings. sw.js and package.json say the same.
-export const GAME_VERSION = '2.14.0';
+export const GAME_VERSION = '2.14.1';
 
 import { CHAMPS } from './champs.js';
 
