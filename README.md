@@ -25,7 +25,7 @@ Runs are saved on your phone. On an iPhone, the home screen app and Safari keep 
 - A full row or column pops and scores **Points × Boost**. Points come from the squares. Boost comes from how many lines you pop at once.
 - Pop again with one of your next two blocks to grow your **combo**, which adds Boost to every clear.
 - Reach the goal, then **cash in** for a coin per unused tray, or keep going. Double the goal is a **Superpop**, and it wins a free booster.
-- Every third level is a **boss** with a nasty trick. The last one on each map is that map's **champion**, with its own story, music and moving background, and new moves for every token you climb.
+- Every third level is a **boss** with a nasty trick. The last one on each map is that map's **champion**, with its own story, song and moving background, and new moves for every token you climb. That fight is against the clock, and running out of trays doesn't end it: you lose some of your score and get a new set.
 - Don't like a block? Tap **Swap**, then tap the block to trade it. You usually get three swaps a level.
 - **Boosters** are one-time helpers, such as a hammer that smashes a 3×3 hole. Two fit beside your crowns, and every run starts with one.
 
@@ -44,7 +44,7 @@ After every level there is something new on the shelves:
 - **One Blockprint per stage.** It lasts the whole run.
 - **Two packs.** Pick one of three cards: a new block for your bag, a special effect for a block you own, a level-up for a pattern, a booster or a crown.
 
-There are 177 crowns in 15 builds, from common Bricks to rare Monuments, plus 11 Blockprints, 20 boosters, 6 block effects, 17 bosses and 8 champions. Some crowns stay locked until you do something that suits them, and every boss you beat opens a crown of its own. The daily run is the same for everyone, map included, and you can share how you did as a picture.
+There are 204 crowns in 15 builds, from common Bricks to rare Monuments, plus 11 Blockprints, 21 boosters, 6 block effects, 17 bosses and 8 champions. Some crowns stay locked until you do something that suits them, and every boss you beat opens a crown of its own. The daily run is the same for everyone, map included, and you can share how you did as a picture.
 
 ### Big moments and achievements
 
@@ -83,11 +83,14 @@ Installed copies keep their own files, so **change `VERSION` in `sw.js` whenever
 | `img/` | The painted pictures, with the champions' props in `img/props`. `img/blocks` is kept but not shown: the board and blocks are drawn |
 | `css/style.css`, `css/screens.css` | How everything looks and moves |
 | `js/champs.js`, `js/champ-view.js` | The map champions: their moves and words, and how a champion fight looks |
-| `js/music.js`, `js/arena.js` | Each champion's music and moving background, made in code |
-| `js/sound.js` | Sound effects, also made in code |
+| `music/`, `js/music.js` | Each champion's song, what plays it, and themes made in code for when a song can't be had. Phones download a song the first time a run needs it and keep it through updates, so a song that changes needs a new file name |
+| `js/arena.js` | Each champion's moving background |
+| `js/sound.js` | Sound effects, made in code |
 | `tools/font.mjs` | Builds the display font |
 | `tools/icons.html` | Draws the app icons |
 
 ## Credits
+
+The champions' songs were made for Popcade with [Suno](https://suno.com).
 
 The words on the Run over, Settings and stage screens are set in **Lilita One** (`fonts/LilitaOne-Regular.ttf`), Copyright (c) 2011 Juan Montoreano, with Reserved Font Name "Lilita One". It is licensed under the [SIL Open Font License, Version 1.1](https://openfontlicense.org), which travels inside the font file too.
