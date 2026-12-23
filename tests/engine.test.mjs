@@ -8,7 +8,8 @@ import {
   tokenOfMove, tokenRules, tokenSum,
 } from '../js/content.js';
 import { BOSS_CROWN, BUILDS, RARITIES, TILE, TILES, tileCost } from '../js/tiles.js';
-import { CHAMPS } from '../js/champs.js';
+import { CHAMPS, FINALES, MOVES } from '../js/champs.js';
+import { KITS } from '../js/kits.js';
 import { DEEDS, check as unlock, isLocked, lockedIds } from '../js/unlocks.js';
 import { MAP, MAPS } from '../js/maps.js';
 import { FEAT, FEATS, FEAT_GROUPS, check as checkFeats, earned } from '../js/feats.js';
@@ -2389,8 +2390,8 @@ test('someone else takes the last fight on every map with the Gold Token, and wi
   assert.deepEqual([donut.boss.id, donut.boss.demo, donut.level.quirks, donut.level.champ], ['mouse', 1, ['his', 'myturn', 'handprint'], null], 'the map’s own champion gets pushed aside');
   assert.deepEqual(run.boss.quirks, [], 'the champion brings no tricks to his fight');
   const usual = goalFor(LAST_STAGE, 2, TOKENS.length);
-  assert.ok(run.level.goal >= usual * 9.5 && run.level.goal <= usual * 10.5, 'against the clock, his goal is ten times the usual');
-  assert.deepEqual(run.level.clock, { total: 360000, left: 360000, stretch: false });
+  assert.ok(run.level.goal >= usual * 3.9 && run.level.goal <= usual * 4.1, 'against the clock, his goal is four times the usual');
+  assert.deepEqual(run.level.clock, { total: 480000, left: 480000, stretch: false }, 'and he gives 8 minutes');
   assert.deepEqual(haunted('H1', { at: [LAST_STAGE, 1] }).level.quirks, [], 'the other levels of the stage are the usual ones');
   const deep = E.newRun({ seed: 'H', map: 'classic', difficulty: TOKENS.length, at: [LAST_STAGE * 2, 2] });
   assert.ok(!deep.boss.demo && !deep.level.quirks.includes('myturn'), 'endless stages have the King');
@@ -3039,7 +3040,7 @@ test('every champion’s fight is against the clock: a bigger goal, as many tray
   assert.ok(run.boss.champ);
   assert.deepEqual(f.clock, { total: 240000, left: 240000, stretch: false });
   const usual = goalFor(LAST_STAGE, 2, 1);
-  assert.ok(f.goal >= usual * 3.8 && f.goal <= usual * 4.2, 'four times the usual goal');
+  assert.ok(f.goal >= usual * 2.35 && f.goal <= usual * 2.65, 'two and a half times the usual goal, rounded');
   const before = E.newRun({ seed: 'CLOCK', map: 'classic', difficulty: 1, at: [LAST_STAGE, 1] });
   assert.equal(before.level.clock, null, 'the other levels have no clock');
   E.light(before);
@@ -3055,6 +3056,137 @@ test('every champion’s fight is against the clock: a bigger goal, as many tray
   assert.equal(E.tick(run, 1000), null, 'the clock stops with the run');
 });
 
+test('a champion’s fight gets a minute more with each token, and his is the longest', () => {
+  const minutes = (difficulty, opts) => E.newRun({ seed: 'MINUTE', map: 'classic', difficulty, at: [LAST_STAGE, 2], ...opts }).level.clock.total / 60000;
+  assert.deepEqual([1, 2, 3, 4].map((n) => minutes(n)), [4, 5, 6, 7]);
+  assert.equal(minutes(TOKEN.gold), 8, 'with the Gold Token he takes the fight');
+  assert.equal(minutes(TOKEN.gold, { test: { at: [LAST_STAGE, 2], boss: 'king' } }), 7, 'a champion asked for with the Gold Token');
+});
+
+test('one guard stands on the board in the King’s fight, and another comes at half the goal', () => {
+  const run = lastFight('GUARD', { difficulty: TOKEN.black });
+  E.light(run);
+  const f = run.level;
+  assert.ok(['guards', 'longlive'].every((m) => f.champ.moves.includes(m)));
+  assert.equal(f.champ.guards.length, 1);
+  assert.deepEqual(f.champ.blocked, f.champ.guards, 'nothing can be placed on him');
+  setTray(run, ['dot', 'dot']);
+  paint(run, [E8, E8, E8, E8, E8, E8, E8, E8]);
+  f.score = Math.ceil(f.goal / 2);
+  const free = [0, 1].find((c) => !f.champ.blocked.includes(c));
+  assert.ok(kinds(E.place(run, 0, 0, free)).includes('champRage'));
+  assert.equal(new Set(f.champ.guards).size, 2, 'two different squares');
+});
+
+test('Hot Streak: lines on three trays in a row, and the reels spin again', () => {
+  const run = lastFight('HOT', { map: 'classic', difficulty: TOKEN.purple });
+  E.light(run);
+  const f = run.level;
+  const c = f.champ;
+  Object.assign(c, { moves: ['hotstreak'], plan: [], next: {}, guards: [], blocked: [], cage: null });
+  // Plays a whole tray: a dot that fills the last space of a row, or one that clears nothing.
+  const tray = (clears) => {
+    Object.assign(c, { spun: [], plan: [] });
+    f.quirks = [];
+    f.board = E.emptyBoard(run);
+    setTray(run, ['dot']);
+    paint(run, [clears ? '#######.' : E8, E8, E8, E8, E8, E8, E8, E8]);
+    return E.place(run, 0, 0, 7).some((e) => e.t === 'champSay' && e.move === 'hotstreak');
+  };
+  assert.deepEqual([1, 1, 1].map(tray), [false, false, true]);
+  assert.deepEqual([1, 1, 1].map(tray), [false, false, true], 'then the count starts over');
+  assert.deepEqual([1, 1, 0, 1, 1, 1].map(tray), [false, false, false, false, false, true], 'a tray without a line ends the streak');
+  // A fight saved before the count was kept has none: it goes on without a mistake.
+  delete c.hot;
+  assert.equal(tray(1), false);
+});
+
+test('a last fight saved with the old goal and time goes on with today’s', async () => {
+  const old = (difficulty, times, minutes, opts) => {
+    const run = lastFight('EASE', { difficulty, ...opts });
+    const today = [run.level.goal, run.level.clock.total];
+    const usual = goalFor(LAST_STAGE, 2, difficulty);
+    run.level.goal = Math.round((usual * times) / 1000) * 1000;
+    run.level.clock = { total: minutes * 60000, left: minutes * 60000, stretch: false };
+    return { run, today };
+  };
+  for (const [difficulty, times, minutes] of [[1, 4, 4], [TOKEN.black, 4, 4], [TOKEN.gold, 10, 6]]) {
+    // Waiting for the fight: as if it were a new one.
+    const { run, today } = old(difficulty, times, minutes);
+    assert.equal(E.easeFight(run), true);
+    assert.ok(Math.abs(run.level.goal / today[0] - 1) < 0.03, `token ${difficulty}: ${run.level.goal}, today ${today[0]}`);
+    assert.equal(run.level.clock.total, today[1]);
+    E.light(run);
+    assert.equal(run.level.clock.left, today[1]);
+    // In the middle of it: the points and the time used stay.
+    const { run: mid } = old(difficulty, times, minutes);
+    E.light(mid);
+    Object.assign(mid.level.clock, { total: minutes * 60000, left: 25000, stretch: true });
+    mid.level.score = 12345;
+    E.easeFight(mid);
+    const c = mid.level.clock;
+    assert.deepEqual([mid.level.score, c.total - c.left], [12345, minutes * 60000 - 25000]);
+    assert.equal(c.stretch, c.left <= E.STRETCH_MS);
+  }
+  const { run: tiny } = old(1, 4, 4, { test: { tiny: true, at: [LAST_STAGE, 2] } });
+  tiny.level.goal = 500;
+  E.easeFight(tiny);
+  assert.equal(tiny.level.goal, 500, 'a tiny goal from the test panel is small enough');
+  for (const none of [E.newRun({ seed: 'EASE', map: 'classic', difficulty: 1 }), E.newRun({ seed: 'EASE', map: 'prototype', difficulty: 1 })]) {
+    const was = JSON.stringify(none);
+    assert.equal(E.easeFight(none), false);
+    assert.equal(JSON.stringify(none), was, 'nothing else changes');
+  }
+  // Loading does it once: a run saved by this version is left alone.
+  const { run: saved } = old(TOKEN.gold, 10, 6);
+  const kept = { 'popcade.run': JSON.stringify({ ...saved, v: 4 }), 'popcade.test': JSON.stringify(saved) };
+  globalThis.localStorage = { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; }, removeItem: (k) => { delete kept[k]; } };
+  const store = await import('../js/store.js?ease');
+  const again = [store.loadRun('run'), store.loadRun('test')];
+  delete globalThis.localStorage;
+  assert.deepEqual(again.map((r) => [r.v, r.level.clock.total]), [[E.SAVE_VERSION, 480000], [E.SAVE_VERSION, 360000]]);
+  assert.ok(again[0].level.goal < saved.level.goal / 2 && again[1].level.goal === saved.level.goal);
+});
+
+test('a test run can start with what a real run has by then: crowns, patterns, blockprints, special blocks and boosters', () => {
+  const at = (stage, round, build, opts = {}) => {
+    const run = E.newRun({ seed: `BUILD${stage}`, map: 'classic', difficulty: TOKEN.gold, at: [stage, round], test: { at: [stage, round] }, ...opts });
+    E.giveKit(run, build);
+    return run;
+  };
+  const special = (run) => run.bag.filter((p) => p.effect).length;
+  for (const [k, build] of KITS.entries()) {
+    const { crowns, patterns, prints, blocks, boosters, coins } = build;
+    assert.ok(Object.entries(crowns).every(([id, n]) => TILE[id] && (n === 0 || TILE[id].grows)), `${k}: crowns`);
+    assert.ok(Object.entries(patterns).every(([id, n]) => PATTERNS.some((p) => p.id === id) && n > 1), `${k}: patterns`);
+    assert.ok(Object.entries(prints).every(([id, n]) => n <= POWERS.find((p) => p.id === id).max), `${k}: blockprints`);
+    assert.ok(Object.keys(blocks).every((id) => EFFECTS.some((e) => e.id === id)), `${k}: blocks`);
+    assert.ok(boosters.every((id) => BOOSTER[id]), `${k}: boosters`);
+    // At the last fight it is all there, and the fight is the usual one.
+    for (const { id: map } of MAPS) {
+      const run = at(LAST_STAGE, 2, build, { map });
+      assert.deepEqual(run.tiles.map((t) => t.id), Object.keys(crowns).slice(0, E.shelfSize(run)), `${k} ${map}: as many as the shelf holds`);
+      for (const t of run.tiles) if (crowns[t.id]) assert.equal(t.n, crowns[t.id], `${k}: ${t.id} has grown`);
+      for (const [id, n] of Object.entries(patterns)) assert.equal(run.patterns[id], n);
+      assert.deepEqual([run.boosters, special(run)], [boosters, Object.values(blocks).reduce((a, b) => a + b, 0)]);
+      assert.ok(run.coins >= coins && run.tiles.length <= E.shelfSize(run) && run.phase === 'ready' && run.boss.demo > 0);
+      E.light(run);
+      assert.equal(run.phase, 'play');
+    }
+  }
+  // Before that there is less of it, and at the very start nothing.
+  const raises = (run) => Object.values(run.patterns).reduce((a, b) => a + b - 1, 0);
+  const [, build] = KITS;
+  const early = at(1, 0, build);
+  assert.deepEqual([early.tiles.length, raises(early), special(early)], [0, 0, 0]);
+  const steps = [[1, 2], [2, 2], [4, 2], [LAST_STAGE, 2]].map(([s, r]) => at(s, r, build));
+  assert.deepEqual(steps.map((run) => run.tiles.length), [3, 5, 5, 6], 'the sixth comes with the bigger shelf, by the last stage');
+  assert.ok(steps.every((run, k) => !k || (raises(run) >= raises(steps[k - 1]) && special(run) >= special(steps[k - 1]))));
+  assert.ok(raises(at(LAST_STAGE * 2, 2, build)) > raises(steps[3]), 'after the last stage, more');
+  const his = at(LAST_STAGE, 2, build, { map: 'prototype' });
+  assert.deepEqual([his.tiles.length, his.boosters.length], [0, 0], 'nothing in his own game');
+});
+
 /** Plays the tray to its end, with dots that clear nothing. */
 function endTray(run) {
   setTray(run, ['dot']);
@@ -3068,6 +3200,30 @@ function useUp(run) {
   f.trayMax = f.trayNo;
   return endTray(run);
 }
+
+test('the big last move of every champion comes once, when 30 seconds are left, and its text says so', () => {
+  const next = (run) => { // ends a tray, wherever the champion leaves room
+    const f = run.level;
+    setTray(run, ['dot']);
+    f.board.fill(null);
+    f.champ.held = [];
+    run.coins = 9;
+    assert.ok(Array.from({ length: 64 }, (_, i) => i).some((i) => E.place(run, 0, i >> 3, i % 8)), run.map);
+  };
+  for (const { id: map } of MAPS) {
+    const run = E.newRun({ seed: `LAST${map}`, map, difficulty: TOKEN.black, at: [LAST_STAGE, 2] });
+    E.light(run);
+    const { champ, clock } = run.level;
+    const last = champ.moves.find((m) => FINALES.has(m));
+    assert.match(MOVES[last].text, /^In the last 30 seconds /, last);
+    let times = 0;
+    const play = (n) => { for (let k = 0; k < n; k++) { next(run); times += champ.plan.filter((a) => a.m === last).length; } return times; };
+    assert.equal(play(BASE_TRAYS + 2), 0, `${last} waits, through the last tray of a set too`);
+    assert.ok(run.level.sets > 0);
+    E.tick(run, clock.left - E.STRETCH_MS);
+    assert.equal(play(5), 1, `${last} comes once`);
+  }
+});
 
 test('only a final boss fight gives its trays back: in every other level, running out ends the run', () => {
   const every = (difficulty) => {
@@ -3089,14 +3245,12 @@ test('only a final boss fight gives its trays back: in every other level, runnin
   assert.deepEqual(every(TOKENS.length), ['6-3'], 'and his');
 });
 
-test('out of trays against the clock, the score drops by a tenth of the goal and all the trays come back', () => {
+test('out of trays against the clock, all the trays come back, and it costs nothing', () => {
   const run = lastFight('SETS');
   run.powers = { extratray: 1 };
   E.light(run);
   const f = run.level;
   assert.deepEqual([f.trayMax, f.clock.total], [BASE_TRAYS + 1, 250000], 'an Extra Tray is a tray, and 10 seconds');
-  const cost = E.setCost(run);
-  assert.ok(Math.abs(cost - f.goal / 10) <= f.goal / 100, `${cost} of ${f.goal}`);
   const start = Math.floor(f.goal / 2);
   Object.assign(f, { score: start, swaps: 1 });
   const left = f.clock.left;
@@ -3105,23 +3259,20 @@ test('out of trays against the clock, the score drops by a tenth of the goal and
   assert.equal(f.trayNo, BASE_TRAYS + 1);
   const ev = endTray(run);
   const e = ev.find((x) => x.t === 'newset');
-  assert.deepEqual([e.loss, e.score, e.no, e.from, e.max], [cost, start - cost, 9, 9, 18]);
+  assert.deepEqual([e.no, e.from, e.max], [9, 9, 18]);
   assert.ok(ev.indexOf(e) < ev.findIndex((x) => x.t === 'deal'), 'before the next tray comes');
-  assert.deepEqual([f.score, f.from, f.trayNo, f.trayMax, f.sets], [start - cost, 9, 10, 18, 1], 'as many as at the start');
+  assert.deepEqual([f.score, f.from, f.trayNo, f.trayMax, f.sets], [start, 9, 10, 18, 1], 'as many as at the start, and every point stays');
   assert.deepEqual([f.swaps, f.clock.left, f.board[0]?.c, run.phase], [1, left, 0, 'play'], 'the swaps, the clock and the board stay');
-  // And again, every time. It never takes more than there is.
-  f.score = 10;
-  assert.equal(useUp(run).find((x) => x.t === 'newset').loss, 10);
-  assert.deepEqual([f.score, f.sets, f.trayMax - f.trayNo], [0, 2, BASE_TRAYS]);
-  // It is less where a level gives fewer trays, and as much on a board with fewer trays of more blocks.
-  const share = (map, difficulty) => { const r = lastFight('SETS', { map, difficulty }); return E.setCost(r) / r.level.goal; };
-  for (const map of MAPS) {
-    if (map.id === 'prototype') continue;
-    for (const difficulty of [1, TOKEN.black]) {
-      const n = BASE_TRAYS + (map.trays || 0) + tokenSum(difficulty, 'trays');
-      const want = 0.1 * Math.min(1, (n * (map.hand || 3)) / (BASE_TRAYS * 3));
-      assert.ok(Math.abs(share(map.id, difficulty) - want) < 0.005, `${map.id} ${difficulty}: ${share(map.id, difficulty)}, not ${want}`);
-    }
+  // And again, every time: in a champion's fight, in one of his, and in his own game.
+  assert.ok(kinds(useUp(run)).includes('newset'));
+  assert.deepEqual([f.score, f.sets, f.trayMax - f.trayNo], [start, 2, BASE_TRAYS]);
+  for (const other of [lastFight('SETS', { difficulty: TOKEN.gold }), E.newRun({ seed: 'SETS', map: 'prototype', difficulty: 1 })]) {
+    E.light(other);
+    const g = other.level;
+    const { trays } = E.fightRules(other);
+    g.score = 100;
+    assert.ok(kinds(useUp(other)).includes('newset'));
+    assert.deepEqual([g.score >= 100, g.trayMax - g.trayNo], [true, trays - 1], 'the first of a whole set is on the table');
   }
 });
 
@@ -3179,14 +3330,16 @@ test('for the crowns that count a level’s first and last trays, every set of t
   assert.equal(hat.boosters.length, 1);
 });
 
-test('against the clock a Snooze Button gives 2 more trays before each refill, and no time', () => {
+test('against the clock a Snooze Button gives 2 more trays before each refill, and the 20 seconds that go with them', () => {
   const run = lastFight('SNOOZE');
   run.tiles = [{ uid: 900, id: 'snooze' }];
   E.light(run);
   const f = run.level;
   for (const set of [1, 2]) {
+    const { left } = f.clock;
     const ev = kinds(useUp(run));
     assert.ok(ev.includes('snooze') && !ev.includes('newset'));
+    assert.equal(f.clock.left, left + 20000);
     assert.equal(f.trayMax - f.trayNo, 1, 'this tray and one more');
     assert.ok(!kinds(endTray(run)).includes('newset'));
     assert.ok(kinds(endTray(run)).includes('newset'));
