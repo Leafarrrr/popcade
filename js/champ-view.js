@@ -68,7 +68,8 @@ export function enter(play) {
     play.cv = null;
     // The last fight on Gold starts with the champion's music, until someone else takes it.
     if (run.round === 2 && run.boss?.champ && run.boss.demo > 0 && run.phase === 'ready') return;
-    music.stop();
+    // In the middle of his fight it is his song, going on from where it was.
+    if (E.hasQuirk(run, 'his') && run.phase === 'play' && !run.level.hit) music.play('demo', { again: true }); else music.stop();
     arena.show(null);
     return;
   }
@@ -83,7 +84,7 @@ export function enter(play) {
   paintWhole(play);
   arena.show(c.id, { rage: c.rage && !c.done });
   if (c.done || run.phase === 'over' || run.phase === 'victory') music.stop();
-  else music.play(c.id, { rage: c.rage });
+  else music.play(c.id, { rage: c.rage, again: run.phase === 'play' });
 }
 
 /** Another screen takes over: the music fades, the arena goes. Entering a level again picks them back up. */
@@ -101,9 +102,8 @@ export function sync(play) {
   if (!c || !v) return;
   Object.assign(v, look(play.run, c));
   paintBar(play);
-  // The last tray: the music climbs a key and the arena hurries.
-  const f = play.run.level;
-  const end = !c.done && play.run.phase === 'play' && E.lastStretch(play.run); // against the clock: the last 30 seconds
+  // The last 30 seconds: the music climbs a key and the arena hurries.
+  const end = !c.done && play.run.phase === 'play' && E.lastStretch(play.run);
   music.last(end);
   arena.last(end);
 }

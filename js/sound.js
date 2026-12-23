@@ -141,6 +141,8 @@ export const sound = {
   deal() { for (let i = 0; i < 3; i++) bloop(420 + i * 130, { wait: i * 0.07, v: 0.15 }); },
   swap() { hiss({ f: 900, to: 3600, q: 1, decay: 0.14, v: 0.16 }); bloop(540, { wait: 0.1, v: 0.18 }); },
   grow() { tone({ f: 300, to: 820, decay: 0.12, v: 0.12 }); bloop(900, { wait: 0.1, v: 0.1 }); },
+  /** A lid slamming shut on a block. */
+  chomp() { kick(0.5); tone({ f: 300, to: 90, decay: 0.12, v: 0.2, type: 'square' }); hiss({ f: 2400, q: 1.8, wait: 0.02, decay: 0.05, v: 0.3 }); },
   splat() { tone({ f: 420, to: 120, decay: 0.16, v: 0.24 }); hiss({ type: 'lowpass', f: 900, to: 240, decay: 0.14, v: 0.22 }); },
   deny() { tone({ f: 190, decay: 0.09, v: 0.12, type: 'square' }); tone({ f: 150, wait: 0.1, decay: 0.14, v: 0.12, type: 'square' }); },
   land() { kick(0.28); bloop(330, { v: 0.14 }); },

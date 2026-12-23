@@ -1,7 +1,7 @@
-// The shop: two cards, one blockprint, two packs. Also the pack-opening show.
+// The shop: two cards, one blockprint, two packs (a Grab Bag brings a third). Also the pack-opening show.
 import * as E from './engine.js';
 import { PAINT, blockCanvas, patternCanvas, squareCanvas } from './art.js';
-import { BOOSTER, CHAOS_IDS, COLORS, EFFECT, HOLD_PRICE, PATTERN, POWER, levelName, packName, packText } from './content.js';
+import { BOOSTER, CHAOS_IDS, COLORS, EFFECT, HOLD_PRICE, MIN_BAG, PATTERN, POWER, levelName, packName, packText } from './content.js';
 import { calm, coinArt, rnd } from './fx.js';
 import { PACK_LOOK, icon, packArt, sticker } from './icons.js';
 import { art, paintTitles, sparkles } from './looks.js';
@@ -67,7 +67,13 @@ function packWords(pack) {
   if (pack.wish) return ['Make a wish!', 'Your Wishbone turns into the crown you pick.'];
   if (pack.gift === 'brick') return ['Your first crown!', 'A gift to start a build. Pick one!'];
   if (pack.gift === 'monument') return ['A Monument!', 'For beating the Block King. Pick one!'];
-  return [pack.took ? 'Pick one more!' : pack.left > 1 ? 'Pick two!' : 'Pick one!', 'Tap a card to see what it does'];
+  return [`Pick ${['', 'one', 'two', 'three'][pack.left]}${pack.took ? ' more' : ''}!`, 'Tap a card to see what it does'];
+}
+
+/** Why a crown you tap in the shop can't work right now. */
+function notNow(run, { id }) {
+  if (id === 'shredder') return run.shop.smashed ? 'Once a shop. It works again in the next one!' : `Your bag can’t go below ${MIN_BAG} blocks.`;
+  return run.coins < 4 ? 'It takes 4 coins.' : 'Your booster slots are full.';
 }
 
 export class Shop {
@@ -108,6 +114,7 @@ export class Shop {
   enter(run) {
     this.run = run;
     this.picked = null;
+    this.prices = null;
     paintTitles(this.sign);
     this.paint();
     // A pack that was open when the game was closed is still waiting to be picked from.
@@ -147,10 +154,33 @@ export class Shop {
     const offer = run.offer;
     const price = offer ? E.powerPrice(run) : 0;
     const power = !offer || offer.sold ? `<div class="gone">${offer ? 'New Blockprint<br>next stage' : 'You have every<br>Blockprint!'}</div>` : `<button class="item" data-do="look" data-arg="power" aria-label="Blockprint: ${POWER[offer.id].name}, ${price} coins"><span class="ticket"><svg class="frame" aria-hidden="true"></svg><span class="face"><svg class="dash" aria-hidden="true"></svg><small>Blockprint</small><span class="art">${sticker(offer.id)}</span><b>${POWER[offer.id].name}</b><i class="tw s1"></i><i class="tw s2"></i><i class="tw s3"></i><i class="sheen"></i></span></span>${tag(price, poor(price))}</button>`;
+    n.extras.dataset.n = run.shop.packs.length;
     n.extras.innerHTML = power + run.shop.packs.map((p, i) => `<button class="item ${p.sold ? 'sold' : ''}" data-do="look" data-arg="pack:${i}" aria-label="${packName(p.id, p.size)}, ${p.price} coins"><span class="sway" style="--d:${-0.5 - i * 0.9}s"><span class="pack">${packArt(p.id, p.size)}</span></span>${tag(p.price, poor(p.price))}</button>`).join('');
     const ticket = $('.ticket', n.extras);
     if (ticket) drawTicket(ticket);
     this.paintDeck();
+    this.bargains();
+  }
+
+  /** Price tags that went down since the last look hop, one after another: that is what a Coupon Book does to this shop. */
+  bargains() {
+    const { run, prices: was } = this;
+    const now = { reroll: { id: '', price: E.rerollPrice(run) } };
+    for (const [kind, list] of [['card', run.shop.offers], ['pack', run.shop.packs]]) {
+      list.forEach(({ id, price, sold }, i) => { if (!sold) now[`${kind}:${i}`] = { id, price }; });
+    }
+    this.prices = now;
+    if (!was || calm()) return;
+    Object.keys(now).filter((k) => was[k]?.id === now[k].id && now[k].price < was[k].price).forEach((k, i) => {
+      const node = $(k === 'reroll' ? '.reroll .tag' : `.item[data-arg="${k}"] .tag`, this.root);
+      move(node, [{ scale: 1 }, { scale: 1.75, rotate: '-9deg', offset: 0.35 }, { scale: 1 }], { duration: 460, delay: i * 90 });
+      const { token } = this;
+      setTimeout(() => {
+        if (token !== this.token || this.root.hidden || !node.isConnected) return;
+        this.fx.stars(...middle(node), 7, { power: 0.9, colors: ['#fff', '#ffe14a'] });
+        sound.coin();
+      }, 130 + i * 90);
+    });
   }
 
   /** One card on the top shelf: a crown, or now and then an effect, a pattern or a booster. */
@@ -178,10 +208,11 @@ export class Shop {
     const [kind, arg] = picked.split(':');
     const offer = kind === 'card' && run.shop.offers[arg];
     const uid = kind === 'own' && Number(arg);
+    const how = uid && TILE[run.tiles.find((t) => t.uid === uid)?.id]?.tap;
     const more = [
       offer && !offer.held && !run.hold && `<button class="candy blue small" data-do="hold" data-quiet><span>Hold</span><span>${HOLD_PRICE}</span>${icon('coin')}</button>`,
       uid && E.canTrade(run, uid) && '<button class="candy blue small" data-do="trade" data-quiet><span>Trade</span></button>',
-      uid && TILE[run.tiles.find((t) => t.uid === uid)?.id]?.tap?.when === 'any' && `<button class="candy blue small ${E.canTap(run, uid) ? '' : 'off'}" data-do="tap" data-quiet><span>${(E.canTap(run, uid) || TILE[run.tiles.find((t) => t.uid === uid).id].tap).word}</span></button>`,
+      how && how.when !== 'play' && `<button class="candy blue small ${E.canTap(run, uid) ? '' : 'off'}" data-do="tap" data-quiet><span>${(E.canTap(run, uid) || how).word}</span></button>`,
     ].filter(Boolean).join('');
     const button = `<button class="candy ${sell ? 'red' : short ? 'off' : 'go'}" data-do="${sell ? 'sell' : 'buy'}" data-quiet><span>${sell ? 'Sell' : 'Buy'}</span><span>${it.price}</span>${icon('coin')}</button>`;
     deck.innerHTML = `<div class="info"><div><h2 class="fat">${it.name}</h2>${it.kind ? `<span class="kind ${it.cls}">${it.kind}</span>` : ''}${it.tags || ''}<p>${words(it.text)}</p></div><div class="btns">${button}${more}</div></div>`;
@@ -203,8 +234,9 @@ export class Shop {
     if (kind === 'power') { const d = POWER[run.offer.id]; return { name: d.name, kind: 'Blockprint: lasts the whole run', cls: 'power', text: d.text, price: E.powerPrice(run) }; }
     if (kind === 'pack') {
       const p = run.shop.packs[arg];
-      const { take } = E.sizeOf(p);
-      return { name: packName(p.id, p.size), kind: take > 1 ? `Opens right away · pick ${take}` : 'Opens right away', cls: `pk-${p.id}`, text: packText(p.id, p.size), price: p.price };
+      const picks = E.packPicks(run, p);
+      const { take } = picks;
+      return { name: packName(p.id, p.size), kind: take > 1 ? `Opens right away · pick ${take}` : 'Opens right away', cls: `pk-${p.id}`, text: packText(p.id, p.size, picks), price: p.price };
     }
     if (kind === 'booster') {
       const id = run.boosters[arg];
@@ -330,7 +362,7 @@ export class Shop {
     if (n > 0) toast(`That crown gave a booster slot, so ${n > 1 ? `${n} boosters` : 'a booster'} sold for 1 coin${n > 1 ? ' each' : ''}.`, 3200);
   }
 
-  /** Swap Meet: once a shop, a crown spins into another of the same rarity. */
+  /** Swap Meet: once a shop, a Brick or a Stack spins into a crown one rarity higher. */
   trade() {
     const [kind, arg] = (this.picked || '').split(':');
     if (kind !== 'own' || this.busy) return;
@@ -354,14 +386,19 @@ export class Shop {
     toast(`<b>Traded!</b>You got a ${TILE[fresh.id].name}.`);
   }
 
-  /** A crown you tap in the shop: a Vending Machine sells a booster, a Claw Machine switches on or off. */
+  /**
+   * A crown you tap in the shop: a Vending Machine sells a booster, a Claw Machine switches on or off, and a
+   * Paper Shredder opens the bag, where one block goes for free.
+   */
   async tap() {
     const [kind, arg] = (this.picked || '').split(':');
     if (kind !== 'own' || this.busy) return;
     const uid = Number(arg);
     const node = $(`[data-tile="${uid}"]`, this.node.shelf);
-    const events = E.tapTile(this.run, uid);
-    if (!events) { sound.deny(); toast(this.run.coins < 4 ? 'It takes 4 coins.' : 'Your booster slots are full.'); return; }
+    const how = E.canTap(this.run, uid);
+    if (how?.target === 'bag') { this.look(null); this.app.bag(); return; }
+    const events = how && E.tapTile(this.run, uid);
+    if (!events) { sound.deny(); toast(notNow(this.run, this.run.tiles.find((t) => t.uid === uid))); return; }
     this.app.save();
     if (!events.some((e) => e.t === 'gift')) { this.paint(); bump($(`[data-tile="${uid}"]`, this.node.shelf), 1.2); sound.tap(); return; }
     const from = node.getBoundingClientRect();

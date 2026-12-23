@@ -7,7 +7,7 @@
 //   [p:..] points   [b:..] boost   [x:..] boost multiplier   [g:..] coins   [k:..] keyword
 
 // The version of the game, shown faintly in the settings. sw.js and package.json say the same.
-export const GAME_VERSION = '2.13.0';
+export const GAME_VERSION = '2.14.0';
 
 import { CHAMPS } from './champs.js';
 
@@ -113,10 +113,35 @@ export const BOOSTERS = [
 export const HOLE_POINTS = 30;
 /** A Gumdrop adds this many 1-square blocks to every tray. */
 export const GUMDROPS = 2;
+/** What a Vending Machine asks for a random booster, in coins. */
+export const VENDING = 2;
+/** The rerolls a Raffle Ticket makes free in every shop. */
+export const RAFFLES = 2;
+/** How many squares of one color a clear needs to set off a Color Bomb. */
+export const BOMB_SQUARES = 5;
+/** With a Parachute, the combo every level starts at, and never drops below. */
+export const SOFT_LANDING = 3;
+/** A tray, in time: what an extra tray brings along against the clock. */
+export const TRAY_MS = 10000;
+/** What a crown counts within a level stops here. Against the clock the trays come back, so it would go on and on. */
+export const LEVEL_TIMES = 2;
+export const RACE_TIMES = 1.6;
+export const LEVEL_BOOST = 10;
+export const LEVEL_POINTS = 80;
+/** Crowns that multiply once more for every booster or swap you use stop here. */
+export const BURST_TIMES = 8;
+/** A Drumroll lifts Singles this many levels at most. */
+export const DRUM_TOP = 3;
+/** How many times a tray a Matryoshka refills the same slot. */
+export const NESTS = 2;
+/** For how many unused trays a Lemonade Stand pays double. */
+export const LEMONADES = 3;
 /** A Feather Duster doubles the Boost of a clear that leaves this many squares or fewer on the board. */
 export const DUST_LEFT = 10;
 /** Points a Chameleon saves for your next clear, for each square it changes color. */
 export const CHAMELEON_POINTS = 10;
+/** A Trash Monster eats this many blocks. */
+export const BITES = 2;
 /** Dynamite's Cross gets this much more Boost. */
 export const BLAST_TIMES = 2;
 /** A Devil's Deal levels up this many of your most played patterns. */
@@ -126,7 +151,7 @@ export const GROW_BOOST = 10;
 export const GROW_POINTS = 50;
 
 // Chaos boosters: only from Chaos Packs. Wilder than the others, and some bite back.
-// `area`: the size of the square a 'cell' booster reaches (3 when left out).
+// `area`: the size of the square a 'cell' booster reaches (3 when left out). `picks`: how many blocks a 'shape' one takes.
 export const CHAOS = [
   { id: 'coinflip', name: 'Coin Flip', cost: 4, w: 12, target: 'none', text: 'Flip a coin. Heads: your score this level [x:\u00d72]. Tails: it is [k:cut in half].' },
   { id: 'blackhole', name: 'Black Hole', cost: 4, w: 10, target: 'cell', area: 5, ask: 'Tap where the black hole opens.', text: `Swallow every square in a [k:5\u00d75] area. Your next clear gets [p:+${HOLE_POINTS} Points] for each one. A [k:stone] is left where you tapped.` },
@@ -138,6 +163,7 @@ export const CHAOS = [
   { id: 'overtime', name: 'Overtime', cost: 4, w: 10, target: 'none', text: '[k:+3 trays] this level, but the goal goes [k:up by a quarter].' },
   { id: 'midas', name: 'Midas Touch', cost: 4, w: 8, target: 'none', text: 'Every plain square on the board turns to [k:Gem] ([p:+15 Points] each), but you lose [k:all your swaps] this level.' },
   { id: 'dynamite', name: 'Dynamite', cost: 4, w: 10, target: 'cell', ask: 'Tap where the dynamite goes.', text: `Blow up a whole [k:row and column], scored as a Cross with [x:\u00d7${BLAST_TIMES} Boost]. Then your [k:combo resets].` },
+  { id: 'monster', name: 'Trash Monster', cost: 4, w: 9, target: 'shape', picks: BITES, ask: `Tap ${BITES} blocks in your tray to feed it.`, text: `Feed it [k:${BITES} blocks] from your tray. They leave your bag [k:for good], and new ones take their place.` },
 ];
 export const CHAOS_IDS = new Set(CHAOS.map((c) => c.id));
 /** Every single-use thing that sits in a booster slot, chaos ones included. */
@@ -165,8 +191,9 @@ export const PACK_SIZES = [
 ];
 export const PACK_SIZE = byId(PACK_SIZES);
 export const packName = (kind, size = 'normal') => `${PACK_SIZE[size].name} ${PACK[kind].name}`.trim();
-export const packText = (kind, size = 'normal') => {
-  const { take, show } = PACK_SIZE[size];
+/** `picks` holds the numbers when crowns change them (`packPicks` in engine.js). */
+export const packText = (kind, size = 'normal', picks = PACK_SIZE[size]) => {
+  const { take, show } = picks;
   return PACK[kind].text.replace('{take}', take).replace('{show}', show).replace(/\{([^|}]*)\|([^}]*)\}/g, (_, one, two) => (take > 1 ? two : one));
 };
 
@@ -197,7 +224,7 @@ export const POWERS = [
   { id: 'allup', name: 'Level Up', max: 9, w: 10, text: 'Every pattern goes up [k:1 level].' },
   { id: 'payday', name: 'Payday', max: 3, w: 10, text: 'Earn [g:2 extra coins] after every level.' },
   { id: 'window', name: 'Window Shopper', max: 2, w: 7, text: 'The shop shows [k:1 more card].' },
-  { id: 'coupons', name: 'Coupon Book', max: 2, w: 8, text: 'Everything in the shop costs [g:1 coin less].' },
+  { id: 'coupons', name: 'Coupon Book', max: 2, w: 8, text: 'Everything in the shop costs [g:1 coin less], starting right now.' },
 ];
 export const POWER = byId(POWERS);
 
@@ -208,7 +235,7 @@ export const BOSSES = [
   { id: 'sticky', name: 'Sticky', from: 1, text: 'Everything is stuck. No swaps.' },
   { id: 'slimeball', name: 'Slimeball', from: 1, text: 'Two slime squares appear after every tray. Slime scores nothing.' },
   { id: 'speedy', name: 'Speedy', from: 1, text: '2 fewer trays.' },
-  { id: 'thief', name: 'Color Thief', from: 1, text: '{color} squares score nothing.', book: 'Squares of one color score nothing.' },
+  { id: 'thief', name: 'Color Thief', from: 1, text: '{color} squares give no Points.', book: 'Squares of one color give no Points.' },
   { id: 'blockhead', name: 'Blockhead', from: 1, text: 'Starts with {stones} stones. Clear each stone twice to break it.', book: 'Starts with stones on the board. Clear each stone twice to break it.' },
   { id: 'peekaboo', name: 'Peekaboo', from: 1, text: 'You see only one block at a time.' },
   { id: 'dizzy', name: 'Dizzy', from: 1, text: 'The board {turn} after every tray.', book: 'The board turns after every tray.' },

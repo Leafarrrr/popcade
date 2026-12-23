@@ -9,7 +9,7 @@ import { CHAMPS, champName } from './champs.js';
 import * as D from './demo.js';
 import * as music from './music.js';
 import { FEAT, FEATS, FEAT_GROUPS, earned } from './feats.js';
-import { calm } from './fx.js';
+import { calm, clamp } from './fx.js';
 import { icon, packArt, sticker, tokenArt } from './icons.js';
 import { art, bigStar, boardPreview, cloud, hands, iconPic, island, mapBadge, mascot, note, padlock, paintTitles, paintedHead, pointer, sparkles, title, titlePic } from './looks.js';
 import { MAP, MAPS } from './maps.js';
@@ -241,7 +241,7 @@ export function setup(app) {
     }
     const { name, rules = [], text: normal } = tokenOf(token);
     if (list[k].proto) {
-      $('.rules', cover).innerHTML = `<span class="nothing">?</span><div><h3>No tokens</h3><p>One fight. 20 minutes on the clock. No crowns, no boosters, no swaps.</p></div>`;
+      $('.rules', cover).innerHTML = `<span class="nothing">?</span><div><h3>No tokens</h3><p>One fight. 20 minutes on the clock. No crowns, no boosters, no swaps. Each time your trays run out, you lose some points and get new trays.</p></div>`;
       paintStart();
       return;
     }
@@ -283,7 +283,7 @@ export function protoIntro(app) {
     ${title([['Stage', 'white'], ['?', 'gold']])}
     <p class="stagepill"><span>Prototype <i class="dot" aria-hidden="true"></i> no tokens</span></p>
     <div class="lvls"><div class="lvl now foe" style="--i:0"><b class="name">His game</b><span class="pic nothing">?</span><small>Goal</small><strong>${fmt(run.level.goal)}</strong></div></div>
-    <div class="bosscard"><div><p><em>Boss</em><b>???</b></p><span class="tell">20 minutes on the clock. No crowns. No boosters. No swaps.</span></div></div>
+    <div class="bosscard"><div><p><em>Boss</em><b>???</b></p><span class="tell">20 minutes on the clock. No crowns. No boosters. No swaps. Out of trays? −${fmt(E.setCost(run))} points.</span></div></div>
     <button class="candy go big" data-do="go"><span>Let’s go!</span>${art('chevron')}</button>`, { go: () => done() }, 0.16);
   paintTitles(cover);
   let gone = false;
@@ -293,6 +293,7 @@ export function protoIntro(app) {
     app.begin();
   };
   const later = (ms, fn) => setTimeout(() => { if (!gone && cover.classList.contains('proto')) fn(); }, calm() ? ms / 3 : ms);
+  music.ready('demo'); // his song starts with his words, in a few seconds
   sound.level();
   later(700, () => {
     cover.classList.add('glitch');
@@ -346,12 +347,21 @@ export function stageIntro(app) {
   for (let i = 0; i < 3; i++) later(560 + i * 130, () => sound.flip(i));
 }
 
+/** What the last fight is about: its goal, its time, its trays, and what running out of them costs. */
+function stakes(run) {
+  const { ms, trays, cost } = E.fightRules(run);
+  const time = `${Math.floor(ms / 60000)}:${String(Math.round(ms / 1000) % 60).padStart(2, '0')}`;
+  const one = (pic, name, text) => `<li aria-label="${name}: ${text}">${iconPic(pic)}<b>${text}</b></li>`;
+  return `<div class="stakes"><ul>${one('target', 'Goal', fmt(run.level.goal))}${one('stopwatch', 'Time', time)}${one('trays', 'Trays', plural(trays, 'tray'))}</ul>
+    <p>Out of trays? You lose <b>${fmt(cost)}</b> points, then you get ${trays} new trays.</p></div>`;
+}
+
 export function bossIntro(app) {
   const { run } = app;
   const talk = BOSS_TALK[run.boss.id]?.[0] || '';
   const cover = openCover('sour', `
     ${paintedHead('bossbattle', `Boss battle! Level ${when(run)}`)}<p class="say lvlname">Level ${when(run)}</p><span class="boss">${sticker(run.boss.id)}${talk ? `<q class="speech">${talk}</q>` : ''}</span>
-    <h2 class="fat bossname">${E.bossName(run.boss)}</h2>${run.boss.champ ? C.introMoves(run).replace('class="moves', 'class="tricks moves') : `<p class="say tricks">${E.bossLines(run).join(' ')}</p>`}<p class="say">Goal: <b>${fmt(run.level.goal)}</b></p>
+    <h2 class="fat bossname">${E.bossName(run.boss)}</h2>${run.boss.champ ? C.introMoves(run).replace('class="moves', 'class="tricks moves') : `<p class="say tricks">${E.bossLines(run).join(' ')}</p>`}${E.fightRules(run) ? stakes(run) : `<p class="say">Goal: <b>${fmt(run.level.goal)}</b></p>`}
     <button class="candy red big" data-do="go"><span>Let’s go!</span></button>`, { go: () => app.begin() }, 0.14);
   sound.boss();
   // A champion comes in with its music. On Gold it plays until someone else takes the fight.
@@ -550,12 +560,13 @@ export function bag(app, { back = () => app.refresh(), tab = 'blocks', again = f
     const p = E.pieceOf(run, id);
     for (const n of $$('.on', box)) n.classList.remove('on');
     node.classList.add('on');
-    const cost = inShop && E.smashPrice(run);
-    $('.foot', box).innerHTML = `<p><b>${nameOf(p)}${p.effect ? `, ${EFFECT[p.effect].name}` : ''}</b>${p.effect ? words(EFFECT[p.effect].text) : 'No effect.'}</p>${inShop ? `<button class="candy red small ${run.coins < cost ? 'off' : ''}" data-do="remove" data-arg="${id}" data-quiet><span>Remove</span><span>${cost}</span>${icon('coin')}</button>` : ''}`;
+    const cost = inShop && E.smashPrice(run); // nothing, once a shop, with a Paper Shredder
+    $('.foot', box).innerHTML = `<p><b>${nameOf(p)}${p.effect ? `, ${EFFECT[p.effect].name}` : ''}</b>${p.effect ? words(EFFECT[p.effect].text) : 'No effect.'}</p>${inShop ? `<button class="candy red small ${run.coins < cost ? 'off' : ''}" data-do="remove" data-arg="${id}" data-quiet><span>Remove</span>${cost ? `<span>${cost}</span>${icon('coin')}` : '<b class="free">Free</b>'}</button>` : ''}`;
   }
   function remove(id, button) {
     const node = $('.on', box);
     const color = E.pieceOf(run, id)?.color;
+    const free = E.smashPrice(run) === 0;
     const result = E.smash(run, id);
     if (result !== 'ok') {
       sound.deny();
@@ -564,9 +575,12 @@ export function bag(app, { back = () => app.refresh(), tab = 'blocks', again = f
       return;
     }
     const [x, y] = middle(node);
-    app.fx.cubes(x, y, 44, color, 12, 1.2);
-    app.fx.ring(x, y, 12, 80);
-    sound.splat();
+    if (free) shred(app.fx, $('canvas', node), x, y);
+    else {
+      app.fx.cubes(x, y, 44, color, 12, 1.2);
+      app.fx.ring(x, y, 12, 80);
+      sound.splat();
+    }
     buzz.go([15, 20, 30]);
     app.save();
     const { scrollTop } = $('.scroll', box);
@@ -575,11 +589,35 @@ export function bag(app, { back = () => app.refresh(), tab = 'blocks', again = f
   }
 }
 
+/** A Paper Shredder cuts a block into ribbons, which slide down and curl away. */
+function shred(fx, art, x, y) {
+  const n = 7;
+  const [w, h] = [art.clientWidth * 1.3, art.clientHeight * 1.3];
+  fx.add({
+    life: 0.95,
+    draw(g, t, p) {
+      g.globalAlpha = p > 0.72 ? (1 - p) / 0.28 : 1;
+      for (let i = 0; i < n; i++) {
+        const side = i - (n - 1) / 2;
+        const q = clamp((p - Math.abs(side) * 0.03) / 0.85, 0, 1);
+        g.save();
+        g.translate(x + side * (w / n + q * 5), y + q * q * (110 + ((i * 5) % 4) * 30));
+        g.rotate((i % 2 ? 1 : -1) * q * 0.55);
+        g.drawImage(art, (art.width / n) * i, 0, art.width / n, art.height, -w / n / 2, -h / 2, w / n - 0.5, h);
+        g.restore();
+      }
+    },
+  }, true);
+  fx.label(x, y - h * 0.7, 'Shredded!', { size: 30, colors: ['#fff6b0', '#ffc41c'], life: 1.05 });
+  sound.rip();
+}
+
 function bagBlocks(app, box) {
   const { run } = app;
   const playing = run.phase === 'play' || run.phase === 'hit';
   const left = new Set(playing ? run.level.deck : run.bag.map((p) => p.id));
-  box.innerHTML = `<p class="lead">${playing ? `${left.size} of ${run.bag.length} still to come. Faded ones are out, and come back when the bag is empty.` : `${plural(run.bag.length, 'block')}, shuffled before every level.${run.phase === 'shop' ? ' Fewer blocks means your best ones come around more often.' : ''}`}</p><div class="scroll blocks"></div><div class="foot"><p>Tap a block to see what it does.</p></div>`;
+  const free = run.phase === 'shop' && !run.pack && E.smashPrice(run) === 0 && E.bagSize(run) > MIN_BAG;
+  box.innerHTML = `${free ? `<p class="lead free">${sticker('shredder')}<span>Your Paper Shredder takes <b>1 block</b> out for good, for free. Tap the one to lose!</span></p>` : `<p class="lead">${playing ? `${left.size} of ${run.bag.length} still to come. Faded ones are out, and come back when the bag is empty.` : `${plural(run.bag.length, 'block')}, shuffled before every level.${run.phase === 'shop' ? ' Fewer blocks means your best ones come around more often.' : ''}`}</p>`}<div class="scroll blocks"></div><div class="foot"><p>Tap a block to see what it does.</p></div>`;
   const grid = $('.blocks', box);
   for (const p of [...run.bag].sort(byKind)) {
     const b = document.createElement('button');
@@ -611,11 +649,13 @@ function bagPowers(app, box) {
 
 /** Why a crown you tap can't go right now. */
 function notNow(run, tile) {
+  if (TILE[tile.id].tap.when === 'shop') return 'It works in the shop. Tap it there!';
   if (run.phase !== 'play') return 'You can use it while you play.';
   switch (tile.id) {
     case 'volcano': return 'No lines are waiting.';
-    case 'vending': return run.coins < 4 ? 'It takes 4 coins.' : 'Your booster slots are full.';
-    case 'brush': return 'Once a tray. Try again next tray!';
+    case 'vending': return run.coins < E.vendPrice(run) ? `It takes ${E.vendPrice(run)} coins.` : 'Your booster slots are full.';
+    case 'top': if (run.level.champ) return 'Not while a champion is on the board.'; // falls through
+    case 'brush': case 'tweezers': return 'Once a tray. Try again next tray!';
     case 'cubby': return 'There’s no block to put away.';
     default: return 'Once a level. Try again next level!';
   }
@@ -655,11 +695,12 @@ export function boosterSheet(app, i) {
   if (!def) return;
   const usable = E.canUse(run, i);
   const worn = E.isWorn(run, i);
-  // Why it can't be used: an Eraser stops at the smallest bag, the same as the shop's Remove, and a
-  // Devil's Deal needs a swap to give.
-  const why = usable || run.phase !== 'play' ? ''
-    : def.id === 'eraser' && E.bagSize(run) <= MIN_BAG ? `Your bag can’t go below ${MIN_BAG} blocks.`
-      : def.id === 'devil' && !E.canDeal(run) ? 'No swaps left to give. Deals took them all.' : '';
+  // Why it can't be used: an Eraser and a Trash Monster stop at the smallest bag, the same as the shop's Remove,
+  // and a Devil's Deal needs a swap to give. A Trash Monster may also find only one block to eat.
+  const why = run.phase !== 'play' ? ''
+    : usable ? (def.id === 'monster' && E.bites(run) < def.picks ? 'It can only eat 1 block right now.' : '')
+      : (def.id === 'eraser' || def.id === 'monster') && E.bagSize(run) <= MIN_BAG ? `Your bag can’t go below ${MIN_BAG} blocks.`
+        : def.id === 'devil' && !E.canDeal(run) ? 'No swaps left to give. Deals took them all.' : '';
   openSheet(def.name, `<div class="hero">${chip(def.id, 'round')}<span class="kind">${worn ? 'Booster, last use' : 'Booster, one use'}</span></div><p class="big">${words(def.text)}</p>
     ${E.hasQuirk(run, 'lock') && run.phase === 'play' ? '<p class="lead">The Lock won’t let boosters work in this level.</p>' : why ? `<p class="lead">${why}</p>` : ''}
     <button class="candy go ${usable ? '' : 'off'}" data-do="use" data-quiet><span>Use it</span></button>`, {
@@ -1001,6 +1042,7 @@ export function help(back = () => {}) {
     ['magnet', 'The shop', 'The two cards on top are mostly crowns, now and then an effect, a pattern or a booster. Can’t afford one yet? Hold it for 1 coin and it waits for you in the next shop. The Blockprint lasts the whole run.'],
     ['pack', 'Packs', 'A pack lets you pick a block, an effect, a pattern to level up, a booster, a crown or a chaos booster. A Chunk pack shows 5 to pick from, and a Cluster pack lets you take 2 of its 5. A Crown Pack opens even with a full shelf: sell a crown to make room.'],
     ['slimeball', 'Bosses', `The third level of every stage is a boss with a trick up its sleeve. The last one, ${levelName(LAST_STAGE, 2)}, is the map’s champion: beat it to win the run.`],
+    ['stopwatch', 'The last fight', `${levelName(LAST_STAGE, 2)} is against the clock. When your trays run out there, the run goes on: you lose some of your score and get a new set of trays. Reach the goal before the time is up.`],
     ['token', 'Maps and tokens', 'Every run starts with a map and a token. Maps are boards with their own shape and rules, and more of them open as you get further. Every map has 5 tokens, and each one makes the game harder. Each map starts with only the White Token: win a run with the hardest token you have on a map to open the next one there.'],
   ];
   const paper = openSheet('How to play', `<div class="scroll">${parts.map(([art, name, text]) => `<section class="tip"><span class="pic" data-art="${art}"></span><span><h3>${name}</h3><p>${text}</p></span></section>`).join('')}</div><button class="candy go" data-do="ok"><span>Got it</span></button>`, { onDismiss: back, cls: 'tall', actions: { ok: () => { closeSheet(); back(); } } });
@@ -1010,6 +1052,7 @@ export function help(back = () => {}) {
     lamps: () => '<span class="lamps"><i class="on"></i><i></i></span>',
     swap: () => icon('swap'),
     token: () => tokenArt(TOKEN.green),
+    stopwatch: () => iconPic('stopwatch'),
     pack: () => `<span class="pack">${packArt('tiles', 'cluster')}</span>`,
   };
   for (const node of $$('[data-art]', paper)) {

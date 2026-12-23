@@ -122,7 +122,8 @@ export function fillShelf(node, run) {
     const me = run.tiles[i];
     if (!me) return '<i class="slot"></i>';
     const def = TILE[me.id];
-    const badge = def.badge ? `<span class="badge">${def.badge(me, run)}</span>` : '';
+    const count = def.badge?.(me, run);
+    const badge = def.badge ? `<span class="badge ${count === 'Free' ? 'free' : ''}">${count}</span>` : '';
     const state = me.grabbed ? 'grabbed' : me.lent ? 'lent' : me.off ? 'off' : def.ready?.(me, run) ? 'ready' : '';
     const who = twin(me.uid);
     const mark = me.off ? why(me.off === 'twin' ? who || 'spark' : me.off) : who ? why(who) : '';
