@@ -137,6 +137,7 @@ img.art { display: block; object-fit: contain; -webkit-user-select: none; user-s
 .tile.lifted { z-index: 5; animation: none; }
 .badge { position: absolute; right: -5px; bottom: -5px; min-width: 24px; padding: 3px 6px 4px; border-radius: 9px; background: var(--ink); color: #fff; font: 400 12px/1 var(--display); text-align: center; box-shadow: 0 0 0 2px #fff; }
 .badge:empty { display: none; } /* a count with nothing to show yet */
+.badge.free { right: 50%; translate: 50% 0; min-width: 0; padding: 3px 6px 4px; background: #ffe14a; color: var(--ink); font-size: 11px; } /* "Free", in the middle */
 .tile.ready { animation: ready .9s ease-in-out infinite alternate; }
 @keyframes ready { to { transform: translateY(-3px) rotate(2deg); } }
 
@@ -405,6 +406,8 @@ img.art { display: block; object-fit: contain; -webkit-user-select: none; user-s
 .row[data-n="4"] .card b { font-size: 11px; }
 .row:is([data-n="3"], [data-n="4"]) .reroll .candy { width: 52px; font-size: 25px; }
 .row:is([data-n="3"], [data-n="4"]) .reroll .candy > .art { width: 34px; height: 34px; margin-bottom: 3.85px; }
+/* A Grab Bag puts a third pack beside the Blockprint. */
+#extras[data-n="3"] { gap: 6px; --tw: min(128px, 32.8vw); --pw: min(69px, 17.6vw); --ph: min(102px, 26.2vw); }
 
 /* The Reroll button, as in the mockup: a yellow candy square with a glassy top and an orange lip, its price tag hanging under it */
 .reroll { position: relative; align-self: center; display: grid; justify-items: center; margin-left: 2px; }
@@ -446,6 +449,7 @@ img.art { display: block; object-fit: contain; -webkit-user-select: none; user-s
 #offers > .item:nth-child(4) .tag { transform: translateX(-50%) rotate(2deg); }
 #extras > .item:nth-child(2) .tag { transform: translateX(-50%) rotate(1.9deg); }
 #extras > .item:nth-child(3) .tag { transform: translateX(-50%) rotate(-1.9deg); }
+#extras > .item:nth-child(4) .tag { transform: translateX(-50%) rotate(2.2deg); }
 .ticket + .tag { bottom: -24.4px; transform: translateX(-50%) rotate(-3.3deg); background: linear-gradient(#f9ffff 73%, #cfeafa 77%, #c9e4f6); }
 .sheen { position: absolute; inset: -20% auto -20% -60%; width: 34%; transform: skewX(-18deg); background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .75), transparent); animation: sheen 3.6s ease-in-out var(--d, 0s) infinite; pointer-events: none; }
 @keyframes sheen { 0%, 55% { left: -60%; } 90%, 100% { left: 130%; } }
@@ -665,6 +669,11 @@ img.art { display: block; object-fit: contain; -webkit-user-select: none; user-s
 .paper > .x { position: absolute; right: -9px; top: -17px; z-index: 2; width: 42px; height: 42px; font-size: 19px; }
 .lead { font-size: 14.5px; text-align: center; color: #e9efff; text-wrap: balance; }
 .lead b { font-size: 1.1em; }
+/* A Paper Shredder's free block: what the bag says on top, and the button's price */
+.lead.free { display: flex; align-items: center; gap: 10px; padding: 8px 13px 9px; border-radius: 16px; background: rgba(255, 210, 58, .17); color: #ffe57a; text-align: left; font-weight: 800; }
+.lead.free .sticker { flex: none; width: 44px; height: 44px; animation: ready .9s ease-in-out infinite alternate; }
+.lead.free b { color: #fff; }
+.candy b.free { padding: 4px 8px 5px; border-radius: 9px; background: #ffe14a; color: #14184a; font: 400 .82em/1 var(--display); -webkit-text-stroke: 0; text-shadow: none; }
 .scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; scrollbar-width: none; margin-inline: -5px; padding: 5px 5px 14px; -webkit-mask: linear-gradient(transparent, #000 6px calc(100% - 16px), transparent); mask: linear-gradient(transparent, #000 6px calc(100% - 16px), transparent); }
 .scroll::-webkit-scrollbar { display: none; }
 
@@ -1172,14 +1181,75 @@ body[data-arena] #trays .pips i { flex: none; width: min(14px, 3.3vw); }
 .crownpop .award { display: block; width: 54px; height: 54px; }
 
 /* ---------------------------------------------------------------- against the clock: champions' last fights and his */
-.clock { position: relative; display: grid; place-items: center; min-width: 96px; height: calc(var(--foot, 44px) - 8px); margin-bottom: 4px; padding: 0 14px 4px; border-radius: 14px; background: var(--ink); box-shadow: 0 0 0 3px rgba(255, 255, 255, .2); overflow: hidden; color: #fff; }
-.clock b { position: relative; z-index: 1; font: 400 23px/1 var(--display); font-variant-numeric: tabular-nums; letter-spacing: .03em; }
+.goalrow { flex: none; display: flex; align-items: center; gap: 11px; }
+.goalrow .goal { flex: 1; }
+.clock { flex: none; position: relative; display: grid; place-items: center; min-width: 88px; height: calc(var(--goal, 24px) + 10px); margin: -3px 0 -2px; padding: 0 12px 4px; border-radius: 14px; background: var(--ink); box-shadow: 0 0 0 2.5px rgba(255, 255, 255, .38), 0 3px 0 2px rgba(20, 24, 74, .3); overflow: hidden; color: #fff; }
+.clock b { position: relative; z-index: 1; font: 400 calc(var(--goal, 24px) - 1px)/1 var(--display); font-variant-numeric: tabular-nums; letter-spacing: .03em; }
 .clock i { position: absolute; left: 4px; bottom: 3px; height: 4px; width: calc((100% - 8px) * var(--left, 1)); border-radius: 2px; background: #63d6ff; }
 .clock.low b { color: #ff7a8a; }
 .clock.low i { background: #ff3b50; }
 .clock.low { animation: clock-low 1s ease-in-out infinite; }
 @keyframes clock-low { 50% { box-shadow: 0 0 0 3px rgba(255, 59, 80, .7), 0 0 16px rgba(255, 59, 80, .55); } }
 .clock.still { opacity: .55; }
+/* In his own game the goal bar is gone, and the clock has the row to itself. */
+#play.broken .goalrow { justify-content: center; margin-top: 9px; }
+#play.broken .clock { min-width: 116px; height: 38px; }
+#play.broken .clock b { font-size: 26px; }
+/* The trays of the last fight come back when they run out, for a price: how many are left, a pip for each, the price. */
+.count { display: grid; grid-template-areas: "n" "p" "t"; justify-items: center; align-content: center; gap: 4px; box-sizing: border-box; height: var(--foot, 44px); padding: 0 11px 1px; border-radius: 13px; background: rgba(15, 20, 84, .72); }
+.count > span:first-child { grid-area: n; white-space: nowrap; }
+.count i { font-style: normal; }
+#play #trays .count .pips { grid-area: p; width: auto; padding: 0; background: none; }
+#play #trays .count .pips i { flex: none; width: min(12px, 3vw); height: 8px; }
+.count small { grid-area: t; font: 800 11.5px/1 var(--text); color: #ffc2cb; white-space: nowrap; }
+.count small b { font: 400 12.5px/1 var(--display); color: #ff8a9e; letter-spacing: .02em; }
+.count.last { background: #8a0f33; color: #fff; animation: at-risk .55s ease-in-out infinite alternate; }
+.count.last small, .count.last small b { color: #fff; }
+.count.last .pips i.now { background: #ff5a6e; }
+@keyframes at-risk { from { box-shadow: 0 0 0 2px rgba(255, 90, 110, .55); } to { box-shadow: 0 0 0 3px #ff5a6e, 0 0 16px rgba(255, 60, 90, .8); transform: scale(1.04); } }
+.count.fill .pips i { animation: pip-in .36s var(--bounce) calc(var(--i) * 70ms) both; }
+@keyframes pip-in { from { transform: scale(0) translateY(-14px); background: #ffd83a; } }
+:is(.short, .tiny) .count { grid-template-areas: "n t" "p p"; column-gap: 7px; row-gap: 6px; padding-inline: 9px; font-size: 11.5px; }
+:is(.short, .tiny) .count > span:first-child i { display: none; }
+@media (max-width: 370px) { .count small i { display: none; } :is(.short, .tiny) .count { column-gap: 6px; padding-inline: 7px; } }
+:is(.short, .tiny) #play #trays .count .pips i { height: 7px; }
+/* The rule again as the fight starts: a narrow bubble, so its words don't float in the middle of a wide one. */
+.timed #hint { max-width: 264px; padding-inline: 16px; }
+#hint b { color: #e0264a; }
+/* What it will take, at the end of the goal bar */
+#toll, .tollbit { background: repeating-linear-gradient(-55deg, #ff3b50 0 7px, #ff8a9a 7px 12px); }
+#toll { position: absolute; top: 0; right: 0; bottom: 0; z-index: 1; animation: toll .5s linear infinite; }
+@keyframes toll { to { background-position: 14.65px 0; } }
+.tollbit { position: fixed; z-index: 40; border-radius: 8px; box-shadow: 0 0 0 2px var(--ink); pointer-events: none; }
+/* The boss screen says it first. */
+.stakes { width: min(330px, 92vw); margin: 1px auto 3px; padding: 9px 12px 11px; border-radius: 16px; background: var(--ink); box-shadow: 0 0 0 3px rgba(255, 255, 255, .85), 0 5px 0 3px rgba(20, 24, 74, .4); animation: moves .5s var(--bounce) .35s both; }
+.stakes ul { display: flex; justify-content: space-between; margin: 0; padding: 0 2px; list-style: none; }
+.stakes li { display: flex; align-items: center; gap: 5px; font: 400 17px/1 var(--display); white-space: nowrap; }
+.stakes li .icon { width: 29px; height: 29px; }
+.stakes p { margin: 8px 0 0; font: 700 14px/1.3 var(--text); color: #e2ebff; text-align: center; text-wrap: balance; }
+.stakes p b { font: 400 15px/1 var(--display); color: #ff8a9e; }
+/* The champion gives up some of its size for it on a short screen. */
+.sour:has(.stakes) .boss { width: min(176px, 21vh); height: min(176px, 21vh); }
+@media (max-height: 700px) {
+  .sour:has(.stakes) { gap: 8px; }
+  .sour:has(.stakes) .boss { width: 15vh; height: 15vh; }
+  .sour:has(.stakes) .pichead img { max-height: 58px; }
+}
+@media (max-height: 660px) {
+  .sour:has(.stakes) { gap: 7px; }
+  .sour:has(.stakes) .boss { width: 13vh; height: 13vh; }
+  .sour:has(.stakes) .pichead img { max-height: 46px; }
+}
+@media (max-height: 600px) {
+  .sour:has(.stakes) { gap: 3px; padding-block: 6px; }
+  .sour:has(.stakes) .boss { width: 9.5vh; height: 9.5vh; }
+  .sour:has(.stakes) .pichead img { max-height: 32px; }
+}
+:is(.short, .tiny) .stakes { padding-block: 6px 8px; }
+:is(.short, .tiny) .stakes li { font-size: 15px; }
+:is(.short, .tiny) .stakes li .icon { width: 24px; height: 24px; }
+:is(.short, .tiny) .stakes p { margin-top: 5px; font-size: 12.5px; }
+.calm :is(.stakes, .count.last, .count.fill .pips i, #toll) { animation: none; }
 /* What shaking loose costs, under its name: the button stays narrow enough for a phone. */
 #notice .candy:has(> b) { flex-direction: column; gap: 3px; padding-top: .3em; padding-bottom: .36em; }
 #notice .candy b { padding: 2px 7px 3px; border-radius: 8px; background: rgba(20, 24, 74, .4); font: 400 12px/1 var(--display); }
