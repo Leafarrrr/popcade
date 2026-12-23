@@ -1,6 +1,7 @@
-// Boss music: a little band made in code, with a theme of its own for each champion. Every tune here is
-// original, written for Popcade. It plays through the same speakers as the sound effects, a bit under them,
-// and gets wilder when the champion is angry. On the last tray it climbs a key.
+// Boss music: a song for every champion, and one for him. All of it is original, made for Popcade. It plays through
+// the same speakers as the sound effects, a bit under them, and in the last stretch of a fight it hurries. When a
+// song can't be had, a little band made in code plays the champion's theme: it gets wilder when the champion is angry,
+// and climbs a key at the end.
 import { audio } from './sound.js';
 
 const LOOK = 0.14;   // how far ahead notes are scheduled, in seconds
@@ -395,6 +396,176 @@ const KIT = {
   bell: (bus, at, k) => synth(bus, at, 1568, 0.05, { wave: 'sine', vol: 0.045 * k, decay: 0.3, sus: 0.002, release: 0.25 }),
 };
 
+// ================================================================ songs
+//
+// Every last fight has a song, made for Popcade with Suno: one for each champion, and one for whoever takes the fight
+// over with the Gold Token. A song is a sound file of a few MB. A run downloads the ones it needs early (`bring`), and
+// before one can play it has to be unpacked (`ready`). Only one is kept unpacked: that takes about 50 MB.
+//
+// A song goes round for as long as the fight does. Each round starts `round` seconds after the one before, right on
+// the beat, while the end of that one rings out. `vol` puts it as loud as the band, `key` is its keynote and `hurry`
+// how much faster, and so higher, it gets in the last stretch. `beats` are some of its beats, as [second, beat], and
+// `count` how many a round has, for the pictures that move with the music.
+
+export const SONGS = {
+  king: {
+    file: 'music/the-kings-last-stand.mp3', vol: 0.43, round: 147.16, key: 61, hurry: 1.06,
+    count: 286, beats: [[0.126, 0], [33.201, 64], [72.826, 141], [133.406, 259], [146.771, 285]],
+  },
+  rivet: {
+    file: 'music/built-like-a-tower.mp3', vol: 0.46, round: 108.76, key: 64, hurry: 1.06,
+    count: 260, beats: [[0.176, 0], [92.651, 221], [108.516, 259]],
+  },
+  mouse: {
+    file: 'music/donut-dash.mp3', vol: 0.48, round: 102.41, key: 65, hurry: 1.06,
+    count: 256, beats: [[0.201, 0], [102.211, 255]],
+  },
+  sweetheart: {
+    file: 'music/sticky-tango.mp3', vol: 0.44, round: 180.62, key: 57, hurry: 1.06, count: 360,
+    beats: [[0.306, 0], [0.816, 1], [13.476, 26], [37.666, 74], [80.891, 160], [140.866, 280], [164.301, 327], [175.816, 350], [178.921, 356], [180.921, 360]],
+  },
+  stoplight: {
+    file: 'music/red-light-rush.mp3', vol: 0.44, round: 132.02, key: 60, hurry: 1.06,
+    count: 288, beats: [[0.201, 0], [0.666, 1], [24.111, 52], [128.616, 280], [132.221, 288]],
+  },
+  twins: {
+    // Its last chord falls on the first beat of the next round.
+    file: 'music/red-vs.mp3', vol: 0.47, round: 63.79, key: 55, hurry: 1.06,
+    count: 176, beats: [[0.196, 0], [13.286, 36], [64.351, 177]],
+  },
+  mochi: {
+    file: 'music/zoomies-naptime.mp3', vol: 0.46, round: 88.55, key: 58, hurry: 1.06, count: 148,
+    beats: [[0.086, 0], [6.056, 10], [7.166, 12], [21.486, 36], [47.241, 79], [47.946, 80], [76.146, 127], [77.261, 129], [88.041, 147]],
+  },
+  bandit: {
+    file: 'music/the-cheaters-jackpot.mp3', vol: 0.45, round: 95.2, key: 64, hurry: 1.06,
+    count: 224, beats: [[0.356, 0], [67.996, 159], [95.136, 223]],
+  },
+  demo: {
+    file: 'music/3-am-arcade.mp3', vol: 0.42, round: 124.23, key: 58, hurry: 1,
+    count: 246, beats: [[0.056, 0], [31.786, 63], [95.311, 190], [111.751, 221], [124.781, 247]],
+  },
+};
+let unpacked = null; // the song that can play now: { id, buffer, wait }
+const brought = new Set(); // the songs downloaded since the game was opened
+
+/** Downloads songs well before their fight. From then on the offline copy has them too (sw.js). */
+export function bring(ids) {
+  if (level <= 0) return; // with the music off there is nothing to download
+  for (const id of ids) {
+    const file = SONGS[id]?.file;
+    if (!file || brought.has(file)) continue;
+    brought.add(file);
+    fetch(file).then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(res.status))).catch(() => brought.delete(file)); // no connection: the next screen tries again
+  }
+}
+
+/** Fetches a song and unpacks it, so it can start the moment its fight does. Resolves to it, or to nothing. */
+export function ready(id) {
+  const song = SONGS[id];
+  if (!song || level <= 0) return Promise.resolve(null); // with the music off there is nothing to get ready
+  if (unpacked?.id === id) return unpacked.wait;
+  const it = { id, buffer: null, wait: null };
+  unpacked = it;
+  it.wait = (async () => {
+    try {
+      const res = await fetch(song.file);
+      if (!res.ok) throw new Error(`${song.file}: ${res.status}`);
+      it.buffer = await unpack(await res.arrayBuffer());
+    } catch {
+      if (unpacked === it) unpacked = null; // no connection: the next fight tries again
+    }
+    return it.buffer;
+  })();
+  return it.wait;
+}
+
+function unpack(data) {
+  // Before the first touch there are no speakers to unpack it for yet.
+  const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const ctx = audio.ctx || new Offline(2, 1, 48000);
+  return new Promise((done, fail) => { ctx.decodeAudioData(data, done, fail)?.catch?.(fail); });
+}
+
+/** Puts a song on, from its start or from where it was, as soon as it is unpacked. */
+async function start(s, from = 0) {
+  const buffer = await ready(s.id);
+  if (now !== s || s.ending || s.buffer || level <= 0) return;
+  if (!buffer) {
+    // It can't be had, without a connection say: then the band plays the champion's own theme.
+    if (!THEMES[s.id]) return;
+    Object.assign(s, { song: null, full: 1, at: audio.ctx.currentTime + 0.08 });
+    if (!s.fading) s.bus.gain.setTargetAtTime(1, audio.ctx.currentTime, 0.3);
+    return;
+  }
+  const at = audio.ctx.currentTime + 0.03;
+  Object.assign(s, { buffer, t0: at, p0: from, laps: 1 });
+  // From its start it opens as it was made. Somewhere in the middle it is faded in.
+  if (!s.fading) { if (from) s.bus.gain.setTargetAtTime(s.full, at, 0.15); else s.bus.gain.setValueAtTime(s.full, at); }
+  spin(s, at, from);
+}
+
+/** One round of a song, from `from` seconds into it. */
+function spin(s, at, from) {
+  const src = audio.ctx.createBufferSource();
+  src.buffer = s.buffer;
+  src.playbackRate.value = s.rate;
+  src.connect(s.bus);
+  src.start(at, from);
+  const one = { src, at };
+  s.rounds.push(one);
+  src.onended = () => { s.rounds = s.rounds.filter((o) => o !== one); src.disconnect(); };
+}
+
+/** Where a song has got to, in seconds, as if it never went round. */
+const placeOf = (s, t) => s.p0 + Math.max(0, t - s.t0) * s.rate;
+
+/** The next round of a song is lined up a little before its time. */
+function goRound(s) {
+  if (!s.buffer) return;
+  const t = audio.ctx.currentTime;
+  const at = s.t0 + (s.laps * s.song.round - s.p0) / s.rate;
+  if (at > t + 1) return;
+  spin(s, Math.max(at, t), Math.max(0, t - at) * s.rate);
+  s.laps++;
+}
+
+/** A song plays faster, and so higher, or as it was made. */
+function speed(s, rate) {
+  if (s.rate === rate) return;
+  const t = audio.ctx.currentTime;
+  if (s.buffer) Object.assign(s, { p0: placeOf(s, t), t0: t });
+  s.rate = rate;
+  for (const o of s.rounds) {
+    if (o.at > t) { o.src.stop(); s.laps--; } // lined up, but not begun: it will be again, on the new beat
+    else o.src.playbackRate.setTargetAtTime(rate, t, 0.08);
+  }
+}
+
+/** Like a tape that runs down: slower and lower, until it stops. */
+function runDown(s, seconds) {
+  const t = audio.ctx.currentTime;
+  for (const o of s.rounds) {
+    if (o.at > t) { o.src.stop(); continue; }
+    o.src.playbackRate.cancelScheduledValues(t);
+    o.src.playbackRate.setValueAtTime(s.rate, t);
+    o.src.playbackRate.linearRampToValueAtTime(0.05, t + seconds);
+  }
+  end(s, seconds * 0.6, seconds * 0.12);
+}
+
+/** Which beat a song is on, counted on through every round. */
+function beatOf(s, t) {
+  const { round, beats, count } = s.song;
+  const at = placeOf(s, t);
+  const lap = Math.floor(at / round);
+  const x = at - lap * round;
+  let k = 1;
+  while (k < beats.length - 1 && beats[k][0] < x) k++;
+  const [[t0, b0], [t1, b1]] = [beats[k - 1], beats[k]];
+  return Math.max(0, lap * count + b0 + ((x - t0) * (b1 - b0)) / (t1 - t0));
+}
+
 // ================================================================ playing
 
 const tempo = (s) => s.theme.bpm * (s.rage ? s.theme.rageTempo || 1.08 : 1);
@@ -406,7 +577,7 @@ function playStep(s, at, step) {
   const part = th.parts[th.order[Math.floor(s.step / 64) % th.order.length]];
   const c = part.chords[Math.floor(k / 16)];
   const j = k % 16;
-  const up = s.last ? 2 : 0; // the last tray: up a key
+  const up = s.last ? 2 : 0; // the last stretch: up a key
   for (const voice of ['lead', 'lead2']) {
     const n = part[voice]?.[k];
     if (!n) continue;
@@ -432,9 +603,10 @@ function playStep(s, at, step) {
 function tick() {
   const ctx = audio.ctx;
   if (!ctx) return;
-  if (want && band()) { const w = want; want = null; begin(w.id, w.rage); }
+  if (want && band()) { const w = want; want = null; begin(w.id, w); }
   const s = now;
   if (!s) { if (!want) { clearInterval(timer); timer = 0; } return; }
+  if (s.song) { goRound(s); return; }
   if (ctx.state !== 'running') { s.at = ctx.currentTime + 0.06; return; }
   if (s.at < ctx.currentTime - 0.25) s.at = ctx.currentTime + 0.03; // the page was asleep: carry on from here
   while (s.at < ctx.currentTime + LOOK) {
@@ -448,13 +620,15 @@ function tick() {
   }
 }
 
-function begin(id, rage) {
+function begin(id, { rage = false, again = false } = {}) {
   const ctx = audio.ctx;
+  const song = SONGS[id];
   const bus = ctx.createGain();
   bus.gain.setValueAtTime(0.0001, ctx.currentTime);
-  bus.gain.setTargetAtTime(1, ctx.currentTime, 0.3);
   bus.connect(band());
-  now = { id, theme: THEMES[id], step: 0, at: ctx.currentTime + 0.08, rage, last: false, bus, ending: false, marks: [] };
+  now = { id, song, theme: THEMES[id], full: song ? song.vol : 1, step: 0, at: ctx.currentTime + 0.08, rage, last: false, bus, ending: false, marks: [], rounds: [], rate: 1 };
+  if (song) start(now, again ? song.left || 0 : 0);
+  else bus.gain.setTargetAtTime(1, ctx.currentTime, 0.3);
 }
 
 /** Lets the theme ring out for `after` seconds, then fades it. */
@@ -464,15 +638,23 @@ function end(s, after = 0, fade = 0.25) {
   if (!ctx || !s.bus) return;
   s.ending = true;
   clearTimeout(s.gone);
+  s.bus.gain.cancelScheduledValues(ctx.currentTime);
   s.bus.gain.setTargetAtTime(0.0001, ctx.currentTime + after, fade);
-  setTimeout(() => { try { s.bus.disconnect(); } catch { /* already gone */ } }, (after + fade * 8) * 1000);
+  setTimeout(() => {
+    for (const o of s.rounds) { try { o.src.stop(); } catch { /* it has ended */ } }
+    try { s.bus.disconnect(); } catch { /* already gone */ }
+  }, (after + fade * 8) * 1000);
+  if (!s.song) return;
+  if (s.buffer) s.song.left = placeOf(s, ctx.currentTime) % s.song.round;
+  // Unpacked it is big: it goes when nothing has asked for it again in a while.
+  setTimeout(() => { if (unpacked?.id === s.id && now?.id !== s.id && want?.id !== s.id) unpacked = null; }, 20000);
 }
 
 // ================================================================ what the game asks for
 
-/** Starts a champion's theme, or keeps it going if it is already playing. */
-export function play(id, { rage = false } = {}) {
-  if (!THEMES[id]) return;
+/** Starts a champion's theme or a song, or keeps it going if it is already playing. `again`: a song goes on from where it was. */
+export function play(id, { rage = false, again = false } = {}) {
+  if (!THEMES[id] && !SONGS[id]) return;
   if (!timer) timer = setInterval(tick, TICK);
   const s = now;
   if (s && s.id === id && !s.ending) {
@@ -482,12 +664,12 @@ export function play(id, { rage = false } = {}) {
       clearTimeout(s.gone);
       s.fading = false;
       s.bus.gain.cancelScheduledValues(audio.ctx.currentTime);
-      s.bus.gain.setTargetAtTime(1, audio.ctx.currentTime, 0.1);
+      s.bus.gain.setTargetAtTime(s.full, audio.ctx.currentTime, 0.1);
     }
     return;
   }
   if (s) end(s, 0, 0.12);
-  if (band()) begin(id, rage); else want = { id, rage };
+  if (band()) begin(id, { rage, again }); else want = { id, rage, again };
 }
 
 /** Fades the music out. A play() of the same theme right after keeps it going. */
@@ -497,17 +679,23 @@ export function stop() {
   if (!s || s.fading) return;
   const ctx = audio.ctx;
   s.fading = true;
+  s.bus.gain.cancelScheduledValues(ctx.currentTime);
   s.bus.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.2);
   s.gone = setTimeout(() => { if (now === s) end(s, 0, 0.05); }, 900);
 }
 
 export function rage(on) { if (now) now.rage = on; }
-export function last(on) { if (now) now.last = on; }
+export function last(on) {
+  if (!now) return;
+  now.last = on;
+  if (now.song) speed(now, on ? now.song.hurry : 1);
+}
 
 export function setVolume(v) {
   level = v;
   audio.want(v > 0);
   if (master) master.gain.setTargetAtTime(v * LOUD, master.context.currentTime, 0.08);
+  if (v > 0 && now?.song && !now.buffer) start(now); // it was off when this song's turn came
 }
 
 /** A taste of the music at the volume just set, for the slider. */
@@ -525,6 +713,11 @@ export function pulse() {
   const ctx = audio.ctx;
   if (!s || !ctx || s.ending || s.fading || ctx.state !== 'running') return null;
   const t = ctx.currentTime;
+  if (s.song) {
+    if (!s.buffer) return null;
+    const n = beatOf(s, t);
+    return { id: s.id, step: Math.floor(n * 4), beat: n % 1 };
+  }
   for (let k = s.marks.length - 1; k >= 0; k--) {
     const [at, step, len] = s.marks[k];
     if (at > t) continue;
@@ -558,20 +751,35 @@ export function record(ctx, noise, id, { bars = 8, rage = false, last = false, v
 export function win() {
   const s = now;
   if (!s || !audio.ctx || s.fading) return;
+  const { song, theme = THEMES.king } = s;
   const at = audio.ctx.currentTime + 0.04;
-  const root = s.theme.tonic + (s.last ? 2 : 0);
-  const lead = { ...s.theme.lead, pan: 0, vol: s.theme.lead.vol * 1.25, sus: 0.6 };
-  [0, 4, 7, 12].forEach((d, i) => synth(s.bus, at + i * 0.09, hz(root + 12 + d), i === 3 ? 0.9 : 0.09, lead));
-  for (const d of [0, 4, 7]) synth(s.bus, at + 0.27, hz(root + d), 0.9, { ...s.theme.bass, wave: 'triangle', vol: 0.07, sus: 0.6 });
-  KIT.kick(s.bus, at + 0.27, 1.2);
-  KIT.clap(s.bus, at + 0.27, 1.2);
-  end(s, 1.2, 0.3);
+  let { bus } = s;
+  if (song) {
+    // The song makes way, and the band plays the fanfare in its key.
+    bus = audio.ctx.createGain();
+    bus.connect(band());
+    setTimeout(() => bus.disconnect(), 4000);
+    end(s, 0, 0.09);
+  } else end(s, 1.2, 0.3);
+  const root = song ? song.key + (s.rate > 1 ? 1 : 0) : theme.tonic + (s.last ? 2 : 0);
+  const lead = { ...theme.lead, pan: 0, vol: theme.lead.vol * 1.25, sus: 0.6 };
+  [0, 4, 7, 12].forEach((d, i) => synth(bus, at + i * 0.09, hz(root + 12 + d), i === 3 ? 0.9 : 0.09, lead));
+  for (const d of [0, 4, 7]) synth(bus, at + 0.27, hz(root + d), 0.9, { ...theme.bass, wave: 'triangle', vol: 0.07, sus: 0.6 });
+  KIT.kick(bus, at + 0.27, 1.2);
+  KIT.clap(bus, at + 0.27, 1.2);
+}
+
+/** A song runs down like a tape, and stops. */
+export function sink() {
+  want = null;
+  if (now?.song && audio.ctx && !now.fading) runDown(now, 1.5); else stop();
 }
 
 /** The champion won: the tune sinks, and stops. */
 export function lose() {
   const s = now;
   if (!s || !audio.ctx || s.fading) return;
+  if (s.song) { runDown(s, 1.8); return; }
   const at = audio.ctx.currentTime + 0.04;
   const root = s.theme.tonic + (s.last ? 2 : 0);
   const lead = { ...s.theme.lead, pan: 0, sus: 0.5, release: 0.2 };
@@ -589,6 +797,7 @@ export function cut() {
   const out = band();
   noiseHit(out, at, { type: 'bandpass', f: 3000, q: 1.2, vol: 0.3, decay: 0.09 });
   noiseHit(out, at + 0.09, { type: 'bandpass', f: 900, q: 1.2, vol: 0.25, decay: 0.12 });
+  if (s.song) { runDown(s, 0.5); return; }
   const osc = ctx.createOscillator();
   const amp = ctx.createGain();
   osc.type = 'sawtooth';

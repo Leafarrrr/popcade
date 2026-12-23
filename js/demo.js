@@ -741,7 +741,13 @@ export function drawPrint(play, g, now) {
   paintPrint(g, x, y, size * PRINT_SIZE, printTurn(mark.at), alpha, mark.at + 1, 1);
 }
 
-/** He arrives: the bulbs go out one by one, he types, and they come back on, grey. */
+/** The music of his fight: his song, or the theme of the champion whose moves he is borrowing. */
+function tune(play, again = false) {
+  const c = play.run.level.champ;
+  if (c) music.play(c.id, { rage: c.rage }); else music.play('demo', { again });
+}
+
+/** He arrives: the bulbs go out one by one, he types, his song starts in the dark, and they come back on, grey. */
 export function someone(play, e = {}) {
   const s = story();
   const again = s.met > 0;
@@ -767,6 +773,7 @@ export function someone(play, e = {}) {
     veil.set({ alpha: 0 }).to({ alpha: 0.6 }, 420 / pace(play), 'out');
   });
   play.step(sayTime(lines, per, 950) + 150, (fast) => {
+    tune(play);
     if (fast) return;
     onBoard(play, glass);
     lines.forEach((line, k) => {
@@ -888,10 +895,11 @@ export function unprint(play) {
   });
 }
 
-/** The goal is reached in his fight: before anything else, the lights come back on and his handprint fades. */
+/** The goal is reached in his fight: before anything else, the lights come back on, his song runs down and his handprint fades. */
 export function dawn(play) {
   if (play.popped) return;
   play.step(0, (fast) => {
+    music.sink();
     play.lamps = { mode: 'gold' };
     dim(false);
     const mark = play.view.print;
@@ -977,9 +985,8 @@ export function won(play) {
   });
 }
 
-/** Out of trays in his fight: GAME OVER turns into his words, and the hand sweeps the board clean. */
 /**
- * Out of trays in his fight: GAME OVER turns into his words, with a thumbs down from above, and the hand sweeps the
+ * Out of time in his fight: GAME OVER turns into his words, with a thumbs down from above, and the hand sweeps the
  * board clean.
  */
 export function lost(play) {
@@ -991,6 +998,7 @@ export function lost(play) {
   const q = pace(play);
   const last = `that’s ${s.lost} for me.`;
   play.step(1600, (fast) => {
+    music.sink();
     if (fast) return;
     sound.lose();
     onBoard(play, glass).type('GAME OVER', (55 * quick) / q).wait(560 / q).erase((42 * quick) / q);
@@ -1260,9 +1268,11 @@ export function rew(play, e) {
     v.tray = [...e.tray];
     v.combo = e.combo;
     v.grace = e.grace;
+    play.count(e);
     const now = performance.now();
     v.born = e.tray.map((id, k) => (fast || id == null ? 0 : now + 760 + k * 120));
     play.setScore(e.score, !fast);
+    play.paintHud();
     play.idleCall();
     if (fast) { hand.stop(); return; }
     const q = pace(play);
@@ -1598,9 +1608,10 @@ function pullFake(play, words, ms) {
 
 const closeFake = () => { const c = $('#cover'); if (!c?.classList.contains('fake')) return; c.getAnimations().forEach((a) => a.cancel()); closeCover(); };
 
-/** The goal, or so it seems: lights, confetti, Level complete… "time for round 2." Back to 0, with the clock full. */
-export function fakeWin(play) {
+/** The goal, or so it seems: lights, confetti, Level complete… "time for round 2." Back to 0, with the clock and the trays full. */
+export function fakeWin(play, e) {
   play.step(2000, (fast) => {
+    music.sink(); // as if it were over
     if (fast) return;
     play.lamps = { mode: 'gold' };
     dim(false);
@@ -1622,16 +1633,18 @@ export function fakeWin(play) {
     closeFake();
     play.view.combo = 0;
     play.idleCall();
+    play.count(e);
     play.setScore(0, !fast);
-    play.shownSecs = -1;
-    play.paintClock();
-    if (!fast) { sound.reel(); bump($('.clock', play.node.trays), 1.3, 400); }
+    play.paintHud();
+    tune(play); // round 2, from the top
+    if (!fast) { sound.reel(); bump(play.node.clock, 1.3, 400); bump(play.node.trays, 1.2, 400); }
   });
 }
 
 /** Stuck too early in his game: Run over… "i decide when we stop playing." */
 export function fakeOver(play) {
   play.step(1700, (fast) => {
+    music.sink();
     if (fast) return;
     fakeCover(play, 'over');
     sound.lose();
@@ -1641,7 +1654,7 @@ export function fakeOver(play) {
     pullFake(play, 'not yet.', 600);
   });
   sayLines(play, ['i decide when we stop playing.'], { hold: 1100 });
-  play.step(0, closeFake);
+  play.step(0, () => { closeFake(); tune(play, true); });
 }
 
 // ---------------------------------------------------------------- meeting 8: the slam, the tray swap, and the rage quit
@@ -1764,6 +1777,7 @@ export function rageQuit(play) {
   const quick = calm() ? 0 : 1;
   play.step(0, (fast) => { if (!fast) handsOff(true); });
   play.step(2800, (fast) => {
+    music.cut();
     if (fast) return;
     const q = pace(play);
     // A finger wagging "no", the bulbs flickering, the board knocked about.
@@ -1947,6 +1961,7 @@ function staticBurst(play, ms) {
 /** He plays a champion's moves for a while, on its board, with its sky behind it, gone wrong. */
 export function steal(play, e) {
   const def = CHAMP[e.champ];
+  music.ready(e.champ); // its song starts once he has said so
   sayLines(play, [`borrowing ${def.name.toLowerCase()}’s moves.`], { per: 70, hold: 800 });
   play.step(700, (fast) => {
     document.body.classList.add('glitched');
@@ -1961,6 +1976,7 @@ export function steal(play, e) {
 
 /** The champion's moves are over: back to his own grey game. */
 export function unsteal(play) {
+  music.ready('demo');
   play.step(300, (fast) => {
     document.body.classList.remove('glitched');
     C.enter(play);
@@ -2169,7 +2185,7 @@ export function takeover(app, cover) {
   let t = 1050;
   const words = CHAMP[app.run?.boss.id]?.cut || 'Bow before the Bl';
   let scratched = false;
-  const scratch = () => { if (!scratched) { scratched = true; music.cut(); } };
+  const scratch = () => { if (!scratched) { scratched = true; music.cut(); music.ready('demo'); } }; // and his own song is fetched
   if (!again && bubble && !quick) {
     // "Bow before the Bl—", and the words go back where they came from. So does the music.
     bubble.textContent = '';

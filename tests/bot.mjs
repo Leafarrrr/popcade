@@ -347,11 +347,12 @@ function useGoodBooster(run) {
       if (spot >= 0 && E.useBooster(run, i, spot)) return;
     }
     if (def.target === 'shape' && E.canUse(run, i)) {
-      // An Eraser takes the biggest block it can. The others go on the first block they can.
+      // An Eraser and a Trash Monster take the smallest blocks they can: those build the fewest lines. The others go
+      // on the first block they can.
       const size = (s) => SHAPES[E.pieceOf(run, run.level.tray[s]).shape].size;
-      const slots = run.level.tray.map((id, s) => s).filter((s) => E.canUse(run, i, s));
-      const slot = def.id === 'eraser' ? slots.reduce((a, b) => (size(b) > size(a) ? b : a), slots[0] ?? -1) : run.level.tray.findIndex((id, s) => E.canPlay(run, s));
-      if (slot >= 0 && E.useBooster(run, i, slot)) return;
+      const slots = run.level.tray.map((id, s) => s).filter((s) => E.canUse(run, i, s)).sort((a, b) => size(a) - size(b));
+      const slot = def.id === 'monster' ? slots.slice(0, E.bites(run)) : def.id === 'eraser' ? slots[0] ?? -1 : run.level.tray.findIndex((id, s) => E.canPlay(run, s));
+      if ((Array.isArray(slot) ? slot.length : slot >= 0) && E.useBooster(run, i, slot)) return;
     }
     if (def.id === 'patch' || def.id === 'filler') {
       const rows = toRows(run);
@@ -395,10 +396,10 @@ export function shop(run, check = () => {}) {
     // Swap Meet: trade the crown the bot likes least.
     const meet = run.tiles.length > 1 && run.tiles.reduce((a, b) => (likeOf(run, b.id) < likeOf(run, a.id) ? b : a));
     if (meet && E.canTrade(run, meet.uid)) { E.tradeTile(run, meet.uid); check(run); }
-    // A free smash with a Paper Shredder: the biggest block goes.
+    // A free smash with a Paper Shredder: the smallest block goes.
     if (E.smashPrice(run) === 0 && run.bag.length > MIN_BAG + 4) {
-      const big = run.bag.reduce((a, b) => (SHAPES[b.shape].size > SHAPES[a.shape].size ? b : a));
-      if (E.smash(run, big.id) === 'ok') check(run);
+      const small = run.bag.reduce((a, b) => (SHAPES[b.shape].size < SHAPES[a.shape].size ? b : a));
+      if (E.smash(run, small.id) === 'ok') check(run);
     }
     const vending = tapOf(run, 'vending');
     if (vending && run.coins >= 12) { E.tapTile(run, vending.uid); check(run); }
@@ -434,7 +435,7 @@ function takePack(run) {
   const rank = {
     double: 5, cross: 5, triple: 6, single: 4, quad: 3, megapop: 2, glitter: 6, zap: 5, gem: 4, lucky: 3, rainbow: 2, jelly: 1,
     doubleup: 7, spare: 6, filler: 5, patch: 5, wand: 4, hammer: 3, fresh: 3, eraser: 3, copycat: 2, paint: 0,
-    gravity: 7, devil: 6, jackpot: 6, dynamite: 6, overtime: 5, midas: 5, sacrifice: 4, coinflip: 4, shrink: 3, blackhole: 3,
+    gravity: 7, devil: 6, jackpot: 6, dynamite: 6, overtime: 5, midas: 5, sacrifice: 4, coinflip: 4, shrink: 3, blackhole: 3, monster: 3,
   };
   for (let guard = 0; run.pack && guard < 6; guard++) {
     const { kind, options } = run.pack;

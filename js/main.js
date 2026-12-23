@@ -1,6 +1,7 @@
 // Starts the app and moves between screens. The run's phase decides what is showing.
 import * as E from './engine.js';
 import { blockCanvas, picsReady, setSymbols } from './art.js';
+import { CHAMP_OF_MAP } from './champs.js';
 import * as D from './demo.js';
 import { FX, motion } from './fx.js';
 import { iconPic } from './looks.js';
@@ -17,7 +18,7 @@ import { dropRun, finishDaily, isOpen, loadRun, meta, record, saveMeta, saveRun,
 import { Title } from './title.js';
 import { $, $$, closeCover, closeSheet, coverOpen, dismissSheet, fmt, paintRays, sheetOpen, toast, wire } from './ui.js';
 
-const RESCUE = ['hammer', 'fresh', 'patch', 'filler', 'spare'];   // boosters that can help when nothing fits
+const RESCUE = ['hammer', 'fresh', 'patch', 'filler', 'spare', 'eraser', 'monster'];   // boosters that can help when nothing fits
 const HELPERS = ['tweezers', 'cubby', 'volcano', 'timemachine'];   // crowns that can, when tapped
 const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 
@@ -140,9 +141,13 @@ const app = {
   /** Shows whatever the run's phase calls for. */
   open() {
     const { run } = this;
+    // The songs of the last fight are downloaded early on, so they are there even if the connection goes.
+    music.bring([CHAMP_OF_MAP[run.map]?.id, run.demo && 'demo']);
     if (run.phase === 'shop') {
       this.show('shop');
       shop.enter(run);
+      // The last shop: the champion's song is unpacked meanwhile, so it can start with the fight.
+      if (run.round === 1 && run.boss?.champ) music.ready(run.boss.id);
       return;
     }
     const boss = run.round === 2;
@@ -188,7 +193,7 @@ const app = {
     const lava = end && f.waiting > 0 && E.hasTile(run, 'volcano');
     const last = end && !lava && (f.snoozed || !E.hasTile(run, 'snooze'));
     const swap = f.tray.some((id, slot) => id != null && E.swapWay(run, slot));
-    const boost = !E.hasQuirk(run, 'lock') && run.boosters.some((id) => RESCUE.includes(id));
+    const boost = run.boosters.some((id, i) => RESCUE.includes(id) && E.canUse(run, i));
     const tap = run.tiles.some((t) => HELPERS.includes(t.id) && E.canTap(run, t.uid));
     const ways = [swap && 'Swap one', boost && 'use a booster', tap && 'tap a crown'].filter(Boolean).slice(0, 2).join(' or ');
     if (boost) play.pointOut(RESCUE);
@@ -196,7 +201,7 @@ const app = {
     if (play.node.notice.hidden) sound.deny();
     play.hint('');
     if (f.clock) {
-      // Against the clock the trays never run out: shaking the board loose costs points instead.
+      // Against the clock, shaking the board loose costs points instead of the tray.
       const say = small || 'Shake the board loose to go on.';
       play.notice(`<span><b>No block fits!</b><small>${say}</small></span><button class="candy small" data-do="scrap"><span>Shake loose</span><b>−${fmt(E.jamCost(run))}</b></button>`, swap);
       return;

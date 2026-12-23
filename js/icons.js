@@ -29,8 +29,8 @@ const PAINTED = new Set(`
 
 // The painted pictures, one file each. What has none keeps its drawing from stickers.js.
 // Every boss is painted too (Taxman and the Lock on sheet 62, the map champions on sheet 60); their drawings
-// stay in stickers.js only as a fallback. So does every booster's (the Eraser was painted last, on sheet 74),
-// but the erase animation still draws its own rubber ('rubber' in stickers.js), not the whole badge.
+// stay in stickers.js only as a fallback. So does every booster's but the Trash Monster's, which was painted from
+// the start (sheet 75). The erase animation still draws its own rubber ('rubber' in stickers.js), not the whole badge.
 const PICS = {};
 for (const [list, folder] of [[TILES.filter((t) => PAINTED.has(t.id)), 'tiles'], [BOOSTERS, 'boosters'], [CHAOS, 'boosters'], [POWERS, 'powers'], [[...BOSSES, FINAL_BOSS], 'bosses'], [CHAMPS, 'bosses']]) {
   for (const { id } of list) PICS[id] = `img/${folder}/${id}.webp`;
@@ -196,5 +196,5 @@ export const BACK = {
   hummingbird: ORANGE, drumroll: LEAF, pushpin: SKY, wishingstar: SEA, vending: LEAF, emergency: CORAL,
   coinslot: TEAL, pawnshop: NIGHT, forklift: VIOLET, duck: SEA, teddy: SKY, swiss: TEAL, wishbone: NIGHT,
   hammer: SKY, fresh: SUN, doubleup: VIOLET, patch: ROSE, spare: SEA, filler: SUN, paint: ORANGE, copycat: TEAL, wand: SEA, eraser: SKY,
-  coinflip: SKY, blackhole: SKY, gravity: ORANGE, jackpot: VIOLET, devil: SUN, shrink: CORAL, sacrifice: TEAL, overtime: SUN, midas: VIOLET, dynamite: ROSE,
+  coinflip: SKY, blackhole: SKY, gravity: ORANGE, jackpot: VIOLET, devil: SUN, shrink: CORAL, sacrifice: TEAL, overtime: SUN, midas: VIOLET, dynamite: ROSE, monster: SUN,
 };

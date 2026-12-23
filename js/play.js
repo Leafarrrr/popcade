@@ -4,7 +4,7 @@
 // what is on screen (`view`) and walks it through those events, so the rules never wait
 // for an animation and an animation can always be skipped.
 import * as E from './engine.js';
-import { FONT, INK, PAINT, PIC, blockCanvas, bulbSpots, paintCabinet, paintEyes, paintOf, square, star, target } from './art.js';
+import { FONT, INK, PAINT, PIC, blockCanvas, bulbSpots, paintCabinet, paintEyes, paintOf, prop, square, star, target } from './art.js';
 import { ALL_COLORS, BOOSTER, BOSS_TALK, COLORS, EFFECT, PATTERN, levelName } from './content.js';
 import { calm, clamp, coinArt, out, rnd, spring } from './fx.js';
 import { icon, sticker, stickerImage } from './icons.js';
@@ -37,6 +37,30 @@ const ASK = {
 const PICK = { easel: 'Every block in your trays takes this color, for this level.', lootbag: 'Every square of this color comes off the board.' };
 /** What a toast adds when a crown took its booster slot with it, in the shop's words. */
 const slotSale = (n) => (n ? ` It gave a booster slot, so ${n > 1 ? `${n} boosters` : 'a booster'} sold for 1 coin${n > 1 ? ' each' : ''}.` : '');
+
+/**
+ * The painted Trash Monster with the middle of its mouth at 0, 0, in the pixels of its sheet: the can is 567 of them
+ * wide. The lid turns on its right end, `gape` degrees up and `slide` to the side, and `gaze` moves the pupils, by 40
+ * at most. What `inside` draws is in its mouth: over the dark, behind its tongue, its teeth and the lid.
+ */
+function trashMonster(g, gape, slide, gaze, inside) {
+  const [can, front, lid] = ['monstercan', 'monsterfront', 'monsterlid'].map(prop);
+  if (can) g.drawImage(can, -288, -121, 577, 535);
+  inside();
+  if (front) g.drawImage(front, -288, -121, 577, 535);
+  if (!lid) return;
+  g.save();
+  g.translate(267 + slide, 39 - gape);
+  g.rotate((gape * Math.PI) / 180);
+  g.scale(0.92, 0.92);
+  g.drawImage(lid, -611, -308, 642, 347);
+  const spot = (x, y, r, color) => { g.fillStyle = color; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); };
+  for (const x of [-367, -211]) {
+    spot(x + gaze[0], gaze[1] - 110, 27, '#02021f');
+    spot(x + gaze[0] - 12, gaze[1] - 118, 7.5, '#fff');
+  }
+  g.restore();
+}
 
 /** One step of a show. A step that goes wrong is left out: the rest of the show, and the game, go on. */
 function run(fn, fast) {
@@ -81,7 +105,7 @@ export class Play {
     this.app = app;
     this.fx = app.fx;
     this.root = $('#play');
-    this.node = Object.fromEntries(['level', 'coins', 'score', 'goalbar', 'goal', 'fill', 'sum', 'call', 'eq', 'points', 'boost', 'shelf', 'wrap', 'board', 'rack', 'tray', 'hint', 'notice', 'choice', 'bin', 'swaps', 'trays', 'left', 'bossbar'].map((id) => [id, $(`#${id}`)]));
+    this.node = Object.fromEntries(['level', 'coins', 'score', 'clock', 'goalbar', 'goal', 'fill', 'toll', 'sum', 'call', 'eq', 'points', 'boost', 'shelf', 'wrap', 'board', 'rack', 'tray', 'hint', 'notice', 'choice', 'bin', 'swaps', 'trays', 'left', 'bossbar'].map((id) => [id, $(`#${id}`)]));
     this.g = this.node.board.getContext('2d');
     this.tg = this.node.tray.getContext('2d');
     this.plate = document.createElement('canvas');
@@ -101,7 +125,8 @@ export class Play {
     this.party = 0;
     this.eqNo = this.eqSeen = 0;
     this.coinNo = this.coinSeen = 0;
-    this.view = { board: [], cat: -1, x: -1, tray: [], born: [], score: 0, coins: 0, combo: 0, grace: 2, no: 0, max: 8, swaps: 0, left: 0 };
+    this.view = { board: [], cat: -1, x: -1, tray: [], born: [], score: 0, coins: 0, combo: 0, grace: 2, no: 0, from: 0, max: 8, swaps: 0, left: 0 };
+    this.known = new Map();        // the tray's blocks as they were last drawn, by id
 
     $('.pic', this.node.bin).innerHTML = icon('swap');
     $('.pic', $('#bag')).innerHTML = '<img class="icon pic" src="img/icons/backpack.webp" alt="" draggable="false">';
@@ -145,6 +170,7 @@ export class Play {
     this.popped = this.lit = this.swept = false;
     this.burn(false);
     this.node.level.textContent = levelName(run.stage, run.round);
+    this.timed();
     const boss = run.level.quirks.length > 0 || !!run.level.champ;
     this.node.bossbar.hidden = !boss;
     this.node.bossbar.classList.remove('bested', 'haunted');
@@ -185,6 +211,13 @@ export class Play {
     if (this.run.level.clock) this.ticker = setInterval(() => this.runClock(), 200);
   }
 
+  /** Against the clock, a clock sits beside the goal bar and the trays say what running out of them costs. */
+  timed() {
+    const on = !!this.run.level.clock;
+    this.root.classList.toggle('timed', on);
+    this.node.clock.hidden = !on;
+  }
+
   /** Is the clock stopped now? */
   clockStill() {
     const { run } = this;
@@ -207,20 +240,36 @@ export class Play {
   /** The time left, in minutes and seconds, with a bar that drains. It goes red for the last 30 seconds. */
   paintClock() {
     const c = this.run.level.clock;
-    const node = $('.clock', this.node.trays);
-    if (!c || !node) return;
+    const node = this.node.clock;
+    if (!c) return;
     const secs = Math.ceil(c.left / 1000);
     node.style.setProperty('--left', (c.left / c.total).toFixed(4));
     node.classList.toggle('still', this.clockStill() && this.run.phase === 'play');
     if (secs === this.shownSecs) return;
     const was = this.shownSecs;
     this.shownSecs = secs;
+    if (secs % 10 === 0) this.clockCrowns();
     $('b', node).textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
     node.classList.toggle('low', c.left <= E.STRETCH_MS);
     if (was > secs && secs <= 10 && secs > 0) {
       bump(node, 1.18, 260);
       sound.tick?.(secs);
       buzz.go(8);
+    }
+  }
+
+  /** Crowns that go by the clock light up or go out, and their numbers follow, without drawing the shelf again. */
+  clockCrowns() {
+    const { run } = this;
+    for (const me of run.tiles) {
+      const node = this.tileNode(me.uid);
+      const def = TILE[me.id];
+      if (!node || me.grabbed || me.lent || me.off) continue;
+      const on = !!def.ready?.(me, run);
+      if (on && !node.classList.contains('ready')) bump(node, 1.25, 320);
+      node.classList.toggle('ready', on);
+      const badge = def.badge && $('.badge', node);
+      if (badge) badge.textContent = def.badge(me, run);
     }
   }
 
@@ -235,6 +284,7 @@ export class Play {
     v.combo = f.combo;
     v.grace = f.grace || E.graceSize(run);
     v.no = f.trayNo;
+    v.from = f.from || 0;
     v.max = f.trayMax;
     v.swaps = f.swaps;
     v.binned = !!f.binned && f.binned === f.trayNo; // he threw the Swap button away
@@ -296,7 +346,7 @@ export class Play {
 
   /** Lets the boosters with these ids jump, because now is a good time for them. */
   pointOut(ids) {
-    this.run.boosters.forEach((id, i) => { if (ids.includes(id)) $(`[data-booster="${i}"]`, this.node.shelf).classList.add('ready'); });
+    this.run.boosters.forEach((id, i) => { if (ids.includes(id) && E.canUse(this.run, i)) $(`[data-booster="${i}"]`, this.node.shelf).classList.add('ready'); });
   }
 
   /** The score the bar fills up to: twice the goal once the player keeps going. */
@@ -312,22 +362,32 @@ export class Play {
     n.bin.classList.toggle('gone', !!v.binned);
     n.left.textContent = v.left;
     n.score.dataset.goal = fmt(this.aimFor); // with the goal bar knocked off, the goal shows under the score
+    n.goal.textContent = fmt(this.aimFor);
+    n.goalbar.classList.toggle('twice', run.level.over);
+    const left = Math.max(0, v.max - v.no);
+    const all = v.max - v.from; // the trays of this set: against the clock they come back when they run out
+    const pip = (no, i) => `<i class="${no < v.no ? 'used' : no === v.no ? 'now' : ''}" style="--i:${i}"></i>`;
+    const pips = all <= 14 ? `<span class="pips">${Array.from({ length: all }, (_, i) => pip(v.from + i + 1, i)).join('')}</span>` : '';
     if (run.level.clock) {
-      // Against the clock: the time instead of the trays.
-      if (!$('.clock', n.trays)) n.trays.innerHTML = '<span class="clock" role="timer" aria-label="Time left"><b></b><i></i></span>';
       this.shownSecs = -1;
       this.paintClock();
-      n.goal.textContent = fmt(this.aimFor);
-      n.goalbar.classList.toggle('twice', run.level.over);
+      this.paintToll();
+      const toll = run.phase === 'play' ? `<small><i>then </i><b>−${fmt(E.setCost(run))}</b></small>` : '';
+      n.trays.innerHTML = !v.max ? '' : `<div class="count${left || !toll ? '' : ' last'}"><span>${left === 0 ? 'Last tray!' : `${left}<i> more</i> ${left === 1 ? 'tray' : 'trays'}`}</span>${pips}${toll}</div>`;
       return;
     }
-    const left = Math.max(0, v.max - v.no);
-    const pips = v.max <= 14 ? `<span class="pips">${Array.from({ length: v.max }, (_, i) => `<i class="${i + 1 < v.no ? 'used' : i + 1 === v.no ? 'now' : ''}"></i>`).join('')}</span>` : '';
     n.trays.innerHTML = !v.max ? '' : run.level.over && run.phase !== 'cleared'
       ? `<button class="candy go" data-do="cash"><span>Cash in</span>${left ? `<b>+${left}</b>${icon('coin')}` : ''}</button>`
       : `<span>${left === 0 ? 'Last tray!' : `${left} more ${left === 1 ? 'tray' : 'trays'}`}</span>${pips}`;
-    n.goal.textContent = fmt(this.aimFor);
-    n.goalbar.classList.toggle('twice', run.level.over);
+  }
+
+  /** Against the clock, on the last tray: the end of the goal bar that running out of trays will take is striped red. */
+  paintToll() {
+    const { run, view: v, node: n } = this;
+    const near = !!run.level.clock && run.phase === 'play' && v.max > 0 && v.no >= v.max;
+    const cost = near ? Math.min(v.score, E.setCost(run)) : 0;
+    n.toll.hidden = !cost;
+    n.toll.style.width = `${((cost / this.aimFor) * 100).toFixed(2)}%`;
   }
 
   setScore(score, animate = false) {
@@ -336,6 +396,7 @@ export class Play {
     const { node: n, aimFor } = this;
     n.fill.style.setProperty('--full', (clamp(score / aimFor, 0, 1) * 100).toFixed(1));
     n.goalbar.classList.toggle('done', score >= aimFor);
+    this.paintToll();
     const show = (x) => { const text = fmt(x); n.score.textContent = text; n.score.classList.toggle('long', text.length > 7); };
     cancelAnimationFrame(this.counting);
     if (!animate || from === score) { show(score); return; }
@@ -344,7 +405,7 @@ export class Play {
     const tick = (now) => {
       const p = clamp((now - t0) / 460, 0, 1);
       show(from + (score - from) * out(p));
-      if (p * 9 > beat) { sound.count(beat); beat++; }
+      if (p * 9 > beat) { sound.count(score < from ? 9 - beat : beat); beat++; }
       if (p < 1) this.counting = requestAnimationFrame(tick);
     };
     this.counting = requestAnimationFrame(tick);
@@ -379,7 +440,7 @@ export class Play {
   /** A tip that points down at the tray, or up at the shelf. */
   hint(text, up = false) {
     const { hint, rack, wrap } = this.node;
-    hint.textContent = text || '';
+    hint.innerHTML = text || '';
     hint.hidden = !text;
     hint.classList.toggle('up', up);
     const home = up ? wrap : rack;
@@ -877,11 +938,19 @@ export class Play {
     else for (const i of aim.spots) paint(i, '#fff', 0.07 + 0.13 * q);
   }
 
+  /** A block of the tray. One that has just left the bag for good is still there until the show takes it away. */
+  trayPiece(id) {
+    if (id == null) return null;
+    const piece = E.pieceOf(this.run, id) || this.known.get(id) || null;
+    this.known.set(id, piece);
+    return piece;
+  }
+
   traySize() {
     const n = Math.max(1, this.view.tray.length || 3);
     let [wide, tall] = [3.3, 3.3];
     for (const id of this.view.tray) {
-      const piece = id != null && E.pieceOf(this.run, id);
+      const piece = this.trayPiece(id);
       if (!piece) continue;
       wide = Math.max(wide, SHAPES[piece.shape].w);
       tall = Math.max(tall, SHAPES[piece.shape].h);
@@ -905,7 +974,7 @@ export class Play {
       if (id == null || this.drag?.slot === i || this.back?.slot === i) return;
       const p = (now - (v.born[i] || 0)) / 480;
       if (p <= 0) return;
-      const piece = E.pieceOf(run, id);
+      const piece = this.trayPiece(id);
       if (!piece) return;
       const shape = SHAPES[piece.shape];
       const k = spring(p);
@@ -914,7 +983,13 @@ export class Play {
       g.rotate((1 - k) * (i % 2 ? 0.7 : -0.7));
       g.scale(k, k);
       if (first >= 0 && i > first) { this.drawMystery(g, Math.min(slot, height) * 0.6); g.restore(); return; }
-      if (this.aim?.def.target === 'shape') { const q = 1 + 0.05 * Math.sin(now / 150 + i); g.scale(q, q); }
+      if (this.aim?.fed?.includes(i)) {
+        // On the menu: lit up, and shaking.
+        g.beginPath(); g.arc(0, 0, Math.min(slot, height) * 0.48, 0, Math.PI * 2);
+        g.fillStyle = 'rgba(255, 225, 74, .34)'; g.fill();
+        g.strokeStyle = '#ffe14a'; g.lineWidth = Math.max(2, size * 0.09); g.stroke();
+        g.translate(Math.sin(now / 17 + i) * size * 0.05, 0);
+      } else if (this.aim?.def.target === 'shape') { const q = 1 + 0.05 * Math.sin(now / 150 + i); g.scale(q, q); }
       // A block that fits nowhere is dimmed.
       if (run.phase === 'play' && !this.seq.busy && !this.hasRoom(shape)) g.globalAlpha = 0.36;
       const [x, y] = [(-shape.w * size) / 2, (-shape.h * size) / 2];
@@ -1145,8 +1220,13 @@ export class Play {
   ask(def, go, more = {}) {
     this.setAim({ def, go, spots: new Set(), cells: [], cell: -1, ok: true, ...more });
     this.hint('');
-    this.notice(`<span><b>${def.name}</b><small>${def.ask}</small></span><button class="candy blue small" data-do="cancelAim"><span>Cancel</span></button>`, def.target === 'shape');
+    this.prompt(def.name, def.ask, def.target === 'shape');
     this.wake();
+  }
+
+  /** What to point at, and a way out. */
+  prompt(name, text, needTray) {
+    this.notice(`<span><b>${name}</b><small>${text}</small></span><button class="candy blue small" data-do="cancelAim"><span>Cancel</span></button>`, needTray);
   }
 
   setAim(aim) {
@@ -1155,13 +1235,14 @@ export class Play {
     this.node.bin.classList.toggle('on', !!aim?.swap);
   }
 
-  /** The player pointed at a space on the board, or at a slot of the tray. */
+  /** The player pointed at a space on the board, or at a slot of the tray. What gets it may ask for one 'more'. */
   aimed(target) {
     const { aim } = this;
     this.setAim(null);
-    if (aim.go(target)) return;
+    const done = aim.go(target);
+    if (done === true) return;
     this.setAim(aim);
-    sound.deny();
+    if (!done) sound.deny();
   }
 
   /** The Swap button: the next block that is tapped gets traded. Pressing it again is a way out. */
@@ -1199,9 +1280,28 @@ export class Play {
     const def = BOOSTER[this.run.boosters[i]];
     const go = (target) => this.act(() => E.useBooster(this.run, i, target));
     if (def.target === 'none') { if (!go()) sound.deny(); return; }
+    if (def.id === 'monster') { this.feed(i, def); return; }
     if (def.id === 'eraser') stickerImage('rubber'); // ready to draw by the time a block is picked
     const spots = new Set(def.target === 'shape' ? [] : this.map.cells.filter((k) => E.canUse(this.run, i, k)));
     this.ask(def, go, { i, spots });
+  }
+
+  /** A Trash Monster wants two blocks. A tap offers one, or takes it back, and it eats as soon as it has them all. */
+  feed(i, def) {
+
+    const want = E.bites(this.run);
+    const fed = [];
+    const ask = want > 1 ? def.ask : 'Tap a block in your tray to feed it.';
+    this.ask({ ...def, ask }, (slot) => {
+      const at = fed.indexOf(slot);
+      if (at < 0 && !E.canErase(this.run, ...fed, slot)) return false;
+      if (at < 0) fed.push(slot); else fed.splice(at, 1);
+      if (fed.length === want) return this.act(() => E.useBooster(this.run, i, fed));
+      if (at < 0) sound.pick(); else sound.back();
+      buzz.go(8);
+      this.prompt(def.name, fed.length ? 'Yum! One more block.' : ask, true);
+      return 'more';
+    }, { fed });
   }
 
   cancelAim() {
@@ -1391,9 +1491,22 @@ export class Play {
       this.hint('');
       this.waves.push({ x: c, y: r, t0: performance.now(), power: 0.1 + n * 0.035 });
       for (const i of e.cells) this.fx.stars(...this.spot(i), 2, { power: 0.75, size: 10, colors: ['#fff', paintOf(e.color).hi], spread: this.css * 0.4 });
+      if (e.wish) this.wish(e);
       sound.place(n);
       buzz.go(12);
     });
+  }
+
+  /** A Wishing Star comes true: the block that landed on a star has an effect for good. */
+  wish(e) {
+    const node = this.crownNode('wishingstar');
+    if (node) bump(node, 1.3, 300);
+    const spots = e.cells.map((i) => this.spot(i));
+    const x = spots.reduce((s, p) => s + p[0], 0) / spots.length;
+    const top = Math.min(...spots.map((p) => p[1]));
+    for (const p of spots) this.fx.stars(...p, 4, { power: 1.1, colors: ['#fff', '#ffe14a'] });
+    this.fx.label(clamp(x, 60, innerWidth - 60), top - this.css * 0.7, `${EFFECT[e.effect].name}!`, { size: 24, colors: ['#fff', '#ffe58a'], life: 1.2, rise: 10 });
+    sound.level(1);
   }
 
   /** A tapped crown jumps. What it did follows in events of its own. */
@@ -1459,7 +1572,7 @@ export class Play {
     });
   }
 
-  /** A crown hands over a booster: an Emergency Kit's Hammer, or one from a Vending Machine. */
+  /** A crown hands over a booster: an Emergency Kit's Patch Kit, or one from a Vending Machine. */
   on_gift(e) {
     this.step(560, (fast) => {
       if (e.coins !== undefined) this.setCoins(e.coins);
@@ -1550,14 +1663,14 @@ export class Play {
     });
   }
 
-  /** A Snooze Button: one more tray, once a level. The next event adds it. */
+  /** A Snooze Button: 2 more trays, once a level, or once for every set of trays against the clock. The next event adds them. */
   on_snooze() {
     this.step(560, (fast) => {
       if (fast) return;
       const node = this.crownNode('snooze');
       if (node) bump(node, 1.35, 320);
       const [x, y] = this.center();
-      this.fx.boom(x, y, 'Snooze!', { sub: 'One more tray', color: '#1eb2ff', lite: '#a8ecff', size: Math.min(50, innerWidth / 7.6), life: 1.1 });
+      this.fx.boom(x, y, 'Snooze!', { sub: '2 more trays', color: '#1eb2ff', lite: '#a8ecff', size: Math.min(50, innerWidth / 7.6), life: 1.1 });
       sound.level(1);
     });
   }
@@ -1612,7 +1725,7 @@ export class Play {
       this.view.grace = e.grace;
       this.idleCall();
       this.paintFever();
-      if (!fast && had > 1) { const [x, y] = middle(this.node.call); this.fx.label(x, y, had >= FEVER && e.combo < FEVER ? 'Fever over' : 'Combo lost', { size: 22, colors: ['#d7deff', '#9fb0ea'], rise: -18 }); sound.back(); }
+      if (!fast && had > 1) { const [x, y] = middle(this.node.call); this.fx.label(x, y, had >= FEVER && e.combo < FEVER ? 'Fever over' : e.combo ? `Combo ${e.combo}` : 'Combo lost', { size: 22, colors: ['#d7deff', '#9fb0ea'], rise: -18 }); sound.back(); }
     });
   }
 
@@ -1806,15 +1919,29 @@ export class Play {
     this.step(210, (fast) => {
       const { view: v } = this;
       v.tray = [...e.tray];
-      v.no = e.no;
-      v.max = e.max;
+      this.count(e);
       v.left = this.run.level.deck.length;
       v.swaps = this.run.level.swaps;
       const now = performance.now();
       v.born = e.tray.map((id, i) => (fast || id == null ? 0 : now + i * 85));
       this.paintHud();
-      if (!fast) sound.deal();
+      if (fast) return;
+      sound.deal();
+      if (this.run.level.clock && e.no >= e.max) this.warnLast();
     });
+  }
+
+  /** Which tray this is, and how many there are, as an event says. */
+  count({ no, from = 0, max }) { Object.assign(this.view, { no, from, max }); }
+
+  /** Against the clock: the last tray before running out costs score. */
+  warnLast() {
+    const { trays } = this.node;
+    const [x, y] = middle(trays);
+    this.fx.label(x, y - 44, 'Last tray!', { size: 30, colors: ['#fff3b0', '#ff5a3c'], life: 1.4, rise: 18, wait: 0.12 });
+    bump(trays, 1.25, 420);
+    setTimeout(() => { if (!this.root.hidden) sound.deny(); }, 260);
+    buzz.go([20, 40, 20]);
   }
 
   on_swap(e) {
@@ -1980,13 +2107,18 @@ export class Play {
     });
   }
 
-  /** More trays, or (a Jackpot's price) fewer. */
+  /** More trays, or (a Jackpot's price) fewer. Against the clock each brings its 10 seconds along, or takes them. */
   on_trays(e) {
     this.step(420, (fast) => {
-      this.view.max = e.max;
-      this.paintHud();
-      if (fast) return;
       const n = e.n ?? 1;
+      this.count(e);
+      this.paintHud();
+      if (fast || !n) return;
+      if (e.left !== undefined) {
+        const [x, y] = middle(this.node.clock);
+        this.fx.label(x, y + 30, `${n > 0 ? '+' : '−'}${Math.abs(n) * 10} s`, { size: 24, colors: n > 0 ? ['#fff', '#a8ecff'] : ['#ffe3e7', '#ff8a9e'], life: 1.1, rise: -14 });
+        bump(this.node.clock, n > 0 ? 1.2 : 0.85, 360);
+      }
       const [x, y] = middle(this.node.trays);
       this.fx.label(x, y - 26, `${n > 0 ? '+' : '−'}${Math.abs(n)} ${Math.abs(n) === 1 ? 'tray' : 'trays'}`, { size: 28, colors: n > 0 ? ['#fff', '#a8ecff'] : ['#ffe3e7', '#ff8a9e'], life: 1.1 });
       if (n > 0) {
@@ -2217,12 +2349,12 @@ export class Play {
   on_erased(e) {
     this.step(560, (fast) => {
       const { view: v } = this;
+      const size = this.traySize() / this.dpr;
       v.tray[e.slot] = null;
       v.left = this.run.level.deck.length;
       this.paintHud();
       if (fast) return;
       const [x, y] = this.slotCenter(e.slot);
-      const size = this.traySize() / this.dpr;
       const shape = SHAPES[e.piece.shape];
       const art = square({ c: e.piece.color, g: e.piece.effect }, size * this.fx.dpr);
       const rubber = stickerImage('rubber');
@@ -2257,6 +2389,92 @@ export class Play {
     });
   }
 
+  /** The Trash Monster pops up with its lid open. The blocks jump into its mouth, it snaps at each one, chews and is gone. */
+  on_eaten(e) {
+    const count = e.slots.length;
+    this.step(1300 + 260 * (count - 1), (fast) => {
+      const { view: v, fx } = this;
+      const size = this.traySize() / this.dpr;
+      const food = e.slots.map((s, k) => {
+        const [x, y] = this.slotCenter(s);
+        const { shape, color, effect } = e.pieces[k];
+        return { x, y, shape: SHAPES[shape], color, art: square({ c: color, g: effect }, size * fx.dpr), leaves: 0.26 + k * 0.26, lands: 0.66 + k * 0.26 };
+      });
+      for (const s of e.slots) v.tray[s] = null;
+      v.left = this.run.level.deck.length;
+      this.paintHud();
+      if (fast) return;
+      const box = this.node.tray.getBoundingClientRect();
+      const u = Math.min(130, innerWidth * 0.32) / 567;                       // one pixel of its sheet
+      const [x, y] = [box.left + box.width / 2, box.top + box.height * 0.3];  // the middle of its mouth
+      const last = food[count - 1].lands;
+      const life = last + 0.74;
+      /** A block's way: from its slot up over the left of the mouth, where the lid is open, and down into it. */
+      const way = (f, p) => {
+        const mix = (from, over, to) => (1 - p) ** 2 * from + 2 * p * (1 - p) * over + p * p * to;
+        return [mix(f.x, x - 330 * u - Math.max(0, f.x - x) / 2, x - 30 * u), mix(f.y, y - 640 * u, y + 70 * u)];
+      };
+      const toss = (g, f, p, t) => {
+        const [fx0, fy0] = way(f, p);
+        const s = size * (1 - 0.55 * p);
+        g.save();
+        g.translate(fx0 + (p ? 0 : Math.sin(t * 70) * 1.2), fy0);              // it trembles until its turn comes
+        g.rotate(p * 2.6);
+        for (const [r, c] of f.shape.cells) g.drawImage(f.art, (c - f.shape.w / 2) * s, (r - f.shape.h / 2) * s, s, s);
+        g.restore();
+      };
+      const gaze = [0, 0];
+      let before = 0;
+      fx.add({
+        life,
+        draw(g, t) {
+          const left = food.filter((f) => t < f.lands);
+          const ways = left.map((f) => [f, clamp((t - f.leaves) / (f.lands - 0.05 - f.leaves), 0, 1)]);
+          const since = left.length === count ? -1 : t - food[count - left.length - 1].lands;  // the last bite was this long ago
+          const chew = left.length ? 0 : Math.max(0, 1 - since / 0.62);
+          const gone = clamp((t - life + 0.16) / 0.16, 0, 1);
+          const up = spring(clamp(t / 0.42, 0, 1)) * (1 - gone * gone);
+          // The lid is wide open for a block and slams on it, and at the end goes up and down as it chews.
+          const gape = left.length ? 42 * Math.min(since < 0 ? spring(clamp((t - 0.08) / 0.4, 0, 1)) : clamp((since - 0.05) / 0.09, 0, 1), clamp((left[0].lands - t) / 0.05, 0, 1))
+            : 15 * chew * Math.abs(Math.sin(since * 16));
+          const squash = since < 0 ? 0 : 0.15 * Math.exp(-since * 9) * Math.cos(since * 30) + 0.05 * chew * Math.cos(since * 32);
+          // Its eyes follow the next block, and roll while it chews.
+          let want = [26 * chew * Math.cos(since * 20), 26 * chew * Math.sin(since * 20)];
+          if (left.length) {
+            const a = (gape * Math.PI) / 180;
+            const [fx0, fy0] = way(...ways[0]);
+            const [dx, dy] = [(fx0 - x) / u - 267 + 266 * Math.cos(a) - 101 * Math.sin(a), (fy0 - y) / u - 39 + gape + 266 * Math.sin(a) + 101 * Math.cos(a)];
+            const far = Math.max(38, Math.hypot(dx, dy)) / 38;
+            want = [(dx * Math.cos(a) + dy * Math.sin(a)) / far, (dy * Math.cos(a) - dx * Math.sin(a)) / far];
+          }
+          const ease = 1 - Math.exp((before - t) * 24);
+          before = t;
+          gaze.forEach((n, i) => { gaze[i] += (want[i] - n) * ease; });
+
+          const page = g.getTransform();
+          g.save();
+          g.translate(x, y + 408 * u);                                         // it stands on the tray, and squashes down to it
+          g.rotate(left.length ? 0.04 * Math.sin(t * 20) : 0.05 * chew * Math.sin(since * 16));
+          g.scale(u * up * (1 + squash * 0.6), u * up * (1 - squash));
+          g.translate(0, -408);
+          trashMonster(g, gape, 14 * chew * Math.sin(since * 16), gaze, () => {
+            g.save();
+            g.setTransform(page);
+            for (const [f, p] of ways) if (p >= 0.5) toss(g, f, p, t);
+            g.restore();
+          });
+          g.restore();
+          for (const [f, p] of ways) if (p < 0.5) toss(g, f, p, t);
+        },
+      }, true);
+      const later = (s, fn) => setTimeout(() => { if (!this.root.hidden) fn(); }, s * 1000);
+      food.forEach((f) => later(f.lands, () => { fx.cubes(x - 30 * u, y + 10 * u, 26, f.color, 7, 0.9); sound.chomp(); buzz.go(18); }));
+      [0.2, 0.39, 0.59].forEach((s, n) => later(last + s, () => { sound.rattle(n); fx.cubes(x, y + 40 * u, 15, food[n % count].color, 3, 0.7); }));
+      later(last + 0.1, () => fx.label(x, y - 350 * u, 'Gone for good!', { size: 30, colors: ['#eaffd0', '#86ee78'], life: 1.15 }));
+      sound.grow();
+    });
+  }
+
   on_enchanted(e) {
     this.step(420, (fast) => {
       if (fast) return;
@@ -2271,7 +2489,7 @@ export class Play {
 
   /** The goal is reached. On the very last tray that is a Clutch, with its own words and sound. */
   on_hit(e) {
-    // A clutch: the goal on the last tray, or against the clock in the last ten seconds (the last tray's worth).
+    // A clutch: the goal on the last tray, or against the clock in the last ten seconds.
     const clutch = e.spare === 0;
     // Beating him: the lights come back first, the King's sticker after.
     const his = D.isHis(this.run);
@@ -2283,7 +2501,7 @@ export class Play {
       this.party = now + (clutch ? 3000 : 2600);
       this.view.board.forEach((cell, i) => { if (cell) this.start('hop', i, 520, { wait: (this.map.h - 1 - E.rowOf(i) + E.colOf(i)) * 42 }); });
       if (clutch) {
-        this.fx.boom(...this.center(), 'Clutch!', { sub: e.clock ? 'Goal with seconds to spare' : 'Goal on your last tray', color: '#ff3d7f', lite: '#ffd0e2', size: Math.min(70, innerWidth / 5.6), life: 1.7 });
+        this.fx.boom(...this.center(), 'Clutch!', { sub: e.left < 10000 ? 'Goal with seconds to spare' : 'Goal on your last tray', color: '#ff3d7f', lite: '#ffd0e2', size: Math.min(70, innerWidth / 5.6), life: 1.7 });
         this.fx.confetti(150);
         this.fx.flash(0.45);
         this.punch(10);
@@ -2352,18 +2570,73 @@ export class Play {
 
   // ============================================================ against the clock
 
-  /** Time comes or goes: an extra tray is 10 seconds. */
-  on_clock(e) {
-    this.step(e.n ? 420 : 0, (fast) => {
+  /** The panel set the clock. */
+  on_clock() {
+    this.step(0, () => {
       this.shownSecs = -1;
       this.paintClock();
-      if (fast || !e.n) return;
-      const node = $('.clock', this.node.trays) || this.node.trays;
-      const [x, y] = middle(node);
-      this.fx.label(x, y - 26, `${e.n > 0 ? '+' : '−'}${Math.abs(e.n) * 10}s`, { size: 28, colors: e.n > 0 ? ['#fff', '#a8ecff'] : ['#ffe3e7', '#ff8a9e'], life: 1.1 });
-      if (e.n > 0) { this.fx.stars(x, y, 10, { power: 1.2 }); sound.deal(); } else { this.fx.cubes(x, y, 30, 0, 6, 0.8); sound.back(); }
-      bump(node, e.n > 0 ? 1.25 : 0.8, 360);
     });
+  }
+
+  /**
+   * Out of trays: the score drops, and its red end breaks off the goal bar. Then every tray comes back, one pip at a
+   * time, and the crowns that go by a level's first or last trays start over. The clock stands still meanwhile.
+   */
+  on_newset(e) {
+    const all = e.max - e.from;
+    this.step(1350, (fast) => {
+      if (fast) { this.setScore(e.score); return; }
+      const { fx, node: n } = this;
+      fx.boom(...this.center(), 'Out of trays!', { sub: e.loss ? `−${fmt(e.loss)} points` : 'No points to lose yet', color: '#fb3b50', lite: '#ffd0d6', size: Math.min(48, innerWidth / 8), life: 1.45 });
+      this.punch(8);
+      buzz.go([40, 40, 80]);
+      sound.lose();
+      if (!e.loss) return;
+      fx.flash(0.28, '#ff3b50');
+      setTimeout(() => {
+        if (this.root.hidden) return;
+        this.dropToll();
+        const [x, y] = middle(n.score);
+        fx.label(x, y + 34, `−${fmt(e.loss)}`, { size: 38, colors: ['#ffe3e7', '#ff4a60'], life: 1.5, rise: -30 });
+        this.setScore(e.score, true);
+        sound.smash();
+      }, 420);
+    });
+    this.step(all * 70 + 520, (fast) => {
+      this.count(e);
+      this.paintHud();
+      this.paintShelf();
+      if (fast) return;
+      const { fx, node: n } = this;
+      const [x, y] = middle(n.trays);
+      $('.count', n.trays)?.classList.add('fill');
+      for (let i = 0; i < all; i++) setTimeout(() => { if (!this.root.hidden) sound.square(i); }, i * 70);
+      bump(n.trays, 1.3, 460);
+      fx.stars(x, y, 14, { power: 1.4 });
+      if (PIC.trayplus) fx.pic(x, y - 72, PIC.trayplus, { height: 50, life: 1.2 });
+      fx.label(x, y - 34, `${all} new trays!`, { size: 30, colors: ['#fff', '#a8ecff'], life: 1.4, rise: 14 });
+      for (const uid of e.uids) {
+        const node = this.tileNode(uid);
+        if (!node) continue;
+        bump(node, 1.35, 360);
+        fx.stars(...middle(node), 7, { power: 1.1, colors: ['#fff', '#ffe14a'] });
+      }
+    });
+  }
+
+  /** The red end of the goal bar breaks off and falls. */
+  dropToll() {
+    const { toll } = this.node;
+    const box = toll.getBoundingClientRect();
+    toll.hidden = true;
+    if (!(box.width > 1) || calm()) return;
+    const bit = document.createElement('i');
+    bit.className = 'tollbit';
+    Object.assign(bit.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
+    document.body.append(bit);
+    move(bit, [{ transform: 'none' }, { transform: 'translate(6px, -14px) rotate(8deg)', offset: 0.18 }, { transform: `translate(26px, ${innerHeight * 0.55}px) rotate(115deg)`, opacity: 0.2 }], { duration: 900, easing: 'cubic-bezier(.45, 0, .85, .6)', fill: 'forwards' });
+    setTimeout(() => bit.remove(), 920);
+    this.fx.cubes(box.right, box.top + box.height / 2, 24, 0, 9, 0.8);
   }
 
   /** The last 30 seconds: the clock goes red, and the champion's music hurries. */
@@ -2373,9 +2646,9 @@ export class Play {
       this.paintClock();
       C.sync(this);
       if (fast) return;
-      const node = $('.clock', this.node.trays) || this.node.trays;
+      const node = this.node.clock;
       const [x, y] = middle(node);
-      this.fx.label(x, y - 34, '30 seconds!', { size: 26, colors: ['#fff3b0', '#ff5a3c'], life: 1.4, rise: 20 });
+      this.fx.label(x, y + 34, '30 seconds!', { size: 28, colors: ['#fff3b0', '#ff5a3c'], life: 1.5, rise: -18 });
       bump(node, 1.3, 420);
       sound.deny();
       buzz.go([20, 40, 20]);
@@ -2392,8 +2665,8 @@ export class Play {
   }
 
   /**
-   * Stuck against the clock: the board shakes loose and every square tumbles off it, for a tenth of the goal. Stuck
-   * this early in the Prototype, he pretends it's over first.
+   * Stuck against the clock: the board shakes loose and every square tumbles off it, for a twentieth of the goal.
+   * Stuck this early in the Prototype, he pretends it's over first.
    */
   on_jam(e) {
     if (e.fake) D.fakeOver(this);
@@ -2508,6 +2781,13 @@ export class Play {
   /** One tip at a time during the very first level. */
   coach() {
     const { run } = this;
+    const f = run.level;
+    // The last fight has a rule of its own. It is said as the fight starts, until the first block is placed.
+    if (f.clock && run.phase === 'play' && !this.aim && f.trayNo === 1 && f.tray.every((id) => id != null)) {
+      const { cost, trays } = E.fightRules(run);
+      this.hint(`Out of trays? You lose <b>${fmt(cost)}</b>, then get ${trays} new ones!`);
+      return;
+    }
     if (meta.seen.coach || run.stage > 1 || run.round > 0 || run.phase !== 'play' || this.aim) return;
     const { placed } = run.stats;
     const { clears, swaps } = run.level;

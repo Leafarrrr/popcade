@@ -130,8 +130,8 @@ const FIGHTS = [
   { key: 'final', boss: FINAL_BOSS.id, name: FINAL_BOSS.name, at: [LAST_STAGE * 2, 2] },
 ];
 
-/** The champion's music the panel is playing, if any, and how: angry, or a key up as on the last tray. */
-const listen = { id: null, angry: false, last: false };
+/** The boss music the panel is playing, if any, and whether it hurries, as in the last 30 seconds. */
+const listen = { id: null, last: false };
 
 const attr = (text) => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 
@@ -179,9 +179,8 @@ function panel(app) {
     </div>
     <h3 data-px="- BOSS MUSIC -" data-size="2.5" data-color="#ffd23a"></h3>
     <div class="tm-list">
-      ${CHAMPS.map((c) => row('tune', c.id, c.name.toUpperCase(), listen.id === c.id, listen.id === c.id ? 'STOP' : 'PLAY')).join('')}
-      ${row('mood', 'angry', 'ANGRY', listen.angry)}
-      ${row('mood', 'last', 'LAST TRAY', listen.last)}
+      ${[...CHAMPS, { id: 'demo', name: 'Him' }].map((c) => row('tune', c.id, c.name.toUpperCase(), listen.id === c.id, listen.id === c.id ? 'STOP' : 'PLAY')).join('')}
+      ${row('hurry', '', 'LAST 30 SECONDS', listen.last)}
     </div>
     <h3 data-px="- TEST RUNS -" data-size="2.5" data-color="#ffd23a"></h3>
     <div class="tm-list">
@@ -267,17 +266,16 @@ function panel(app) {
         sound.tap();
       } else {
         listen.id = id;
-        music.play(id, { rage: listen.angry });
+        music.play(id);
         music.last(listen.last);
         if (!(meta.settings?.music > 0)) toast('Music is turned off in the settings.');
         keepAnEar(app);
       }
       panel(app);
     },
-    mood: (key) => {
-      listen[key] = !listen[key];
-      if (listen.id && key === 'angry') music.rage(listen.angry);
-      if (listen.id && key === 'last') music.last(listen.last);
+    hurry: () => {
+      listen.last = !listen.last;
+      if (listen.id) music.last(listen.last);
       sound.tap();
       panel(app);
     },
@@ -289,14 +287,16 @@ function panel(app) {
   list.scrollTop = was;
 }
 
-/** The panel's music stops. If a champion's fight is on the screen, its own music comes back. */
+/** The panel's music stops. If a fight with music of its own is on the screen, that comes back. */
 function hush(app) {
   if (!listen.id) return;
   listen.id = null;
   music.last(false);
   music.stop();
   const { play, run } = app;
-  if (play?.cv && !play.root.hidden && run?.phase === 'play') music.play(play.cv.id, { rage: !!play.cv.rage });
+  if (!play || play.root.hidden || run?.phase !== 'play') return;
+  if (play.cv) music.play(play.cv.id, { rage: !!play.cv.rage, again: true });
+  else if (D.isHis(run) && !run.level.hit) music.play('demo', { again: true });
 }
 
 /** However the panel is left, its music stops with it. */
@@ -372,11 +372,11 @@ function menu(app) {
   paintAll(paper);
 }
 
-/** His other tricks, one press each, and two for the clock. */
+/** His other tricks, one press each, and three for the clock and the trays. */
 const TRICKS = [
   ['moveit', 'MOVE A BLOCK'], ['rewind', 'REWIND'], ['crowns', 'GRAB A CROWN'], ['nobin', 'THROW SWAP AWAY'], ['player2', 'PLAYER 2'],
   ['hold', 'HOLD THE TRAY'], ['slam', 'SLAM'], ['trayswap', 'SWAP A TRAY BLOCK'], ['threed', '3D ON/OFF'], ['act', 'NEXT ACT'],
-  ['time', 'NEARLY OUT OF TIME'],
+  ['trays', 'TO THE LAST TRAY'], ['time', 'NEARLY OUT OF TIME'],
 ];
 
 function cheat(app, what) {

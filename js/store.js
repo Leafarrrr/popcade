@@ -1,6 +1,6 @@
 // What is kept on the phone: the run in progress, records, unlocks and settings.
 import { fromEight, openTo } from './content.js';
-import { fitCrowns, fitRun, isValidSave } from './engine.js';
+import { fitCrowns, fitRun, fitTrays, isValidSave } from './engine.js';
 import { MAP, MAPS } from './maps.js';
 
 const PREFIX = 'popcade.';
@@ -96,9 +96,10 @@ export function loadRun(slot) {
   if (!isValidSave(run)) return null;
   // Bullseye and Smiley were taken out in 2.7.1. Both were 8 by 8, so a run on one goes on, on the Classic board.
   if (!MAP[run.map]) run.map = 'classic';
-  // Before 2.13 runs were 7 stages long, and crowns that grow for good had no cap.
-  const stages = fitRun(run);
-  if (fitCrowns(run) || stages) write(slot, run);
+  // Before 2.13 runs were 7 stages long, and crowns that grow for good had no cap. Before 2.14 the last fight's trays
+  // never ran out.
+  const fits = [fitRun(run), fitTrays(run), fitCrowns(run)];
+  if (fits.some(Boolean)) write(slot, run);
   return run;
 }
 export const saveRun = (slot, run) => write(slot, run);

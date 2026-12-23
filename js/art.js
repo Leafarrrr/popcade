@@ -47,10 +47,10 @@ export const picsReady = loadPic(['coin', 'icons/coin']);
 picsReady.then(() => Promise.all(Object.entries({ trayplus: 'icons/trayplus', sweep: 'titles/sweep', combo: 'titles/combo' }).map(loadPic)));
 
 /**
- * The champions' painted props (img/props, sheets 63 and 64): guards, a cage, a cat asleep… They start
- * loading after the coin, so they are there by the first fight.
+ * The champions' painted props (img/props, sheets 63 and 64): guards, a cage, a cat asleep… And the parts of the
+ * Trash Monster (sheet 75), so it can chew. They start loading after the coin, so they are there by the first fight.
  */
-const PROPS = 'ball boots cage car chute coffee cone door guard heart hook light march mouse nap oneway paw reel splatblue splatred stretch swipe sword valentine';
+const PROPS = 'ball boots cage car chute coffee cone door guard heart hook light march monstercan monsterfront monsterlid mouse nap oneway paw reel splatblue splatred stretch swipe sword valentine';
 const props = {};
 /** A prop's picture once it has loaded. Null until then, and the old drawing stands in for it. */
 export function prop(id) {
