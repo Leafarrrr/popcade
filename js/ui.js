@@ -115,19 +115,37 @@ export function fitCover() {
 }
 window.addEventListener('resize', () => { if (!cover.hidden) fitCover(); });
 export const coverOpen = () => !cover.hidden;
-export function closeCover() { cover.hidden = true; cover.innerHTML = ''; cover.className = ''; cover.onclick = null; }
+/** `soft`: its color fades away over what is under it, instead of being gone at once. */
+export function closeCover(soft = false) {
+  if (soft && !cover.hidden) {
+    const veil = document.createElement('i');
+    veil.className = 'veil';
+    veil.style.backgroundImage = getComputedStyle(cover).backgroundImage;
+    cover.after(veil);
+    move(veil, [{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'ease-out', fill: 'forwards' });
+    setTimeout(() => veil.remove(), 220);
+  }
+  cover.hidden = true;
+  cover.innerHTML = '';
+  cover.className = '';
+  cover.onclick = null;
+}
 
 // ---------------------------------------------------------------- short messages
 
 let toastTimer = 0;
 let toastAt = 0;
-/** A short message at the bottom. `action`: { label, run } adds a button. */
-export function toast(html, ms = 2400, action = null) {
+/**
+ * A short message at the bottom. `action`: { label, run } adds a button. `over`: something it may cover, instead of being
+ * in its usual place.
+ */
+export function toast(html, ms = 2400, action = null, over = null) {
   const node = $('#toast');
   node.innerHTML = html + (action ? `<button class="candy go small"><span>${action.label}</span></button>` : '');
+  node.style.cssText = over ? `top:${over.getBoundingClientRect().bottom - 3 - node.offsetHeight}px;bottom:auto` : '';
   node.classList.add('on');
   node.classList.toggle('asks', !!action);
-  node.classList.toggle('high', /win|sour|runover|settings/.test(cover.className)); // the buttons are further down there
+  node.classList.toggle('high', /won|deal|ready|sour|runover|settings/.test(cover.className)); // the buttons are further down there
   if (action) $('button', node).onclick = () => { node.classList.remove('on', 'asks'); action.run(); };
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => node.classList.remove('on', 'asks'), ms);

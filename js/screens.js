@@ -905,50 +905,43 @@ export function achievements(back = () => {}) {
   if (fresh.size) { meta.fresh = []; saveMeta(); markFeats(); }
 }
 
-/** A banner from the top for an achievement just earned. `done` runs once it has gone. */
+/** A banner from the top, until its time is over or it is tapped. `done` runs once it has gone. */
+function popBanner(cls, html, done, ms = 3300) {
+  const node = document.createElement('button');
+  node.className = `featpop ${cls}`;
+  node.type = 'button';
+  node.setAttribute('aria-live', 'polite');
+  node.innerHTML = html;
+  document.body.append(node);
+  sound.achieve();
+  buzz.go([12, 40, 18]);
+  let gone = false;
+  const close = () => {
+    if (gone) return;
+    gone = true;
+    node.classList.add('out');
+    setTimeout(() => { node.remove(); done(); }, calm() ? 0 : 320);
+  };
+  node.addEventListener('click', close);
+  setTimeout(close, ms);
+  return node;
+}
+/** For an achievement just earned. */
 export function featBanner(id, done = () => {}) {
   const f = FEAT[id];
   if (!f) { done(); return; }
-  const node = document.createElement('button');
-  node.className = 'featpop';
-  node.type = 'button';
-  node.setAttribute('aria-live', 'polite');
-  node.innerHTML = `${badge(f)}<span class="what"><small>Achievement!</small><b>${f.name}</b><em>${f.text}</em></span>`;
-  fillBadges(node);
-  document.body.append(node);
-  sound.achieve();
-  buzz.go([12, 40, 18]);
-  let gone = false;
-  const close = () => {
-    if (gone) return;
-    gone = true;
-    node.classList.add('out');
-    setTimeout(() => { node.remove(); done(); }, calm() ? 0 : 320);
-  };
-  node.addEventListener('click', close);
-  setTimeout(close, 3300);
+  fillBadges(popBanner('', `${badge(f)}<span class="what"><small>Achievement!</small><b>${f.name}</b><em>${f.text}</em></span>`, done));
 }
-
-/** A banner from the top for a crown just opened, like an achievement's. `done` runs once it has gone. */
+/** For a crown just opened. */
 export function crownBanner(id, done = () => {}) {
   const d = G.CROWNS[id];
   if (!d) { done(); return; }
-  const node = document.createElement('button');
-  node.className = 'featpop crownpop';
-  node.type = 'button';
-  node.setAttribute('aria-live', 'polite');
   const why = d.boss ? `It can turn up in the shop now, and it waits there after every win over ${d.hidden ? 'him' : G.FIGHTS[d.boss].name}.` : 'It can turn up in the shop now.';
-  node.innerHTML = `<span class="award">${chip(id)}</span><span class="what"><small>Crown unlocked!</small><b>${d.name}</b><em>${why}</em></span>`;
-  document.body.append(node);
-  sound.achieve();
-  buzz.go([12, 40, 18]);
-  let gone = false;
-  const close = () => {
-    if (gone) return;
-    gone = true;
-    node.classList.add('out');
-    setTimeout(() => { node.remove(); done(); }, calm() ? 0 : 320);
-  };
-  node.addEventListener('click', close);
-  setTimeout(close, 3600);
+  popBanner('crownpop', `<span class="award">${chip(id)}</span><span class="what"><small>Crown unlocked!</small><b>${d.name}</b><em>${why}</em></span>`, done, 3600);
+}
+/** For a map just opened. */
+export function mapBanner(id, done = () => {}) {
+  const map = G.MAP[id];
+  if (!map) { done(); return; }
+  $('.award', popBanner('mappop', `<span class="award"></span><span class="what"><small>New map!</small><b>${map.name}</b><em>It is ready to play.</em></span>`, done)).append(mapCanvas(map, 54, 54));
 }

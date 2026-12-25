@@ -87,8 +87,8 @@ const app = {
     const lost = ['lost', 'quit'].includes(run.fight?.phase); // nothing to come back to
     if (run.daily && (lost || run.won)) finishDaily(run);
     if (lost) dropRun(slot); else saveRun(slot, run);
-    // At the end of a run its own banner says so.
-    if (opened.length && !lost && !hasWon(run)) setTimeout(() => toast(`<b>New map!</b>${opened[0].name} is ready to play.`, 3400), 1500);
+    // At the end of a run its own screen says so.
+    if (!lost && !hasWon(run)) got.unshift(...opened.map(({ id }) => `map:${id}`));
     // A move is saved before the board starts showing it: wait a moment, so the banner waits for the show.
     if (got.length) setTimeout(() => this.cheer(got));
   },
@@ -115,7 +115,8 @@ const app = {
     this.cheerBusy = true;
     const id = this.cheering.shift();
     const next = () => { this.cheerBusy = false; this.cheer(); };
-    if (id.startsWith('crown:')) S.crownBanner(id.slice(6), next);
+    if (id.startsWith('map:')) S.mapBanner(id.slice(4), next);
+    else if (id.startsWith('crown:')) S.crownBanner(id.slice(6), next);
     else S.featBanner(id, next);
   },
 
@@ -187,7 +188,8 @@ const app = {
       this.show('shop');
       this.mood('shop');
       shop.enter(run);
-      return () => shop.begin();
+      shop.begin();
+      return null;
     }
     if (run.gift) {
       this.show('');
@@ -464,7 +466,7 @@ function wirePhone() {
   let fitting = 0;
   const refit = () => {
     cancelAnimationFrame(fitting);
-    fitting = requestAnimationFrame(() => { app.fx.refit(); play.refit(); title.refit(); });
+    fitting = requestAnimationFrame(() => { app.fx.refit(); play.refit(); title.refit(); shop.refit(); });
   };
   window.addEventListener('resize', refit);
   if (window.ResizeObserver) {

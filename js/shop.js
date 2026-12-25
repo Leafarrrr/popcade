@@ -5,7 +5,7 @@ import { FIGHTS } from './bosses.js';
 import { CROWNS, stateOf } from './crowns.js';
 import { calm, coinArt, rnd } from './fx.js';
 import { BOOSTER, PACK_SIZE, PATTERN, POWER, packName, packText, powerText } from './goods.js';
-import { CHEVRON, COIN, PIP, ROUND, boosterArt, boosterTag, buildTag, colorsOf, fillShelf, friends, nameTag, packArt, sparkles, sticker, tag, tagsOf, words } from './look.js';
+import { CHEVRON, COIN, PIP, ROUND, boosterArt, boosterTag, buildTag, colorsOf, fillShelf, friends, nameTag, packArt, refill, sparkles, sticker, tag, tagsOf, words } from './look.js';
 import * as M from './market.js';
 import { patternText } from './cards.js';
 import { PAINT } from './art.js';
@@ -13,8 +13,11 @@ import { buzz, sound } from './sound.js';
 import { $, $$, bump, fmt, icon, middle, move, plural, toast, wire } from './ui.js';
 
 const SHAKY = [0, -9, 8, -6, 4, 0].map((x) => ({ transform: `translateX(${x}px)` }));
+const RAISED = 'translateY(-9px) scale(1.06)'; // how a thing that is picked stands on its shelf: what it does next starts there
+const FREE = '<span class="tag free">Free</span>';
 /** What the little label on a card that is no crown says, and the colors behind its picture. */
 const CARD = { pattern: ['Pattern', () => '--a:#ffe08a;--b:#f57a12'], booster: ['Booster', colorsOf] };
+const nameOf = ({ kind, id }) => ({ crown: CROWNS, pattern: PATTERN, booster: BOOSTER })[kind][id].name;
 
 /**
  * A rounded box set `inset` in from a W by H box, with corner radius `r`, and a round notch in each side: a circle of
@@ -30,7 +33,8 @@ function notched(W, H, inset, r, n, cy) {
 /** The Blockprint's frame, drawn to its size: a rim round a notched box, a lip under it and a dashed line inside. */
 function drawTicket(node) {
   const [W, H] = [node.offsetWidth, node.offsetHeight];
-  if (!W || !H) return;
+  if (!W || !H || node.drawn === `${W} ${H}`) return;
+  node.drawn = `${W} ${H}`;
   const cy = H / 2 + 0.4;
   const rim = notched(W, H, 0, 15, 11.8, cy);
   const ink = '#14184a';
@@ -41,6 +45,7 @@ function drawTicket(node) {
   face.style.webkitClipPath = clip;
   $('.dash', node).innerHTML = `<path d="${notched(W, H, 7.2, 7.5, 17, cy)}" fill="none" stroke="#c4842a" stroke-width="1.9" stroke-linecap="round" stroke-dasharray="4.1 5.7"/>`;
   const name = $('b', node);
+  name.style.fontSize = '';
   const room = W - 26;
   if (name.offsetWidth > room) name.style.fontSize = `${(parseFloat(getComputedStyle(name).fontSize) * room) / name.offsetWidth}px`;
 }
@@ -58,13 +63,14 @@ export class Shop {
     sign.insertAdjacentHTML('beforeend', `<span class="pip r">${PIP}</span><i class="glint"><i></i></i><i class="spark"></i>`);
     this.root.insertAdjacentHTML('afterbegin', sparkles(14, 21));
     this.token = 0;
+    this.ready = 0;
     wire(this.root, {
       look: (node) => this.look(node.dataset.arg),
       buy: () => this.buy(),
       sell: () => this.sell(),
       hold: () => this.hold(),
       reroll: (node) => this.reroll(node),
-      next: () => { if (!this.busy) this.app.leaveShop(); },
+      next: () => { if (!this.busy && performance.now() > this.ready) this.app.leaveShop(); },
       pause: () => { if (!this.busy) { this.look(null); this.app.pause(); } },
       mine: () => { if (!this.busy) { this.look(null); this.app.mine(); } },
     });
@@ -78,24 +84,36 @@ export class Shop {
     });
   }
 
-  /** Shows the shop as the run has it. `begin` lets everything drop in, once the screen can be seen. */
+  /** Shows the shop as the run has it. */
   enter(run) {
     this.run = run;
     this.picked = null;
     this.prices = null;
     this.busy = false;
     this.root.hidden = false;
+    for (const row of [this.node.shelf, this.node.offers, this.node.extras]) row.innerHTML = '';
     this.paint();
   }
+  /**
+   * Everything drops in. This starts behind the curtain, so nothing is seen standing there before it does. Cards that wait
+   * to be picked, like the crown a boss leaves behind, come first: until then the shop is empty.
+   */
   begin() {
-    if (this.root.hidden) return;
-    if (this.run.gift) this.gift(); else this.arrive();
+    const waits = !!this.run.gift;
+    this.root.classList.toggle('waits', waits);
+    if (waits) this.gift(); else this.arrive();
   }
   /** Another screen is taking over. */
   leave() {
     this.token++;
     this.busy = false;
     this.root.hidden = true;
+    this.root.classList.remove('waits');
+  }
+  /** The screen has another size now. */
+  refit() {
+    const ticket = !this.root.hidden && $('.ticket', this.node.extras);
+    if (ticket) drawTicket(ticket);
   }
 
   // ============================================================ the shelves
@@ -103,7 +121,7 @@ export class Shop {
   paint() {
     const { run, node: n } = this;
     const { shop, ticket } = run;
-    const poor = (price) => run.coins < price;
+    const costs = (price) => tag(price, run.coins < price);
     n.coins.innerHTML = `${COIN}${run.coins}`;
     n.coins.setAttribute('aria-label', plural(run.coins, 'coin'));
     const next = run.fights[run.n + 1];
@@ -112,23 +130,43 @@ export class Shop {
     $('small', n.ahead).textContent = foe.boss ? 'Boss' : 'Next';
     n.ahead.classList.toggle('tough', !!foe.boss);
     n.ahead.setAttribute('aria-label', `Pause. Next is ${foe.name}, ${next.at}`);
-    fillShelf(n.shelf, run);
+    fillShelf(n.shelf, run, '', true);
 
     const cost = M.rerollPrice(run);
     n.offers.dataset.n = shop.offers.length;
-    n.offers.innerHTML = `${shop.offers.map((o, k) => this.offer(o, k, poor(o.price))).join('')}<div class="reroll"><button class="candy ${poor(cost) ? 'off' : ''}" data-do="reroll" data-quiet aria-label="New cards for ${plural(cost, 'coin')}">${ROUND}<small>Reroll</small></button>${cost ? tag(cost, poor(cost)) : '<span class="tag free">Free</span>'}</div>`;
+    const fresh = this.fill(n.offers, [
+      ...shop.offers.map((o, k) => ({ html: this.offer(o, k), price: costs(o.price), says: `${nameOf(o)}, ${plural(o.price, 'coin')}` })),
+      { html: `<div class="reroll"><button class="candy" data-do="reroll" data-quiet>${ROUND}<small>Reroll</small></button></div>`, price: cost ? costs(cost) : FREE, says: `New cards for ${plural(cost, 'coin')}` },
+    ]);
+    $('.reroll .candy', n.offers).classList.toggle('off', run.coins < cost);
     // Patterns are drawn on canvases, which go in once the card is there.
-    shop.offers.forEach((o, k) => { if (o.kind === 'pattern') $(`.item[data-arg="card:${k}"] .art`, n.offers).append(patternCanvas(o.id, 70)); });
+    shop.offers.forEach((o, k) => { const node = n.offers.children[k]; if (o.kind === 'pattern' && fresh.includes(node)) $('.art', node).append(patternCanvas(o.id, 70)); });
 
     const price = ticket ? M.powerPrice(run) : 0;
     // A new one comes after each boss, but there is no shop after the last fight.
     const more = run.fights.slice(run.n + 1, -1).some(({ id }) => FIGHTS[id].boss);
-    const power = !ticket || ticket.sold ? `<div class="gone">${more ? 'New Blockprint<br>after a boss' : 'That was<br>the last one!'}</div>` : `<button class="item" data-do="look" data-arg="power" aria-label="Blockprint: ${POWER[ticket.id].name}, ${price} coins"><span class="ticket"><svg class="frame" aria-hidden="true"></svg><span class="face"><svg class="dash" aria-hidden="true"></svg><small>Blockprint</small><span class="art"><img class="sticker" src="img/powers/${ticket.id}.webp" alt="" draggable="false"></span><b>${POWER[ticket.id].name}</b><i class="tw s1"></i><i class="tw s2"></i><i class="tw s3"></i><i class="sheen"></i></span></span>${tag(price, poor(price))}</button>`;
-    n.extras.innerHTML = power + shop.packs.map((p, k) => `<button class="item ${p.sold ? 'sold' : ''}" data-do="look" data-arg="pack:${k}" aria-label="${packName(p.id, p.size)}, ${p.price} coins"><span class="sway" style="--d:${-0.5 - k * 0.9}s"><span class="pack">${packArt(p.id, p.size)}</span></span>${tag(p.price, poor(p.price))}</button>`).join('');
-    const node = $('.ticket', n.extras);
-    if (node) drawTicket(node);
+    const power = !ticket || ticket.sold ? { html: `<div class="gone">${more ? 'New Blockprint<br>after a boss' : 'That was<br>the last one!'}</div>` } : { html: `<button class="item" data-do="look" data-arg="power"><span class="ticket"><svg class="frame" aria-hidden="true"></svg><span class="face"><svg class="dash" aria-hidden="true"></svg><small>Blockprint</small><span class="art"><img class="sticker" src="img/powers/${ticket.id}.webp" alt="" draggable="false"></span><b>${POWER[ticket.id].name}</b><i class="tw s1"></i><i class="tw s2"></i><i class="tw s3"></i><i class="sheen"></i></span></span></button>`, price: costs(price), says: `Blockprint: ${POWER[ticket.id].name}, ${plural(price, 'coin')}` };
+    this.fill(n.extras, [power, ...shop.packs.map((p, k) => ({ html: `<button class="item ${p.sold ? 'sold' : ''}" data-do="look" data-arg="pack:${k}"><span class="sway" style="--d:${-0.5 - k * 0.9}s"><span class="pack">${packArt(p.id, p.size)}</span></span></button>`, price: costs(p.price), says: `${packName(p.id, p.size)}, ${plural(p.price, 'coin')}` }))]);
+    this.refit();
     this.paintDeck();
     this.bargains();
+  }
+  /**
+   * Fills a row with things: `{ html, price, says }`, where `price` is a tag. What is there already stays, with its pictures,
+   * its swaying and a drop that isn't over yet: only its price changes. Gives back what is new.
+   */
+  fill(row, things) {
+    const fresh = refill(row, things.map(({ html }) => html));
+    things.forEach(({ price, says }, k) => {
+      const node = row.children[k];
+      if (!price) return;
+      (node.matches('button') ? node : $('button', node)).setAttribute('aria-label', says);
+      if (node.price === price) return;
+      node.price = price;
+      $('.tag', node)?.remove();
+      node.insertAdjacentHTML('beforeend', price);
+    });
+    return fresh;
   }
 
   /** Price tags that went down since the last look hop, one after another: that is what a Coupon Book does to this shop. */
@@ -148,12 +186,11 @@ export class Shop {
   soon(ms, fn) { const { token } = this; setTimeout(() => { if (token === this.token && !this.root.hidden) fn(); }, ms); }
 
   /** One card on the top shelf: a crown, or now and then a pattern or a booster. */
-  offer(o, k, short) {
-    const { name } = this.describe(`card:${k}`);
+  offer(o, k) {
     const crown = o.kind === 'crown';
     const [label, colors] = crown ? [buildTag(CROWNS[o.id].build), colorsOf(o.id)] : [`<i class="what">${CARD[o.kind][0]}</i>`, CARD[o.kind][1](o.id)];
     const pic = crown ? sticker(o.id) : o.kind === 'booster' ? boosterArt(o.id) : '';
-    return `<button class="item ${o.sold ? 'sold' : ''}" data-do="look" data-arg="card:${k}" aria-label="${name}, ${plural(o.price, 'coin')}"><span class="sway" style="--d:${-k * 0.8}s"><span class="card ${crown ? `t${CROWNS[o.id].rar}` : `c-${o.kind}`}" style="${colors}">${o.held ? '<i class="kept">Held</i>' : ''}<span class="face">${label}<span class="art${crown ? '' : ` fit ${o.kind}`}">${pic}</span>${nameTag(name)}</span></span></span>${tag(o.price, short)}</button>`;
+    return `<button class="item ${o.sold ? 'sold' : ''}" data-do="look" data-arg="card:${k}"><span class="sway" style="--d:${-k * 0.8}s"><span class="card ${crown ? `t${CROWNS[o.id].rar}` : `c-${o.kind}`}" style="${colors}">${o.held ? '<i class="kept">Held</i>' : ''}<span class="face">${label}<span class="art${crown ? '' : ` fit ${o.kind}`}">${pic}</span>${nameTag(nameOf(o))}</span></span></span></button>`;
   }
 
   paintDeck() {
@@ -163,7 +200,7 @@ export class Shop {
     const it = picked && this.describe(picked);
     if (!it) {
       const foe = FIGHTS[run.fights[run.n + 1].id];
-      deck.innerHTML = `<div class="idle"><p>${run.coins < 3 ? 'All spent! Ready for the next one?' : `${this.app.known.shop ? '' : 'Spend your coins here!<br>'}Tap an item to see what it does`}</p><div class="nav"><button class="candy blue knob" data-do="mine" aria-label="Your run"><img src="img/icons/backpack.webp" alt=""></button><button class="candy go big" data-do="next"><span>${foe.last ? 'Last fight' : foe.boss ? 'Boss fight' : 'Next level'}</span>${CHEVRON}</button></div></div>`;
+      refill(deck, [`<div class="idle"><p>${run.coins < 3 ? 'All spent! Ready for the next one?' : `${this.app.known.shop ? '' : 'Spend your coins here!<br>'}Tap an item to see what it does`}</p><div class="nav"><button class="candy blue knob" data-do="mine" aria-label="Your run"><img src="img/icons/backpack.webp" alt=""></button><button class="candy go big" data-do="next"><span>${foe.last ? 'Last fight' : foe.boss ? 'Boss fight' : 'Next level'}</span>${CHEVRON}</button></div></div>`]);
       return;
     }
     const sell = /^(own|boo):/.test(picked);
@@ -172,7 +209,7 @@ export class Shop {
     const o = kind === 'card' && run.shop.offers[arg];
     const hold = o && !o.held && !run.hold ? `<button class="candy blue small" data-do="hold" data-quiet><span>Hold</span><span>${M.holdPrice(run)}</span>${COIN}</button>` : '';
     const button = `<button class="candy ${sell ? 'red' : off ? 'off' : 'go'}" data-do="${sell ? 'sell' : 'buy'}" data-quiet><span>${sell ? 'Sell' : 'Buy'}</span><span>${it.price}</span>${COIN}</button>`;
-    deck.innerHTML = `<div class="info"><div><h2 class="fat">${it.name}</h2>${it.kind ? `<span class="kind ${it.cls}">${it.kind}</span>` : ''}${it.tags || ''}<p>${words(it.text)}</p>${it.made ? `<small>It has made you ${fmt(it.made)} points.</small>` : ''}${it.fits || ''}${hold && !this.app.known.hold ? '<small class="how">Hold keeps it for the next shop.</small>' : ''}</div><div class="btns">${button}${hold}</div></div>`;
+    refill(deck, [`<div class="info"><div><h2 class="fat">${it.name}</h2>${it.kind ? `<span class="kind ${it.cls}">${it.kind}</span>` : ''}${it.tags || ''}<p>${words(it.text)}</p>${it.made ? `<small>It has made you ${fmt(it.made)} points.</small>` : ''}${it.fits || ''}${hold && !this.app.known.hold ? '<small class="how">Hold keeps it for the next shop.</small>' : ''}</div><div class="btns">${button}${hold}</div></div>`]);
   }
 
   describe(what) {
@@ -197,6 +234,15 @@ export class Shop {
     this.picked = what === this.picked ? null : what;
     this.paintDeck();
   }
+  /**
+   * Something was bought, sold or kept: what it does goes away. The big button that leaves the shop is there now, right where
+   * the finger is, so for a moment it doesn't listen: a double tap was meant for the button before.
+   */
+  putAway() {
+    this.picked = null;
+    this.paintDeck();
+    this.ready = performance.now() + 400;
+  }
 
   /** Everything drops onto the shelves. */
   arrive() {
@@ -207,7 +253,7 @@ export class Shop {
     if (calm()) return;
     move($('.awning', this.root), [{ transform: 'translateY(-110%)' }, { transform: 'none' }], { duration: 420 });
     move(this.node.shelf, [{ transform: 'scale(.6)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 320, delay: 120, fill: 'backwards' });
-    [...$$('.item, .reroll', this.node.offers), ...$$('.item', this.node.extras)].forEach((node, k) => this.dropIn(node, 210 + k * 85));
+    [...this.node.offers.children, ...$$('.item', this.node.extras)].forEach((node, k) => this.dropIn(node, 210 + k * 85));
     move(this.node.deck, [{ transform: 'translateY(140%)' }, { transform: 'none' }], { duration: 420, delay: 620, fill: 'backwards' });
   }
   dropIn(node, delay = 0) {
@@ -222,7 +268,7 @@ export class Shop {
     move(node, [{ transform: 'scale(0) rotate(-60deg)' }, { transform: 'scale(1.5) rotate(10deg)', offset: 0.6 }, { transform: 'none' }], { duration: 560 });
     this.fx.stars(...middle(node), 12, { power: 1.2 });
     sound.achieve();
-    toast(`Your Booster Belt brought a free ${BOOSTER[id].name}!`, 3000);
+    this.say(`Your Booster Belt brought a free ${BOOSTER[id].name}!`, 3000);
   }
 
   // ============================================================ spending
@@ -241,12 +287,14 @@ export class Shop {
   refuse(why, box = 'tiles') {
     sound.deny();
     buzz.go([20, 30, 20]);
-    if (why === 'held') { toast('You can hold one card at a time.'); return; }
+    if (why === 'held') { this.say('You can hold one card at a time.'); return; }
     if (why === 'no') return;
     const full = why === 'full';
     move(full ? $(`.${box}`, this.node.shelf) : this.node.coins, SHAKY, { duration: 320, easing: 'linear' });
-    toast(!full ? 'Not enough coins.' : box === 'tiles' ? 'Your shelf is full. Tap one of your crowns to sell it.' : 'Your booster slots are full. Tap a booster to sell it.');
+    this.say(!full ? 'Not enough coins.' : box === 'tiles' ? 'Your shelf is full. Tap one of your crowns to sell it.' : 'Your booster slots are full. Tap a booster to sell it.');
   }
+  /** A message goes over the hint above the big button, where it covers no prices. */
+  say(html, ms) { toast(html, ms, null, $('.idle p', this.node.deck)); }
 
   async buy() {
     const { run, picked } = this;
@@ -261,9 +309,9 @@ export class Shop {
     if (result !== 'ok') { this.refuse(result, o.kind === 'booster' ? 'pockets' : 'tiles'); return; }
     this.app.save();
     this.spend(node);
-    this.picked = null;
     const from = $('.art', node).getBoundingClientRect();
-    move(node, [{ transform: 'none' }, { transform: 'scale(1.14, .8)', offset: 0.3 }, { transform: 'scale(0)' }], { duration: 260, easing: 'ease-in', fill: 'forwards' });
+    this.putAway();
+    move(node, [{ transform: RAISED }, { transform: 'scale(1.14, .8)', offset: 0.3 }, { transform: 'scale(0)' }], { duration: 260, easing: 'ease-in', fill: 'forwards' });
     this.busy = true;
     if (o.kind === 'pattern') {
       // The coins land and the card pops first. Then the pattern goes up a level.
@@ -277,9 +325,8 @@ export class Shop {
   async land(which, from) {
     const { token } = this;
     this.busy = true;
-    this.picked = null;
-    fillShelf(this.node.shelf, this.run);
-    this.paintDeck();
+    fillShelf(this.node.shelf, this.run, '', true);
+    this.putAway();
     const node = $$(which, this.node.shelf).pop();
     if (!node) { this.busy = false; this.paint(); return; }
     const to = node.getBoundingClientRect();
@@ -314,7 +361,7 @@ export class Shop {
     if (result !== 'ok') { this.refuse(result); return; }
     this.app.save();
     this.spend(node);
-    this.picked = null;
+    this.putAway();
     this.busy = true;
     const { token } = this;
     await this.unleash(node, id);
@@ -324,19 +371,20 @@ export class Shop {
     if (id === 'window') { const more = $$('.item', this.node.offers)[cards]; if (more) this.dropIn(more); }
     if (id === 'belt' && run.shop.belt) this.brought(run.boosters.length - 1);
     if (id === 'shelf') { const free = $$('.tiles .slot', this.node.shelf).pop(); if (free) { this.fx.ring(...middle(free), 10, 60); bump(free, 1.3, 420); } }
-    if (id === 'allup') toast('Every pattern is a level higher now!', 2800);
+    if (id === 'allup') this.say('Every pattern is a level higher now!', 2800);
   }
   async unleash(node, id) {
     const ticket = $('.ticket', node);
-    const from = ticket.getBoundingClientRect();
     const [x, y] = [innerWidth / 2, innerHeight * 0.42];
     if (!calm()) {
       const fly = ticket.cloneNode(true);
-      fly.style.cssText = `position:fixed;z-index:40;left:${from.left}px;top:${from.top}px;width:${from.width}px;height:${from.height}px`;
+      const [w, h] = [ticket.offsetWidth, ticket.offsetHeight]; // the size its frame is drawn for
+      const [cx, cy] = middle(ticket);
+      fly.style.cssText = `position:fixed;z-index:40;left:${cx - w / 2}px;top:${cy - h / 2}px;width:${w}px;height:${h}px`;
       document.body.append(fly);
       ticket.style.visibility = 'hidden';
-      const there = `translate(${x - from.left - from.width / 2}px, ${y - from.top - from.height / 2}px)`;
-      await move(fly, [{ transform: 'none' }, { transform: `${there} scale(1.9) rotate(-8deg)`, offset: 0.36 }, { transform: `${there} scale(1.8) rotate(5deg)`, offset: 0.6 }, { transform: `${there} scale(1.95) rotate(-4deg)`, offset: 0.82 }, { transform: `${there} scale(2.5)`, opacity: 0.9 }], { duration: 900, easing: 'ease-in-out' }).finished.catch(() => {});
+      const there = `translate(${x - cx}px, ${y - cy}px)`;
+      await move(fly, [{ transform: 'scale(1.06)' }, { transform: `${there} scale(1.9) rotate(-8deg)`, offset: 0.36 }, { transform: `${there} scale(1.8) rotate(5deg)`, offset: 0.6 }, { transform: `${there} scale(1.95) rotate(-4deg)`, offset: 0.82 }, { transform: `${there} scale(2.5)`, opacity: 0.9 }], { duration: 900, easing: 'ease-in-out' }).finished.catch(() => {});
       fly.remove();
     }
     ticket.style.visibility = 'hidden';
@@ -357,42 +405,45 @@ export class Shop {
     const node = $(`.item[data-arg="${picked}"]`, this.root);
     const result = M.holdCard(run, Number(arg));
     if (result !== 'ok') { this.refuse(result); return; }
-    this.app.known.hold = true;
+    this.app.seen('hold');
     this.app.save();
     this.spend(node);
-    this.picked = null;
-    this.paintDeck();
+    this.putAway();
     this.busy = true;
-    move(node, [{ transform: 'none' }, { transform: 'translateY(-26px) rotate(-8deg) scale(1.12)', offset: 0.3 }, { transform: 'translateY(-70vh) rotate(18deg) scale(.5)', opacity: 0 }], { duration: 560, easing: 'ease-in', fill: 'forwards' });
+    move(node, [{ transform: RAISED }, { transform: 'translateY(-26px) rotate(-8deg) scale(1.12)', offset: 0.3 }, { transform: 'translateY(-70vh) rotate(18deg) scale(.5)', opacity: 0 }], { duration: 560, easing: 'ease-in', fill: 'forwards' });
     sound.fly();
-    toast('Held! It waits for you in the next shop.');
+    this.say('Held! It waits for you in the next shop.');
     this.soon(580, () => { this.busy = false; this.paint(); });
   }
 
   async reroll(button) {
     if (this.busy) return;
-    const result = M.reroll(this.run);
+    const { run, node: { offers } } = this;
+    const before = run.shop.offers;
+    const result = M.reroll(run);
     if (result !== 'ok') { this.refuse(result); return; }
     this.app.save();
     this.busy = true;
-    this.picked = null;
     this.spend(button);
+    this.putAway();
     sound.swap();
     const { token } = this;
     move($('.art', button), [{ transform: 'rotate(0)' }, { transform: 'rotate(720deg)' }], { duration: 620, easing: 'ease-out' });
-    await Promise.all($$('.item', this.node.offers).map((node, k) => move(node, [{ transform: 'none', opacity: 1 }, { transform: `translate(${-40 + k * 30}px, 260px) rotate(${-40 + k * 60}deg)`, opacity: 0 }], { duration: 260, delay: k * 50, easing: 'ease-in', fill: 'forwards' }).finished.catch(() => {})));
+    // A card that was kept from the last shop stays where it is.
+    await Promise.all(before.map((o, k) => !run.shop.offers.includes(o) && move(offers.children[k], [{ transform: 'none', opacity: 1 }, { transform: `translate(${-40 + k * 30}px, 260px) rotate(${-40 + k * 60}deg)`, opacity: 0 }], { duration: 260, delay: k * 50, easing: 'ease-in', fill: 'forwards' }).finished.catch(() => {})));
     if (token !== this.token) return;
     this.busy = false;
     this.prices = null;
     this.paint();
-    $$('.item', this.node.offers).forEach((node, k) => this.dropIn(node, k * 90));
+    run.shop.offers.filter((o) => !before.includes(o)).forEach((o, k) => this.dropIn(offers.children[run.shop.offers.indexOf(o)], k * 90));
   }
 
   sell() {
     const [kind, arg] = (this.picked || '').split(':');
     if (!/^(own|boo)$/.test(kind) || this.busy) return;
-    const node = $(`[data-${kind === 'own' ? 'own' : 'booster'}="${arg}"]`, this.node.shelf);
-    const [x, y] = middle(node);
+    const all = `[data-${kind === 'own' ? 'own' : 'booster'}]`;
+    const seats = $$(all, this.node.shelf).map(middle);
+    const [x, y] = seats[arg];
     const price = kind === 'own' ? M.sell(this.run, Number(arg)) : M.sellBooster(this.run, Number(arg));
     if (!price) return;
     this.app.save();
@@ -400,8 +451,10 @@ export class Shop {
     this.fx.ring(x, y, 10, 60);
     const [tx, ty] = middle(this.node.coins);
     for (let i = 0; i < price; i++) this.fx.orb(x, y, tx - 20, ty, { art: coinArt(), size: 22, wait: i * 60, done: () => { sound.coin(); bump(this.node.coins); } });
-    this.picked = null;
+    this.putAway();
     this.paint();
+    // The ones behind it move up.
+    if (!calm()) $$(all, this.node.shelf).slice(arg).forEach((node, k) => move(node, [{ transform: `translateX(${seats[Number(arg) + k + 1][0] - middle(node)[0]}px)` }, { transform: 'none' }], { duration: 300, delay: 60 + k * 35, fill: 'backwards' }));
   }
 
   // ============================================================ packs and gifts
@@ -412,19 +465,22 @@ export class Shop {
     if (result !== 'ok') { this.refuse(result); return; }
     this.app.save();
     this.spend(node);
-    this.picked = null;
+    this.putAway();
     this.gift(node);
   }
   /** The cards of a pack, or of a boss's Monument, lie over the shop until one is taken. */
   gift(pack = null) {
-    const { why } = this.run.gift;
     this.app.cards.open(this.run, {
       pack,
       done: (got) => {
-        if (this.root.hidden) return;
+        const { classList, hidden } = this.root;
+        if (hidden) return;
+        const first = classList.contains('waits');
+        classList.remove('waits');
         this.paint();
-        if (why === 'boss') this.arrive();
+        // What was picked sets off for its place on the shelf before the rest of the shop comes in: nothing moves yet then.
         if (got?.box) this.land(got.kind === 'tiles' ? '[data-own]' : '[data-booster]', got.box);
+        if (first) this.arrive();
       },
     });
   }
