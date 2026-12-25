@@ -36,7 +36,7 @@ export const N = {
   soda: 25, sodaTop: 200, mega: 150, scoop: 4, trophy: 5, trophyTop: 75, erupt: 4, flow: 2,
   pickaxe: 60, anvil: 100, glove: 120, pile: 3, pileTop: 90, roller: 160, gong: 160,
   sardines: 1, tight: 70, cooker: 4, cookerTop: 90, record: 4, net: 2,
-  cherry: 15, paint: 60, easel: 4, chameleon: 5, licorice: 12, bomb: 80, bombFrom: 6,
+  cherry: 18, paint: 80, easel: 5, chameleon: 6, licorice: 14, bomb: 80, bombFrom: 6,
   yoyo: 2, pins: 300, shuffle: 15, lunch: 150, ball: 70, balls: 2, trays: 2, spins: 1,
   duck: 20, socks: 40, tips: 2, egg: 2, buzzer: 150,
   glue: 1, shoes: 200, warm: 25, yolk: 280, gavel: 180, green: 3, dozer: 50, sack: 20, slime: 2, box: 15, popper: 25, balloon: 10, claw: 2, key: 1,
@@ -186,7 +186,7 @@ export const patternPay = (run, id) => PATTERN[id].up * ((run.patterns?.[id] || 
 export function payOf(run, x) {
   const pattern = patternOf(x.lines, x.both);
   const plus = patternPay(run, pattern);
-  let sum = linesPay(x.lines) + plus;
+  let sum = linesPay(x.lines) + plus + (x.boom || 0);
   const by = [];
   run.crowns.forEach((me, k) => {
     const add = me.id === hidden || !here(me) ? 0 : Math.round(CROWNS[me.id].add?.(x, me) || 0);

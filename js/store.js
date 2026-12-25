@@ -179,3 +179,18 @@ export function finishDaily(run) {
   meta.daily = { [run.daily]: dailyResult(run) };
   saveMeta();
 }
+
+/** The end of a link that opens a daily somebody sends: which day it is of, and how far they got. */
+export const dailyLink = (date, { won, at }) => `?daily=${date}&to=${won ? 'end' : at}`;
+/** What such a link says: { date, at, won }. Null for every other address. */
+export function sentDaily(search) {
+  const ask = new URLSearchParams(search);
+  const [date, to] = [ask.get('daily') || '', ask.get('to') || ''];
+  if (!/^\d{4}-\d\d-\d\d$/.test(date) || !/^(\d{1,2}-[123]|end)$/.test(to)) return null;
+  return { date, at: to, won: to === 'end' };
+}
+/** Who got further in a daily: 1 is `a`, -1 is `b`, and 0 is a draw. */
+export function further(a, b) {
+  const far = ({ won, at }) => (won ? 999 : at.split('-').reduce((n, x) => n * 3 + Number(x), 0));
+  return Math.sign(far(a) - far(b));
+}

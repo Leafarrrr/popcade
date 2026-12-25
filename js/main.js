@@ -16,7 +16,7 @@ import * as G from './rules.js';
 import * as S from './screens.js';
 import { Shop } from './shop.js';
 import { buzz, sound } from './sound.js';
-import { dropRun, finishDaily, hasWon, isOpen, loadRun, meet, meta, record, saveMeta, saveRun, today } from './store.js';
+import { dropRun, finishDaily, hasWon, isOpen, loadRun, meet, meta, record, saveMeta, saveRun, sentDaily, today } from './store.js';
 import * as T from './story.js';
 import { Title } from './title.js';
 import { $, $$, closeCover, closeSheet, coverOpen, dismissSheet, icon, paintRays, sheetOpen, toast, wire } from './ui.js';
@@ -454,7 +454,8 @@ function goBack() {
 function wirePhone() {
   for (const type of ['pointerdown', 'pointerup', 'touchend']) window.addEventListener(type, () => sound.unlock(), { passive: true });
   document.addEventListener('visibilitychange', () => { if (document.hidden) sound.sleep(); else sound.wake(); });
-  document.addEventListener('contextmenu', (e) => e.preventDefault());
+  // Holding a finger down opens no menu, but for the daily's picture: that is one way to save it.
+  document.addEventListener('contextmenu', (e) => { if (!e.target.closest?.('.cardpic')) e.preventDefault(); });
   document.addEventListener('gesturestart', (e) => e.preventDefault());
   // Stop the page itself from being dragged or bounced while playing. Lists that scroll still can.
   document.addEventListener('touchmove', (e) => { if (e.cancelable && !e.target.closest?.('.scroll, .tm')) e.preventDefault(); }, { passive: false });
@@ -575,7 +576,11 @@ async function boot() {
   if (checkFeats(meta, null, [], { open: isOpen, when: today() }).length) saveMeta();
   S.markFeats();
   reveal();
-  if (meta.returned) S.returned(app);
+  // Somebody has opened a daily that was sent to them. The address then goes back to the usual one, so this happens once.
+  const sent = sentDaily(location.search);
+  if (sent) history.replaceState(history.state, '', location.pathname);
+  const next = () => { if (sent) S.challenge(app, sent); };
+  if (meta.returned) S.returned(app, next); else next();
   wireOffline();
   setTimeout(fetchPics, 600);
   if (LOCAL) window.popcade = { app, play, shop, title, G, M, S, T, meta, saveMeta }; // for testing

@@ -35,7 +35,7 @@ const RULES = [
     g.shadowBlur = 0;
     bar(9, 57, 66, 11, 0.68, '#ffc41c');
   }],
-  ['Collect crowns', (run) => `A crown adds points to your pops, or bends a rule. You can hold ${run ? G.shelfOf(run) : `${G.SHELF} on most maps`}. Crowns of the same build work best together!`, () => `<span class="shot three">${['trampoline', 'jackbox', 'rocket'].map((id) => chip(id)).join('')}</span>`],
+  ['Collect crowns', (run) => `A crown adds points to your pops, or bends a rule. You can hold ${run ? G.shelfOf(run) : `${G.SHELF} on most maps`}. Two crowns of one build turn on a trick, and more of them make it better!`, () => `<span class="shot three">${['trampoline', 'jackbox', 'rocket'].map((id) => chip(id)).join('')}</span>`],
   ['Pop big, pop often', `1 line pays ${G.PAY[1]}, but 5 at once pay ${G.PAY[5].toLocaleString('en-US')}. Pop again within 3 blocks and every pop pays more, up to ×3.`, (g, { text }) => {
     text('Combo', SIZE / 2, 22, 18, '#fff'); text('×1.4', SIZE / 2, 45, 27, '#ffe14a');
     [1, 1, 0].forEach((on, k) => { g.beginPath(); g.arc(28 + k * 14, 67, 5, 0, 7); g.fillStyle = on ? '#ffe14a' : INK; g.fill(); g.lineWidth = 2; g.strokeStyle = INK; g.stroke(); });

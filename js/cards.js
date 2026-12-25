@@ -4,8 +4,9 @@ import { PAINT, patternCanvas } from './art.js';
 import { BUILDS, CROWNS, RARITY, stateOf } from './crowns.js';
 import { calm } from './fx.js';
 import { BOOSTER, CHAOS_IDS, PATTERN } from './goods.js';
-import { COIN, PACK_TINT, boosterArt, boosterTag, buildTag, chip, friends, nameTag, packArt, plain, tag, tagsOf, words } from './look.js';
+import { COIN, PACK_TINT, boosterArt, boosterTag, brings, buildTag, chip, nameTag, packArt, plain, tag, tagsOf, words } from './look.js';
 import * as M from './market.js';
+import { SET, SETS, manyOf } from './sets.js';
 import { FIGHTS } from './bosses.js';
 import { buzz, sound } from './sound.js';
 import { $, $$, bump, closeCover, closeSheet, fmt, middle, move, openCover, openSheet } from './ui.js';
@@ -20,8 +21,17 @@ const beaten = (run) => run.fights.slice(0, run.n + 1).filter(({ id }) => FIGHTS
 function wordsFor(run) {
   const { why, left, took } = run.gift;
   if (why === 'start') return ['Your first crown!', 'A gift to start with. Tap a card!'];
-  if (why === 'boss') return [run.gift.cards.every((id) => CROWNS[id].rar === 3) ? 'A Monument!' : 'Your prize!', `${FIGHTS[beaten(run).id].name} left it behind. Tap a card!`];
+  if (why === 'boss') {
+    const rars = new Set(run.gift.cards.map((id) => CROWNS[id].rar));
+    return [rars.size === 1 ? `A ${RARITY[[...rars][0]].name}!` : 'Your prize!', `${FIGHTS[beaten(run).id].name} left it behind. Tap a card!`];
+  }
   return [`Pick ${['', 'one', 'two', 'three'][left]}${took ? ' more' : ''}!`, 'Tap a card to see what it does'];
+}
+/** The ribbon on the prize that is there for the player's build. A Monument that makes its trick as good as it gets finishes it. */
+function ribbon(run, id) {
+  const { build, rar } = CROWNS[id];
+  if (run.gift.why !== 'boss' || build !== M.mainOf(run)) return '';
+  return `<i class="rib">${rar === 3 && manyOf(run, build) + 1 >= SET.top ? `Finishes ${BUILDS[build].name}` : 'For your build'}</i>`;
 }
 /** What a pattern pays on top of its lines, on this level. */
 export const patternPays = (id, level) => PATTERN[id].up * (level - 1);
@@ -186,16 +196,16 @@ export class Cards {
   gone(wait) { return new Promise((_, no) => { const look = () => wait(250).then(look, no); look(); }); }
 
   card(run, kind, id, k) {
-    const face = (cls, art, name, small, says) => `<button class="pick ${cls}" data-do="pick" data-arg="${k}" aria-label="${name}. ${says}"><span class="flip"><span class="front"><span class="art">${art}</span>${nameTag(name)}${small}</span><span class="rear">${MYSTERY}</span></span></button>`;
+    const face = (cls, art, name, small, says, more = '') => `<button class="pick ${cls}" data-do="pick" data-arg="${k}" aria-label="${name}. ${says}"><span class="flip"><span class="front"><span class="art">${art}</span>${nameTag(name)}${small}</span><span class="rear">${MYSTERY}</span></span>${more}</button>`;
     if (kind === 'patterns') return face('c-pattern', '<span class="prize wide"></span>', PATTERN[id].name, `<small>Level ${run.patterns[id]} to ${run.patterns[id] + 1}</small>`, plain(patternText(id)));
-    if (kind === 'tiles') { const { name, build, rar, text } = CROWNS[id]; return face(`t${rar}`, `<span class="prize">${chip(id)}</span>`, name, buildTag(build), `${RARITY[rar].name}, ${BUILDS[build].name}. ${plain(text())}`); }
+    if (kind === 'tiles') { const { name, build, rar, text } = CROWNS[id]; return face(`t${rar}`, `<span class="prize">${chip(id)}</span>`, name, buildTag(build), `${RARITY[rar].name}, ${BUILDS[build].name}. ${plain(text())}`, ribbon(run, id)); }
     const chaos = CHAOS_IDS.has(id);
     return face(chaos ? 'c-chaos' : 'c-booster', `<span class="prize badge-art"><span class="tile round">${boosterArt(id)}</span></span>`, BOOSTER[id].name, '<small>One use</small>', plain(BOOSTER[id].text));
   }
   /** What a card does. `first`: it sets the way the run will go, so its build says how it is played. */
   tell(kind, id, first = false) {
     if (kind === 'patterns') return `<span>${words(patternText(id))}</span>`;
-    if (kind === 'tiles') { const { build, text } = CROWNS[id]; return `${tagsOf(id)}<span>${words(text())}</span>${first ? `<small>${BUILDS[build].name} crowns: ${BUILDS[build].tip}</small>` : friends(this.app.run, id)}`; }
+    if (kind === 'tiles') { const { build, text } = CROWNS[id]; return `${tagsOf(id)}<span>${words(text())}</span>${first ? `<small>${BUILDS[build].tip} With ${SET.from} ${BUILDS[build].name} crowns you get their trick: <b>${SETS[build].name}</b>!</small>` : brings(this.app.run, id)}`; }
     return `<span class="builds">${boosterTag(id)}</span><span>${words(BOOSTER[id].text)}</span>`;
   }
 
