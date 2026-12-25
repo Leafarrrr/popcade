@@ -22,6 +22,7 @@
   <link rel="modulepreload" href="js/arena.js">
   <link rel="modulepreload" href="js/art.js">
   <link rel="modulepreload" href="js/bosses.js">
+  <link rel="modulepreload" href="js/builds.js">
   <link rel="modulepreload" href="js/card.js">
   <link rel="modulepreload" href="js/cards.js">
   <link rel="modulepreload" href="js/content.js">
@@ -49,6 +50,7 @@
   <link rel="modulepreload" href="js/rng.js">
   <link rel="modulepreload" href="js/rules.js">
   <link rel="modulepreload" href="js/screens.js">
+  <link rel="modulepreload" href="js/sets.js">
   <link rel="modulepreload" href="js/shapes.js">
   <link rel="modulepreload" href="js/shop.js">
   <link rel="modulepreload" href="js/sound.js">
@@ -96,14 +98,15 @@
       </div>
       <div id="bars" data-ask="bar"></div>
       <div id="shelf" class="shelf" aria-label="Your crowns and boosters"></div>
-      <div id="wrap"><canvas id="alarm" aria-hidden="true"></canvas><canvas id="board" aria-label="Board"></canvas><div id="told" role="status" hidden></div></div>
+      <div id="wrap"><canvas id="alarm" aria-hidden="true"></canvas><canvas id="board" aria-label="Board"></canvas><div id="told" role="status" hidden></div><div id="hues" hidden></div></div>
       <div id="say" role="status" aria-live="polite"></div>
       <div id="rack">
         <canvas id="tray" aria-label="Your blocks"></canvas>
         <div id="notice" hidden></div>
       </div>
-      <footer class="low">
+      <footer id="low" class="low">
         <button id="bin" class="candy blue" data-do="swap" aria-label="Swap a block"><span class="pic"></span><span>Swap</span><i id="swaps">3</i></button>
+        <div id="side" aria-label="Your pockets and bonus blocks" hidden></div>
         <div id="next" data-ask="next"></div>
       </footer>
     </section>
