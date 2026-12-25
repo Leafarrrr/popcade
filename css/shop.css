@@ -290,12 +290,16 @@ small.fits { color: #a9f57a; }
 .info .candy { flex-direction: row; min-width: 96px; }
 .info .candy .coin { width: 24px; height: 24px; }
 .flying { position: fixed; z-index: 45; pointer-events: none; }
+/* A boss's crown is picked before the shop opens: nothing is in it yet */
+#shop.waits > :not(.sparks) { display: none; }
+/* The color of the cards' screen as it goes */
+.veil { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
 
 /* ---------------------------------------------------------------- cards to pick from */
 
 #cover.deal { gap: 14px; }
-#cover.deal.start { background: radial-gradient(circle at 50% 42%, #7be3ff, #2c9cff 48%, #1d55e0); }
-#cover.deal.boss { background: radial-gradient(circle at 50% 42%, #ffb0ea, #f04cb4 46%, #8f1ca8); }
+#cover.deal.first { background: radial-gradient(circle at 50% 42%, #7be3ff, #2c9cff 48%, #1d55e0); }
+#cover.deal.monument { background: radial-gradient(circle at 50% 42%, #ffb0ea, #f04cb4 46%, #8f1ca8); }
 #cover.deal.pack, #cover.deal.tiles { background: radial-gradient(circle at 50% 42%, #9cf7e6, #26cdb8 46%, #0b8086); }
 #cover.deal.patterns { background: radial-gradient(circle at 50% 42%, #ffe08a, #ffa21c 46%, #e2620a); }
 #cover.deal.boosters { background: radial-gradient(circle at 50% 42%, #dcb0ff, #a24cf7 46%, #5a1cc0); }
