@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <title>Popcade</title>
-  <meta name="description" content="A bright block puzzle where every run is different. Pop lines, chain combos, collect crowns that build on each other and beat a boss in every stage.">
+  <meta name="description" content="A bright block puzzle where every run is different. Pop lines to fill the bar, chain combos, collect crowns that build on each other and beat a boss in every stage.">
   <meta name="theme-color" content="#3f94ff">
   <meta name="color-scheme" content="dark">
   <meta property="og:title" content="Popcade">
-  <meta property="og:description" content="Pop lines, chain combos, collect crowns that build on each other and beat a boss in every stage.">
+  <meta property="og:description" content="Pop lines to fill the bar, chain combos, collect crowns that build on each other and beat a boss in every stage.">
   <meta property="og:image" content="https://leafarrrr.github.io/popcade/icons/icon-512.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png" type="image/png">
@@ -19,7 +19,49 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preload" href="fonts/popcade.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="fonts/LilitaOne-Regular.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="modulepreload" href="js/arena.js">
+  <link rel="modulepreload" href="js/art.js">
+  <link rel="modulepreload" href="js/bosses.js">
+  <link rel="modulepreload" href="js/card.js">
+  <link rel="modulepreload" href="js/cards.js">
+  <link rel="modulepreload" href="js/content.js">
+  <link rel="modulepreload" href="js/crowns.js">
+  <link rel="modulepreload" href="js/demo.js">
+  <link rel="modulepreload" href="js/feats.js">
+  <link rel="modulepreload" href="js/foes.js">
+  <link rel="modulepreload" href="js/fx.js">
+  <link rel="modulepreload" href="js/gear.js">
+  <link rel="modulepreload" href="js/goods.js">
+  <link rel="modulepreload" href="js/hand.js">
+  <link rel="modulepreload" href="js/help.js">
+  <link rel="modulepreload" href="js/helps.js">
+  <link rel="modulepreload" href="js/hints.js">
+  <link rel="modulepreload" href="js/icons.js">
+  <link rel="modulepreload" href="js/lesson.js">
+  <link rel="modulepreload" href="js/letters.js">
+  <link rel="modulepreload" href="js/look.js">
+  <link rel="modulepreload" href="js/looks.js">
+  <link rel="modulepreload" href="js/maps.js">
+  <link rel="modulepreload" href="js/market.js">
+  <link rel="modulepreload" href="js/marks.js">
+  <link rel="modulepreload" href="js/music.js">
+  <link rel="modulepreload" href="js/play.js">
+  <link rel="modulepreload" href="js/rng.js">
+  <link rel="modulepreload" href="js/rules.js">
+  <link rel="modulepreload" href="js/screens.js">
+  <link rel="modulepreload" href="js/shapes.js">
+  <link rel="modulepreload" href="js/shop.js">
+  <link rel="modulepreload" href="js/sound.js">
+  <link rel="modulepreload" href="js/stickers.js">
+  <link rel="modulepreload" href="js/store.js">
+  <link rel="modulepreload" href="js/story.js">
+  <link rel="modulepreload" href="js/title.js">
+  <link rel="modulepreload" href="js/tricks.js">
+  <link rel="modulepreload" href="js/ui.js">
+  <link rel="modulepreload" href="js/unlocks.js">
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/play.css">
+  <link rel="stylesheet" href="css/shop.css">
   <link rel="stylesheet" href="css/screens.css">
 </head>
 <body data-sky="title">
@@ -40,40 +82,38 @@
 
     <section id="play" class="screen" hidden>
       <header class="top">
-        <button class="level" id="menu" data-do="menu" aria-label="Pause"><span class="pic"></span><span><small>Level</small><span id="level">1-1</span></span></button>
-        <div id="score" class="fat">0</div>
-        <div id="coins" class="coins" aria-label="Coins"></div>
+        <button class="level" data-do="pause" aria-label="Pause"><span class="pic"></span><span><small>Level</small><span id="place">1-1</span></span></button>
+        <div id="hearts" data-ask="hearts" role="img" aria-label="3 hearts"></div>
+        <button class="candy blue knob" data-do="help" aria-label="How to play"><span>?</span></button>
       </header>
-      <div class="goalrow">
-        <div id="clock" class="clock" role="timer" aria-label="Time left" hidden><b></b><i></i></div>
-        <div id="goalbar" class="goal"><i id="fill"></i><span>Goal <b id="goal"></b></span></div>
+      <header class="teachbar"><span class="dots" role="img"></span><button class="candy blue small" data-do="skip"><span>Skip</span></button></header>
+      <div id="till" class="coins" hidden><img class="icon coin" src="img/icons/coin.webp" loading="lazy" alt="" draggable="false"><b></b></div>
+      <div id="who" data-ask="foe">
+        <div id="face"><img alt=""></div>
+        <div class="what"><b id="name"></b><small id="does"></small></div>
+        <div id="combo" data-ask="combo" aria-label="Combo"><span><small>Combo</small><b>×1</b></span><span class="lamps"><i></i><i></i><i></i></span></div>
+        <q id="talk" hidden></q>
       </div>
-      <div id="bossbar" hidden></div>
-      <div id="sum" class="sum">
-        <div id="call"></div>
-        <div id="eq" class="eq" aria-label="Points times Boost"><b id="points"><span>0</span></b><i>×</i><b id="boost"><span>0</span></b></div>
-      </div>
+      <div id="bars" data-ask="bar"></div>
       <div id="shelf" class="shelf" aria-label="Your crowns and boosters"></div>
-      <div id="wrap"><canvas id="board" aria-label="Board"></canvas></div>
+      <div id="wrap"><canvas id="alarm" aria-hidden="true"></canvas><canvas id="board" aria-label="Board"></canvas><div id="told" role="status" hidden></div></div>
+      <div id="say" role="status" aria-live="polite"></div>
       <div id="rack">
-        <canvas id="tray" aria-label="Your tray"></canvas>
-        <div id="hint" hidden></div>
+        <canvas id="tray" aria-label="Your blocks"></canvas>
         <div id="notice" hidden></div>
-        <div id="choice" hidden></div>
       </div>
       <footer class="low">
-        <button id="bin" class="candy blue" aria-label="Swap a block"><span class="pic"></span><span>Swap</span><i id="swaps">3</i></button>
-        <div id="trays"></div>
-        <button id="bag" class="chip" data-do="bag" aria-label="Your bag"><span class="pic"></span><span id="left">0</span></button>
+        <button id="bin" class="candy blue" data-do="swap" aria-label="Swap a block"><span class="pic"></span><span>Swap</span><i id="swaps">3</i></button>
+        <div id="next" data-ask="next"></div>
       </footer>
     </section>
 
     <section id="shop" class="screen" hidden>
       <header class="awning">
         <div class="cloth"></div>
-        <div class="hang"><i class="rope l"></i><i class="rope r"></i><h1 class="shopsign" aria-label="Shop"><span class="big3d" data-parts='[["Shop","white"]]'></span></h1></div>
-        <button class="level" id="ahead" data-do="menu" aria-label="Pause"><span class="pic"></span><span><small>Next</small><span id="next">1-2</span></span></button>
-        <div id="purse" class="coins" aria-label="Coins"></div>
+        <div class="hang"><i class="rope l"></i><i class="rope r"></i><h1 class="shopsign"><img src="img/titles/shop.webp" loading="lazy" alt="Shop" width="858" height="343"></h1></div>
+        <button id="ahead" class="level" data-do="pause"><span class="pic"></span><span><small>Next</small><span id="after">1-2</span></span></button>
+        <div id="purse" class="coins" role="img"></div>
       </header>
       <div id="owned" class="shelf" aria-label="Your crowns and boosters"></div>
       <div id="offers" class="row"></div>

@@ -321,3 +321,33 @@ export function printArt(size, seed, k) {
 export function printScale(size) {
   return (size * 0.9) / PRINT.tall / (UNIT * SHEET_SCALE[POSES[PRINT.pose][0]]);
 }
+
+/** The print, `size` wide, with its middle at (x, y), on a canvas with `k` pixels to a unit. */
+export function paintPrint(g, x, y, size, turn, alpha, seed, k = Math.min(3, window.devicePixelRatio || 1)) {
+  if (alpha <= 0.01) return;
+  const art = printArt(size, seed, k);
+  const w = art.width / k;
+  g.save();
+  g.translate(x, y);
+  g.rotate(turn);
+  g.globalAlpha *= alpha;
+  g.drawImage(art, -w / 2, -w / 2, w, w);
+  g.restore();
+}
+
+/**
+ * A pose by itself, without his arm: the middle of its cuff's bottom edge goes to (x, y), `k` is how big a hand unit
+ * is, `a` turns it, and `flip` makes it his left hand. False while its picture is still loading.
+ */
+export function paintPose(g, n, x, y, k, a = 0, flip = false) {
+  const P = handPose(n);
+  if (!P) return false;
+  const s = k * P.k;
+  g.save();
+  g.translate(x, y);
+  g.rotate(a);
+  g.scale(flip ? -s : s, s);
+  g.drawImage(P.img, P.x, P.y, P.w, P.h, -P.cuff[0], -P.cuff[1], P.w, P.h);
+  g.restore();
+  return true;
+}

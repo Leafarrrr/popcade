@@ -179,9 +179,10 @@ let moves = 0;
 let RUN = null;
 const runs = [];
 for (let n = 0; n < RUNS; n++) runs.push({ map: MAPS[n % MAPS.length].id, difficulty: 1 + (Math.floor(n / MAPS.length) % TOKENS.length) });
-// And the last fight on Classic with the Gold Token, where someone else plays too: each of his meetings, before and
-// after he has quit a run on the player, and his own game.
-for (let n = 0; n < Math.ceil(RUNS / 4); n++) runs.push({ map: 'classic', difficulty: TOKENS.length, at: [LAST_STAGE, 2], fight: 1 + (n % 12), quit: n % 12 >= 8 });
+// And the last fight with the Gold Token, where someone else plays too: each of his meetings, before and after he has
+// quit a run on the player, on every map and now and then with a goal out of reach, and his own game.
+const first = Math.floor(Math.random() * 12);
+for (let n = 0; n < Math.ceil(RUNS / 2); n++) runs.push({ map: MAPS[n % MAPS.length].id, difficulty: TOKENS.length, at: [LAST_STAGE, 2], fight: 1 + ((first + n) % 12), quit: (first + n) % 12 >= 8, long: n % 3 === 0 });
 for (let n = 0; n < Math.ceil(RUNS / 12); n++) runs.push({ map: 'prototype', fight: 9, quit: true });
 // And every champion's last fight with a goal out of reach: the trays run out and come back until the time is up.
 for (let n = 0; n < Math.ceil(RUNS / 4); n++) runs.push({ map: MAPS[n % MAPS.length].id, difficulty: 1 + (Math.floor(n / MAPS.length) % (TOKENS.length - 1)), at: [LAST_STAGE, 2], long: true });

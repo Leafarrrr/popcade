@@ -2,11 +2,9 @@
 // above it and where to play under it. It is drawn in a space 390 wide, the phone screen the end screen was made
 // for, so its sizes are the screen's own (see .tally in css/screens.css), then saved at 1080 × 1920.
 import { INK, PAINT, drawBlock, square } from './art.js';
-import { champName } from './champs.js';
-import { LAST_STAGE, levelName } from './content.js';
 import { mapBadge } from './looks.js';
-import { MAP, MAPS } from './maps.js';
 import { hash } from './rng.js';
+import { FIGHTS, MAP, MAPS, STAGES, stageAt } from './rules.js';
 import { fmt } from './ui.js';
 
 const W = 390;
@@ -29,8 +27,8 @@ export const link = () => `${location.origin}${location.pathname.replace(/index\
 
 /** The words that go with the picture. */
 export function cardText(date, r) {
-  const how = r.won ? 'I beat every stage' : `I got to level ${levelName(r.stage, r.round)}`;
-  return `Popcade Daily, ${dayName(date)}: ${how} with a best pop of ${fmt(r.best || 0)}. Can you beat it?`;
+  const how = r.won ? 'I beat every stage' : `I got to level ${r.at}`;
+  return `Popcade Daily, ${dayName(date)}: ${how}. My biggest pop paid ${fmt(r.best || 0)} points. Can you beat it?`;
 }
 
 // ---------------------------------------------------------------- pictures
@@ -175,8 +173,8 @@ function toy(g, piece, x, y, box, tilt) {
 }
 
 function hero(g, top, won, { face, star }) {
-  toy(g, { shape: 'c2', color: 4 }, 34.5, top + 67.4, 51, -0.21);
-  toy(g, { shape: 'q2', color: 3 }, 286, top + 71.9, 56, 0.16);
+  toy(g, { s: 'c2', c: 4 }, 34.5, top + 67.4, 51, -0.21);
+  toy(g, { s: 'q2', c: 3 }, 286, top + 71.9, 56, 0.16);
   if (won) {
     g.save();
     g.shadowColor = 'rgba(20,24,74,.28)';
@@ -332,18 +330,19 @@ function meter(g, x, y, score, goal, full) {
   words(g, text, x + w / 2, y + h / 2 + 6.8, 19, { line: 3.8 });
 }
 
-/** One candy square for each stage: green for the ones cleared, red where the run ended, dark slots for the rest. */
-function stages(g, y, cleared, ended) {
-  const [s, gap] = [30, 9];
-  const left = (W - (LAST_STAGE * s + (LAST_STAGE - 1) * gap)) / 2;
-  for (let i = 0; i < LAST_STAGE; i++) {
-    const x = left + i * (s + gap);
-    const lit = i < cleared || i === ended;
+/** One candy square for each level, by stage: green for the ones won, red where the run ended, dark slots for the rest. */
+function levels(g, y, won) {
+  const [s, gap, more] = [27, 6, 9];
+  const all = 3 * STAGES;
+  const left = (W - (all * s + (all - 1) * gap + (STAGES - 1) * more)) / 2;
+  for (let i = 0; i < all; i++) {
+    const x = left + i * (s + gap) + Math.floor(i / 3) * more;
+    const lit = i <= won;
     if (lit) {
       g.save();
       g.shadowColor = 'rgba(4,8,40,.55)';
       g.shadowOffsetY = 2.5 * U;
-      g.drawImage(square({ c: i < cleared ? 2 : 0 }, Math.round(s * U)), x, y, s, s);
+      g.drawImage(square({ c: i < won ? 2 : 0 }, Math.round(s * U)), x, y, s, s);
       g.restore();
     } else {
       round(g, x + 1, y + 1, s - 2, s - 2, 8);
@@ -353,7 +352,7 @@ function stages(g, y, cleared, ended) {
       g.strokeStyle = '#33478f';
       g.stroke();
     }
-    words(g, String(i + 1), x + s / 2, y + s / 2 + 5.6, 16, lit ? { line: 3.4 } : { fill: '#3b5199' });
+    words(g, String((i % 3) + 1), x + s / 2, y + s / 2 + 5.2, 15, lit ? { line: 3.2 } : { fill: '#3b5199' });
   }
 }
 
@@ -377,8 +376,8 @@ function facts(g, x, y, rows) {
 // ---------------------------------------------------------------- the card
 
 /**
- * The card for a finished daily. `r` is what finishDaily keeps: stage, round, won, best, and from 2.13.0 also map,
- * score, goal, lines, sweeps, clock and record. Returns a canvas 1080 × 1920.
+ * The card for a finished daily. `r` is what dailyResult gives: at, foe, won, best, map, score, goal, lines, sweeps and
+ * record. Returns a canvas 1080 × 1920.
  */
 export async function drawCard(date, r) {
   const won = !!r.won;
@@ -409,7 +408,7 @@ export async function drawCard(date, r) {
   mittens(g, W / 2, at - 20);
   const c = at + 20;
   g.font = `800 20.6px ${FACE}`;
-  const where = [map.name, won ? `Stage ${LAST_STAGE}` : `Level ${levelName(r.stage, r.round).replace('-', '\u2013')}`];
+  const where = [map.name, won ? `Stage ${stageAt(r.at)}` : `Level ${r.at.replace('-', '\u2013')}`];
   const [w1, w2] = where.map((t) => g.measureText(t).width);
   let x = W / 2 - 10.4 - (34 - 5 + 11 + w1 + 11 + 16.4 + 11 + w2) / 2;
   put(g, badge, x, c + 12.5 - 17, 34, { corner: true, w: 34 });
@@ -423,7 +422,7 @@ export async function drawCard(date, r) {
   x += 6 + 2 + 11;
   words(g, where[1], x, c + 12.5 + 5.4, 20.6, { align: 'left', weight: 800 });
 
-  const why = won ? `${champName(map.id)} beaten!` : r.clock ? 'Out of time!' : 'Out of trays!';
+  const why = won ? `${FIGHTS[map.champ].name} beaten!` : 'Out of hearts!';
   const gold = g.createLinearGradient(0, c + 31, 0, c + 31 + 26);
   gold.addColorStop(0.2, '#fff38a');
   gold.addColorStop(0.55, '#f8d64a');
@@ -431,9 +430,9 @@ export async function drawCard(date, r) {
   words(g, why, W / 2, c + 52.5, 28.5, { fill: gold, line: 3.6, drop: 1.5 });
 
   meter(g, W / 2 - 154.5, c + 67.5, r.goal ? r.score || 0 : r.best || 0, r.goal || 0, won);
-  stages(g, c + 110.5, won ? LAST_STAGE : r.stage - 1, won ? -1 : r.stage - 1);
+  levels(g, c + 112, won ? 3 * STAGES : (stageAt(r.at) - 1) * 3 + Number(r.at.split('-')[1]) - 1);
   facts(g, 40.25, c + 151, [
-    [trophy, 35.2, 28.3, 'Best clear', fmt(r.best || 0), true, r.record ? record : null],
+    [trophy, 35.2, 28.3, 'Biggest pop', fmt(r.best || 0), true, r.record ? record : null],
     [lines, 27.3, 20.3, 'Lines cleared', r.lines == null ? '\u2013' : fmt(r.lines), false],
     [sweeps, 26.8, 27.8, 'Clean sweeps', r.sweeps == null ? '\u2013' : fmt(r.sweeps), false],
     [daily, 27, 25.7, 'Daily', dayName(date), false],

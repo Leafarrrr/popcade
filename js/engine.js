@@ -406,6 +406,9 @@ function swapAllowance(run) {
   return BASE_SWAPS + (mapOf(run).swaps || 0) + tokenSum(run.difficulty, 'swaps') + 2 * power(run, 'swapper') + sumMods(run, 'swaps') - (run.curse || 0);
 }
 
+/** The swaps a level starts with, and gets back with a new set of trays. There are none in the Prototype. */
+const allSwaps = (run) => (run.proto ? 0 : swapCount(run));
+
 /** Swaps each level. `glue`: false to count the ones a Glue Pot takes away. */
 function swapCount(run, glue = true) {
   if (hasQuirk(run, 'sticky') || (glue && hasTile(run, 'gluepot'))) return 0;
@@ -597,7 +600,7 @@ export function light(run) {
   // Running Shoes: the trays the last level didn't use.
   if (run.carryTrays && hasTile(run, 'shoes')) addTrays(run, ev, run.carryTrays);
   run.carryTrays = 0;
-  f.swaps = run.proto ? 0 : swapCount(run);
+  f.swaps = allSwaps(run);
   f.glued = hasTile(run, 'gluepot') ? swapCount(run, false) : 0;
   f.grace = graceSize(run);
   f.deck = shuffle(run, 'bag', run.bag.map((p) => p.id));
@@ -655,10 +658,14 @@ function deal(run, ev) {
   const f = run.level;
   f.trayNo++;
   f.trayClears = 0;
-  // His handprint fades by itself.
+  // His handprint fades by itself, and a Swap button he threw away is back.
   if (f.print && (f.hit || f.trayNo > f.print.until)) {
     f.print = null;
     ev.push({ t: 'unprint' });
+  }
+  if (f.binned && f.binned < f.trayNo) {
+    f.binned = 0;
+    ev.push({ t: 'unbinned' });
   }
   // His remote: instead of a new tray the last one again, and the board and the score as they were before it.
   if (rewinds(run)) {
@@ -997,72 +1004,94 @@ function bossTurn(run, ev) {
 // ================================================================ the last fight on a haunted map
 //
 // Someone else is playing. Each time you meet him (his meeting, `run.boss.meet`) he brings something new, from
-// MEETINGS: his turn and his handprint; moving your blocks, and rewinding a tray; your crowns set on the board; the
-// Swap button thrown away; Player 2's grey blocks; his hand on your tray, and the goal shaken back to half; the game
-// in 3D, and a win that isn't one; slams and swapped blocks, and near the end he quits the run for you. After that
-// there is the Prototype, where he uses all of it. Nothing stops any of it but the goal.
+// MEETINGS, and keeps everything he had: his turn and his handprint; then moving your blocks, and rewinding a tray;
+// your crowns set on the board; the Swap button thrown away; Player 2's grey blocks; his hand on your tray, and the
+// goal shaken back to half; the game in 3D, and a win that isn't one; slams and swapped blocks, and near the end he
+// quits the run for you. After that there is the Prototype, where he uses all of it. Nothing stops any of it but the
+// goal.
 
+/** What is new in each meeting, on top of all the meetings before it. */
 const MEETINGS = [
   null,
   ['myturn', 'handprint'],
   ['moveit', 'rewind'],
-  ['crowns', 'myturn'],
-  ['nobin', 'myturn'],
+  ['crowns'],
+  ['nobin'],
   ['player2'],
   ['hold', 'shake'],
-  ['threed', 'fakewin', 'myturn'],
+  ['threed', 'fakewin'],
   ['slam', 'trayswap', 'ragequit'],
 ];
 export const MEETING_COUNT = MEETINGS.length - 1;
 const PRINT = 4; // the handprint covers 4 by 4 squares
 const QUIT_AT = 0.9; // how near the goal he quits the run for you, the last time
 
-/** His fight's quirks: 'his', then his tricks for this meeting. The Prototype's change as it goes (protoTurn). */
+/** His fight's quirks: 'his', then his tricks up to this meeting. The Prototype's change as it goes (protoTurn). */
 function hisTricks(run) {
   if (run.proto) return ['his', 'proto'];
   const meet = clampN(run.boss.meet || 1, 1, MEETING_COUNT);
-  return ['his', ...MEETINGS[meet].filter((q) => q !== 'ragequit' || !run.quitted)];
+  return ['his', ...MEETINGS.slice(1, meet + 1).flat().filter((q) => q !== 'ragequit' || !run.quitted)];
 }
 
 /** Does he do this now? In the Prototype what he does changes every two minutes. */
 const does = (run, q) => (run.level.proto ? run.level.proto.tricks.includes(q) : hasQuirk(run, q));
 
-/** His tricks, as a tray is dealt. */
-function stranger(run, ev) {
-  const f = run.level;
-  if (!hasQuirk(run, 'his')) return;
-  const t = f.trayNo;
-  if (f.binned && f.binned < t) {
-    f.binned = 0;
-    ev.push({ t: 'unbinned' });
-  }
-  if (run.proto) protoTurn(run, ev);
-  const has = (q) => does(run, q);
-  if (has('threed') && !f.threed && t >= 2) threeD(run, ev);
-  if (has('myturn') && t % (has('handprint') ? 2 : 3) === 0) myTurn(run, ev);
-  if (has('handprint') && t % 3 === 0) handprint(run, ev);
-  if (has('moveit') && t % 2 === 0) moveIt(run, ev);
-  if (has('crowns') && t % 3 === 2) grabCrown(run, ev);
-  if (has('nobin') && t % 3 === 1 && t > 1) noBin(run, ev);
-  if (has('player2') && t % 2 === 0) player2(run, ev);
-  if (has('hold') && t % 2 === 1 && t > 1) holdTray(run, ev);
-  if (has('slam') && t % 3 === 0) slam(run, ev);
-  if (has('trayswap') && t % 3 === 1 && t > 1) traySwap(run, ev);
+/**
+ * From his second meeting on he works in rounds of four trays, so that his tricks never all land on one. Tray 2 starts
+ * the first round: he takes things from you; on tray 3 he plays; on tray 4 he turns the board upside down; and on tray
+ * 5 he rewinds tray 4. Which trays of a round a trick comes on, as the tray's number modulo 4. The more he has to do,
+ * the more some give way, so a tray never has more than three (four on tray 2, as the game turns 3D).
+ */
+const ROUND = {
+  crowns: () => [2], nobin: () => [2], hold: (has) => (has('slam') ? [2] : [2, 0]),
+  myturn: (has) => (has('hold') ? [3] : [2, 3]), moveit: () => [3], player2: () => [3],
+  slam: () => [0], handprint: () => [0], trayswap: () => [0],
+  rewind: () => [1],
+};
+/** In his first meeting, and in the Prototype, where he does three things at a time, each trick has its own beat: every so many trays, and on which of them. */
+const BEAT = {
+  myturn: [2, 0], handprint: [3, 0], moveit: [2, 0], rewind: [4, 0], crowns: [3, 2], nobin: [3, 1], player2: [2, 0], hold: [2, 1], slam: [3, 0], trayswap: [3, 1],
+};
+
+/** Is this tray one that this trick of his comes on? */
+function comes(run, q) {
+  const t = run.level.trayNo;
+  const has = (id) => does(run, id);
+  if (t < 2 || !has(q)) return false;
+  if (!run.proto && has('rewind')) return ROUND[q](has).includes(t % 4);
+  const [every, on] = q === 'myturn' && !has('handprint') ? [3, 0] : BEAT[q];
+  return t % every === on;
 }
 
-/** Every 4th tray his remote rewinds the tray before, instead of dealing a new one. */
+/** His tricks, as a tray is dealt. His hand comes down on the tray last. */
+function stranger(run, ev) {
+  if (!hasQuirk(run, 'his')) return;
+  if (run.proto) protoTurn(run, ev);
+  if (does(run, 'threed') && !run.level.threed && run.level.trayNo >= 2) threeD(run, ev);
+  if (comes(run, 'crowns')) grabCrown(run, ev);
+  if (comes(run, 'nobin')) noBin(run, ev);
+  if (comes(run, 'myturn')) myTurn(run, ev);
+  if (comes(run, 'moveit')) moveIt(run, ev);
+  if (comes(run, 'player2')) player2(run, ev);
+  if (comes(run, 'slam')) slam(run, ev);
+  if (comes(run, 'handprint')) handprint(run, ev);
+  if (comes(run, 'trayswap')) traySwap(run, ev);
+  if (comes(run, 'hold')) holdTray(run, ev);
+}
+
+/** Does his remote rewind the tray before, instead of dealing this one? */
 function rewinds(run) {
   const f = run.level;
-  return does(run, 'rewind') && !f.hit && f.rew?.no === f.trayNo - 1 && f.trayNo % 4 === 0 && f.rew.tray.filter((id) => id != null).length >= 2;
+  return !f.hit && comes(run, 'rewind') && f.rew?.no === f.trayNo - 1 && f.rew.tray.filter((id) => id != null).length >= 2;
 }
 
-/** What his remote goes back to: the board, the score and the tray as the tray was dealt. */
+/** What his remote goes back to: the board, the score, the clock and the tray as the tray was dealt. */
 function keepTray(run) {
   const f = run.level;
-  return { no: f.trayNo, board: f.board.map((cell) => cell && { ...cell }), score: f.score, combo: f.combo, grace: f.grace, misses: f.misses, tray: [...f.tray], need: f.need };
+  return { no: f.trayNo, left: f.clock?.left, board: f.board.map((cell) => cell && { ...cell }), score: f.score, combo: f.combo, grace: f.grace, misses: f.misses, tray: [...f.tray], need: f.need };
 }
 
-/** REW: the tray again, its blocks back, the board and the score as they were. "i hope you remember where you put them." */
+/** REW: the tray again, its blocks back, and the board, the score and the clock as they were. "i hope you remember where you put them." */
 function rewTray(run, ev) {
   const f = run.level;
   const back = f.rew;
@@ -1072,13 +1101,21 @@ function rewTray(run, ev) {
   f.deck = f.deck.filter((id) => !ids.includes(id));
   for (const id of f.tray) if (id != null && !ids.includes(id)) toss(run, id);
   f.board = back.board.map((cell) => cell && { ...cell });
+  // A crown that has come home since is back on the board as well. One you don't have any more leaves its space empty.
+  f.board.forEach((cell, i) => {
+    if (cell?.k !== 'crown') return;
+    const tile = run.tiles.find((t) => t.uid === cell.uid);
+    if (tile) Object.assign(tile, { grabbed: true, spot: i }); else f.board[i] = null;
+  });
   Object.assign(f, { score: back.score, combo: back.combo, grace: back.grace, misses: back.misses });
   f.tray = back.tray.map((id) => (ids.includes(id) ? id : null));
   f.nested = [];
   f.need = Math.min(back.need, ids.length);
   f.step = 'place';
   tintTray(run);
-  ev.push({ t: 'rew', board: f.board.map((cell) => cell && { ...cell }), score: f.score, combo: f.combo, grace: f.grace, tray: [...f.tray], ...trays(f) });
+  const was = f.clock?.left;
+  if (back.left > was) Object.assign(f.clock, { left: back.left, stretch: back.left <= STRETCH_MS });
+  ev.push({ t: 'rew', board: f.board.map((cell) => cell && { ...cell }), score: f.score, combo: f.combo, grace: f.grace, tray: [...f.tray], ...trays(f), was, left: f.clock?.left });
 }
 
 /** Your blocks on the board, as near as it can tell: squares side by side of one color, put down on the same tray. */
@@ -1115,54 +1152,121 @@ function relOf(cells) {
 
 const fullCount = (run, board) => { const { rows, cols } = fullLines(run, board); return rows.length + cols.length; };
 
-/** Where squares in this shape fit snuggest, against the edges and other squares, never finishing a line: lists of spaces in the order of `rel`. `skip`: spaces (in the same order) the shape may not go back to. */
-function snugSpots(run, rel, skip = null) {
+/** Where squares in this shape fit without finishing a line: lists of spaces in the order of `rel`. */
+function openSpots(run, rel) {
   const f = run.level;
   const { h, w, on } = mapOf(run);
   const [tall, wide] = [Math.max(...rel.map((p) => p[0])) + 1, Math.max(...rel.map((p) => p[1])) + 1];
   const shut = blocked(run);
   const before = fullCount(run, f.board);
-  let best = -1;
-  let spots = [];
+  const spots = [];
   for (let r = 0; r + tall <= h; r++) {
     for (let c = 0; c + wide <= w; c++) {
       const cells = rel.map(([y, x]) => at(r + y, c + x));
       if (cells.some((i) => !on[i] || f.board[i] || shut.includes(i))) continue;
-      if (skip && cells.every((i, k) => i === skip[k])) continue; // where it already was
       const board = f.board.slice();
       for (const i of cells) board[i] = { c: 0 };
-      if (fullCount(run, board) > before) continue;
-      const n = snug(run, cells);
-      if (n > best) { best = n; spots = []; }
-      if (n === best) spots.push(cells);
+      if (fullCount(run, board) <= before) spots.push(cells);
     }
   }
   return spots;
 }
 
-/** "i think that block would go better here": he lifts one of your blocks off the board and sets it down somewhere snug. */
+/** The snuggest of those, against the edges and other squares. */
+function snugSpots(run, rel) {
+  const spots = openSpots(run, rel).map((cells) => [snug(run, cells), cells]);
+  const best = Math.max(...spots.map(([n]) => n));
+  return spots.filter(([n]) => n === best).map(([, cells]) => cells);
+}
+
+/** The shapes in the player's bag and tray, each with how much it matters: all together 1, and half of that for the tray. */
+function shapesOf(run) {
+  const much = new Map();
+  const add = (list, share) => {
+    const pieces = list.map((id) => pieceOf(run, id)).filter(Boolean);
+    for (const { shape } of pieces) much.set(shape, (much.get(shape) || 0) + share / pieces.length);
+  };
+  add(run.bag.map((p) => p.id), 0.5);
+  add(run.level.tray.filter((id) => id != null), 0.5);
+  return [...much].map(([id, share]) => [SHAPES[id], share]);
+}
+
+/**
+ * How good a board is for the player. `room`: the places it has for their blocks; the fewer are left, the more each
+ * one is worth. `ragged`: the sides where a space and a square meet. `all`: those two together, and lines that are
+ * nearly full, and gaps that only a single square fills.
+ */
+function comfort(run, shapes) {
+  const { h, w, on, rows, cols, beside, cells } = mapOf(run);
+  const { board } = run.level;
+  const shut = blocked(run);
+  const open = on.map((yes, i) => yes && !board[i] && !shut.includes(i));
+  let [room, ragged, all] = [0, 0, 0];
+  for (const [shape, share] of shapes) {
+    let places = 0;
+    for (let r = 0; r + shape.h <= h; r++) {
+      for (let c = 0; c + shape.w <= w; c++) if (shape.cells.every(([y, x]) => open[at(r + y, c + x)])) places++;
+    }
+    room += share * Math.log2(1 + places);
+  }
+  for (const line of [...rows, ...cols]) all += (line.filter((i) => !open[i]).length / line.length) ** 2 * NEARLY;
+  for (const i of cells) {
+    if (!open[i]) continue;
+    const next = beside[i].filter((j) => open[j]).length;
+    ragged += beside[i].length - next;
+    if (!next) all -= GAP;
+  }
+  return { room, ragged, all: all + room * ROOM - ragged * RAGGED };
+}
+const [ROOM, NEARLY, RAGGED, GAP] = [4, 2, 0.5, 1.5];
+const BAD = 0.5; // how much worse the board has to be for a move to be a bad one
+const NEARLY_WORST = 0.7;
+
+/**
+ * "i think that block would go better here": he lifts one of your blocks off the board and sets it down where it does
+ * the most harm: always with less room for your blocks after it, and a more ragged board. The block is one of those
+ * that can do nearly as much harm as any. It never finishes a line, and leaves at least one block of the tray a place
+ * to go. If no move is a bad one, he leaves the board alone.
+ */
 function moveIt(run, ev) {
   const f = run.level;
   const old = f.board;
-  for (const from of shuffle(run, 'fate', blocksOn(run).filter((g) => g.length >= 2))) {
-    const board = old.slice();
-    for (const i of from) board[i] = null;
-    f.board = board;
-    // The snuggest spot other than where it was: when it already sat snuggest, the next best.
-    const spots = snugSpots(run, relOf(from), from);
-    if (!spots.length) { f.board = old; continue; }
-    const to = pick(run, 'fate', spots);
-    from.forEach((i, k) => { board[to[k]] = old[i]; });
-    ev.push({ t: 'moveit', from, to, cells: from.map((i) => ({ ...old[i] })) });
-    return true;
+  const shapes = shapesOf(run);
+  const before = comfort(run, shapes);
+  const stuck = isStuck(run);
+  const moves = [];
+  for (const from of blocksOn(run).filter((g) => g.length >= 2)) {
+    const bare = old.slice();
+    for (const i of from) bare[i] = null;
+    f.board = bare;
+    let harm = BAD;
+    let boards = [];
+    for (const to of openSpots(run, relOf(from))) {
+      const board = bare.slice();
+      from.forEach((i, k) => { board[to[k]] = old[i]; });
+      f.board = board;
+      const now = comfort(run, shapes);
+      const n = before.all - now.all;
+      if (n < harm - 1e-9 || now.room >= before.room - 1e-9 || now.ragged <= before.ragged || (!stuck && isStuck(run))) continue;
+      if (n > harm + 1e-9) { harm = n; boards = []; }
+      boards.push([to, board]);
+    }
+    if (boards.length) moves.push({ harm, from, boards });
   }
   f.board = old;
-  return false;
+  if (!moves.length) return false;
+  const most = Math.max(...moves.map((m) => m.harm));
+  const { from, boards } = pick(run, 'fate', moves.filter((m) => m.harm >= most * NEARLY_WORST));
+  const [to, board] = pick(run, 'fate', boards);
+  f.board = board;
+  ev.push({ t: 'moveit', from, to, cells: from.map((i) => ({ ...old[i] })) });
+  return true;
 }
 
-/** He takes one of your crowns off the shelf and sets it on the board as a square. Clear its line and it comes back. */
+/** He takes one of your crowns off the shelf and sets it on the board as a square. Clear its line and it comes back. He holds one at a time. */
 function grabCrown(run, ev) {
   const f = run.level;
+  if (run.tiles.some((t) => t.grabbed)) return false;
   const mine = activeTiles(run);
   const shut = blocked(run);
   const before = fullCount(run, f.board);
@@ -1241,6 +1345,7 @@ function slam(run, ev) {
     f.board = board;
     ev.push({ t: 'slam', side, moves });
     settle(run, ev, { cells: [] });
+    crownsHome(run, ev);
     return true;
   }
   return false;
@@ -1289,8 +1394,8 @@ function threeD(run, ev, on = true) {
 }
 
 /**
- * What he does as the score nears the goal: shakes it back to half (meeting 6, and once in the Prototype), puts on a
- * win that isn't one and a round 2 (meeting 7), or quits the run for you (meeting 8). True if he did something.
+ * What he does as the score nears the goal, each once a fight: from meeting 6 on he shakes it back to half, from meeting
+ * 7 on he puts on a win that isn't one and a round 2, and in meeting 8 he quits the run for you. True if he did something.
  */
 function hisTwist(run, ev) {
   const f = run.level;
@@ -1305,24 +1410,27 @@ function hisTwist(run, ev) {
     ev.push({ t: 'ragequit' });
     return true;
   }
-  const shake = run.proto ? f.score >= f.goal * 0.7 : f.score >= f.goal && hasQuirk(run, 'shake');
-  if (shake && !f.shaken) {
+  // The shake waits for the goal, unless something else happens there: then it comes at 70% of the way.
+  const shakes = run.proto || hasQuirk(run, 'shake');
+  if (shakes && !f.shaken && f.score >= f.goal * (run.proto || hasQuirk(run, 'fakewin') ? 0.7 : 1)) {
+    const was = f.clock.left;
     f.shaken = true;
     f.score = Math.floor(f.goal / 2);
-    if (!run.proto) f.clock.left = Math.max(f.clock.left, Math.round(f.clock.total / 2));
+    if (!run.proto) f.clock.left = Math.max(was, Math.round(f.clock.total / 2));
     f.clock.stretch = f.clock.left <= STRETCH_MS;
     f.rew = null;
-    ev.push({ t: 'shake', score: f.score, left: f.clock.left });
+    ev.push({ t: 'shake', score: f.score, was, left: f.clock.left });
     return true;
   }
   if (f.score >= f.goal && hasQuirk(run, 'fakewin') && !f.round2) {
+    const was = f.clock.left;
     f.round2 = true;
     Object.assign(f, { score: 0, combo: 0, grace: graceSize(run) });
     f.clock.left = f.clock.total;
     f.clock.stretch = false;
     // A whole set of trays, and what is left of this one is the first of them.
     allTrays(run, f.step === 'place' && f.need > 0 && f.tray.some((id) => id != null) ? 1 : 0);
-    ev.push({ t: 'fakewin', left: f.clock.left, ...trays(f) });
+    ev.push({ t: 'fakewin', was, left: f.clock.left, ...trays(f), swaps: f.swaps });
     return true;
   }
   return false;
@@ -1349,7 +1457,7 @@ function protoTurn(run, ev) {
   const f = run.level;
   const p = f.proto;
   const act = Math.floor((f.clock.total - f.clock.left) / ACT_MS) + p.skew;
-  if (act !== p.act) nextAct(run, ev, act);
+  if (act > p.act) nextAct(run, ev, act); // his remote can turn the clock back, but not to the act before
 }
 
 function nextAct(run, ev, act) {
@@ -1471,9 +1579,10 @@ function handprint(run, ev) {
       if (used === best) spots.push(at(r, c));
     }
   }
-  if (!spots.length) return;
+  if (!spots.length) return false;
   f.print = { at: pick(run, 'fate', spots), size: PRINT, until: f.trayNo + 1 };
   ev.push({ t: 'print', ...f.print });
+  return true;
 }
 
 /** Tells the interface that squares appeared on their own. `uid` is the crown that did it. */
@@ -2855,7 +2964,8 @@ function finish(run, ev) {
 // Sized with bots that play at a person's pace, 5 to 6 seconds a block, and misjudge some moves as people do. A good
 // player wins about 9 in 10 of the champion fights with the first two tokens and about 2 in 3 with the Black Token,
 // and about 3 in 4 of his. A casual one wins about 3 in 4, 1 in 3 and half.
-const CLOCK = { champ: [4, 5, 6, 7], demo: 8, proto: 20 }; // minutes: a champion's fight gets one more with each token
+// Minutes. A champion's fight gets one more with each token, and his one more with each meeting, as he has more to do.
+const CLOCK = { champ: [4, 5, 6, 7], demo: 8, meeting: 1, proto: 20 };
 const CLOCK_GOAL = { champ: 2.5, demo: 4 };                // times the goal the level would have had
 export { TRAY_MS };
 export const STRETCH_MS = 30000;  // the last stretch, when a champion makes its last move
@@ -2865,17 +2975,20 @@ const FAKE_MS = 240000;           // stuck this early in the Prototype, he prete
 
 /** Is the last fight of this run against the clock? Every champion's, and every one of his. */
 const againstClock = (run) => !!run.boss?.champ || run.boss?.demo > 0;
-const clockFor = (run) => 60000 * (run.proto ? CLOCK.proto : run.boss.demo > 0 ? CLOCK.demo : CLOCK.champ[Math.min(run.difficulty, CLOCK.champ.length) - 1]);
+const clockFor = (run) => 60000 * (run.proto ? CLOCK.proto
+  : run.boss.demo > 0 ? CLOCK.demo + CLOCK.meeting * ((run.boss.meet || 1) - 1)
+    : CLOCK.champ[Math.min(run.difficulty, CLOCK.champ.length) - 1]);
 const clockTime = (run) => Math.max(60000, clockFor(run) + (trayCount(run) - ownTrays(run)) * TRAY_MS);
 
 /** Which tray this is, how many had been used before this set of them, and the last of the set: what the screen shows. */
 const trays = (f) => ({ no: f.trayNo, from: f.from || 0, max: f.trayMax });
 
-/** A whole set of trays again. `now`: 1 when the tray on the table is the first of them. */
+/** A whole set of trays again, and every swap. `now`: 1 when the tray on the table is the first of them. */
 function allTrays(run, now = 0) {
   const f = run.level;
   f.from = f.trayNo - now;
   f.trayMax = f.from + trayCount(run);
+  f.swaps = Math.max(f.swaps, allSwaps(run));
   Object.assign(f, { lap: f.clears, snoozed: false, rew: null });
 }
 
@@ -2886,19 +2999,19 @@ function sameTray(f) {
   f.trayMax++;
 }
 
-/** What to tell the player before a fight against the clock: its time in ms, and how many trays come at a time. */
-export const fightRules = (run) => (run.level.clock ? { ms: clockTime(run), trays: trayCount(run) } : null);
+/** What to tell the player before a fight against the clock: its time in ms, and how many trays and swaps come at a time. */
+export const fightRules = (run) => (run.level.clock ? { ms: clockTime(run), trays: trayCount(run), swaps: allSwaps(run) } : null);
 
 /**
- * Out of trays against the clock: there are as many as at the start again, for nothing. The board and the score stay.
- * To some crowns it is like a new level (`newSet` in tiles.js): they start over.
+ * Out of trays against the clock: there are as many as at the start again, and as many swaps, for nothing. The board
+ * and the score stay. To some crowns it is like a new level (`newSet` in tiles.js): they start over.
  */
 function newSet(run, ev) {
   const f = run.level;
   f.sets = (f.sets || 0) + 1;
   allTrays(run);
   const crowns = acting(run).filter(([def]) => def.newSet);
-  ev.push({ t: 'newset', ...trays(f), uids: [...new Set(crowns.map(([, me]) => me.uid))] });
+  ev.push({ t: 'newset', ...trays(f), swaps: f.swaps, uids: [...new Set(crowns.map(([, me]) => me.uid))] });
   const api = helperApi(run, ev);
   for (const [def, me] of crowns) def.newSet(run, me, api);
 }
@@ -3030,6 +3143,18 @@ export function fitTrays(run) {
   if (!f?.clock || f.from !== undefined) return false;
   f.from = 0;
   if (f.trayNo) allTrays(run, 1);
+  return true;
+}
+
+/**
+ * Before 2.16 he had only the tricks of the meeting, not those of the ones before. A fight with him saved before it
+ * starts is made again, with all of them and the time for it. One under way goes on as it was. True if the run was
+ * changed.
+ */
+export function fitTricks(run) {
+  if (run.phase !== 'ready' || run.round !== 2 || !(run.boss?.demo > 0) || run.proto) return false;
+  if (run.level.quirks.join() === hisTricks(run).join()) return false;
+  prepare(run);
   return true;
 }
 

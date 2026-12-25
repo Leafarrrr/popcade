@@ -1,47 +1,58 @@
-// Starts the app and moves between screens. The run's phase decides what is showing.
-import * as E from './engine.js';
+// Starts the app and moves between screens. What the run is at decides what is showing.
+import * as arena from './arena.js';
 import { blockCanvas, picsReady, setSymbols } from './art.js';
-import { CHAMP_OF_MAP } from './champs.js';
+import { Cards } from './cards.js';
 import * as D from './demo.js';
+import { check as checkFeats } from './feats.js';
+import { temper } from './foes.js';
 import { FX, motion } from './fx.js';
+import { packFile } from './look.js';
 import { iconPic } from './looks.js';
-import { MAPS } from './maps.js';
+import * as M from './market.js';
+import * as music from './music.js';
 import { Play } from './play.js';
-import { hash } from './rng.js';
+import { hash, randomSeed } from './rng.js';
+import * as G from './rules.js';
 import * as S from './screens.js';
 import { Shop } from './shop.js';
 import { buzz, sound } from './sound.js';
-import * as music from './music.js';
-import { check as checkFeats } from './feats.js';
-import { check as checkCrowns, lockedIds } from './unlocks.js';
-import { dropRun, finishDaily, isOpen, loadRun, meta, record, saveMeta, saveRun, today } from './store.js';
+import { dropRun, finishDaily, hasWon, isOpen, loadRun, meet, meta, record, saveMeta, saveRun, today } from './store.js';
+import * as T from './story.js';
 import { Title } from './title.js';
-import { $, $$, closeCover, closeSheet, coverOpen, dismissSheet, fmt, paintRays, sheetOpen, toast, wire } from './ui.js';
+import { $, $$, closeCover, closeSheet, coverOpen, dismissSheet, icon, paintRays, sheetOpen, toast, wire } from './ui.js';
+import { check as checkCrowns, lockedIds } from './unlocks.js';
 
-const RESCUE = ['hammer', 'fresh', 'patch', 'filler', 'spare', 'eraser', 'monster'];   // boosters that can help when nothing fits
-const HELPERS = ['tweezers', 'cubby', 'volcano', 'timemachine'];   // crowns that can, when tapped
 const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
+/** The champions of a run, and those he borrows from in his own game: only their songs have to be downloaded. */
+const songs = (run) => [...run.fights.flatMap(({ id, as }) => [as, id]), ...(run.acts || [])].filter((id) => G.FIGHTS[id]?.last);
+/** What the first steps have shown: no hint has to say it again. */
+const STEPS = ['lesson', 'drag', 'bar', 'mark', 'stone'];
 
 const app = {
   fx: new FX($('#fx')),
   run: null,
-  slot: 'run',            // which save this run lives in: 'run', 'daily' or 'test' (a run from the test panel)
+  slot: 'run',            // which save this run lives in: 'run', 'daily' or 'test' (a run from the test panel). The first steps live in none
+  then: null,             // what comes after the first steps
   installPrompt: null,
 
   // ---------------------------------------------------------------- runs
 
+  /** A new run. `seen` and `first` make it the same run again, with the same `seed`: whom it brings, and what it starts with. */
   start(opts) {
     if (this.fx.wipe) return;
-    this.slot = opts.test ? 'test' : opts.daily ? 'daily' : 'run';
-    // How often he has been fought decides how strong he is the next time, whichever map that is on.
+    const { map = 'classic', difficulty = 1, seed = randomSeed(), daily = '', test = null } = opts;
+    // Somebody who has never played learns it in four moves first.
+    if (!meta.runs && !meta.known.lesson && !test) { this.teach(() => this.start(opts)); return; }
+    this.slot = test ? 'test' : daily ? 'daily' : 'run';
     // Locked crowns stay out of the run. The daily run is the same for everybody, and the test panel's has them all.
-    const locked = opts.test || opts.daily ? [] : lockedIds(meta);
-    // Once he has quit a run on you, he never does it again: `quit` leaves that out of his last trick list.
-    this.run = E.newRun({ ...opts, fight: D.story().met + 1, locked, quit: !!D.story().proto });
-    if (opts.test && opts.crowns) E.giveCrowns(this.run);
-    if (opts.test?.kit) E.giveKit(this.run, opts.test.kit);
-    this.run.before = { ...meta.best };
-    if (!opts.test) meta.runs++;
+    const { seen = daily || test ? [] : [...meta.met], first = !meta.runs && !daily } = opts;
+    // The daily is the same for everybody: every crown is in it, but for the two nobody has heard of.
+    const locked = test ? [] : daily ? G.LIST.filter((d) => d.hidden).map((d) => d.id) : lockedIds(meta);
+    this.run = G.newRun({ seed, map, token: difficulty, seen, locked });
+    Object.assign(this.run, { seen, first, daily, test, before: { ...meta.best } });
+    if (test) G.rig(this.run, test); else { meta.runs++; meet(this.run); }
+    if (G.mapOf(this.run).proto || test?.n || test?.boss) { this.fight(); return; } // his game gives nothing to begin with
+    M.welcome(this.run, first);
     this.save();
     this.wipe(() => this.open());
   },
@@ -50,7 +61,7 @@ const app = {
     const { date, done, going } = S.titleState();
     if (done) S.dailyDone(this, date, done);
     else if (going) this.resume('daily');
-    else this.start({ seed: `daily-${date}`, daily: date, map: MAPS[hash(date) % MAPS.length].id }); // the same for everybody
+    else this.start({ seed: `daily-${date}`, daily: date, map: G.MAPS[hash(date) % G.MAPS.length].id }); // the same for everybody
   },
 
   resume(slot) {
@@ -63,25 +74,28 @@ const app = {
 
   /** Keeps the run and the records. `events`: what the move just made returned, for achievements. */
   save(events = []) {
-    const { run } = this;
+    const { run, slot } = this;
+    if (!slot) return; // the first steps
+    T.tell(run, events); // he counts test runs as well: that is how the panel plays his story
     const opened = run.test ? [] : record(run); // a test run leaves the records alone
     const got = checkFeats(meta, run, events, { open: isOpen, when: today() });
     // A crown opened now can turn up in this run's next shop already.
     const freed = checkCrowns(meta, run, events);
-    if (freed.length && run.locked) run.locked = run.locked.filter((id) => !freed.includes(id));
+    if (freed.length) run.locked = run.locked.filter((id) => !freed.includes(id));
     got.push(...freed.map((id) => `crown:${id}`));
-    // He quit the run for you: his own game opens now, even if the app is closed before the show ends.
-    if (events.some((e) => e.t === 'ragequit')) D.story().proto = true;
     if (got.length || events.length) saveMeta();
-    if (run.phase === 'over') {
-      if (run.daily) finishDaily(run);
-      dropRun(this.slot);
-    } else saveRun(this.slot, run);
+    const lost = ['lost', 'quit'].includes(run.fight?.phase); // nothing to come back to
+    if (run.daily && (lost || run.won)) finishDaily(run);
+    if (lost) dropRun(slot); else saveRun(slot, run);
     // At the end of a run its own banner says so.
-    if (opened.length && run.phase !== 'over') setTimeout(() => toast(`<b>New map!</b>${opened[0].name} is ready to play.`, 3400), 1500);
+    if (opened.length && !lost && !hasWon(run)) setTimeout(() => toast(`<b>New map!</b>${opened[0].name} is ready to play.`, 3400), 1500);
     // A move is saved before the board starts showing it: wait a moment, so the banner waits for the show.
     if (got.length) setTimeout(() => this.cheer(got));
   },
+
+  /** The hints that have been read. */
+  get known() { return meta.known; },
+  seen(key) { if (!meta.known[key]) { meta.known[key] = true; saveMeta(); } },
 
   // ---------------------------------------------------------------- achievements
 
@@ -128,7 +142,7 @@ const app = {
 
   // ---------------------------------------------------------------- what is on screen
 
-  show(name, sky = name) {
+  show(name) {
     for (const s of $$('.screen')) s.hidden = s.id !== name;
     document.body.classList.toggle('testing', !!this.run?.test && name !== 'title'); // shows the test run's button
     if (name !== 'play') document.body.classList.remove('glitched'); // a champion's sky, as his game borrows it
@@ -136,159 +150,225 @@ const app = {
     closeSheet();
     play.leave();
     shop.leave();
-    document.body.dataset.sky = sky;
+    this.cards.leave();
+    if (name === 'title') this.mood();
   },
 
-  /** Shows whatever the run's phase calls for. */
-  open() {
+  /**
+   * The sky and the music that belong to a fight, to the shop, or to the title. `hush`: nothing plays yet, and nothing
+   * gives away who comes.
+   */
+  mood(id = '', hush = false) {
+    const foe = G.FIGHTS[id];
+    const his = id === G.LAST;
+    const map = foe && G.mapOf(this.run);
+    const level = !!foe && (!foe.boss || (!!map.proto && hush)); // his own game begins like any other level
+    document.body.dataset.sky = id === 'shop' ? 'shop' : !foe ? 'title' : level ? 'play' : 'boss';
+    // Every map has a sky of its own for its levels.
+    const sky = level && map.sky;
+    for (const k of [0, 1, 2]) document.body.style.setProperty(`--s${k + 1}`, sky ? sky[k] : '');
+    arena.show(foe?.last && !his ? id : null);
+    D.dim(his && !hush, true);
+    if (foe?.boss && !hush) music.play(id, { again: true }); else music.stop();
+    if (foe?.boss) temper(play, this.run.fight.bar);
+  },
+  /** The title's sky and quiet, once the card at the end of a fight hides the change. */
+  calm() { setTimeout(() => { if (coverOpen() && !this.fx.wipe) this.mood(); }, 350); },
+
+  /**
+   * Shows what the run is at: the cards it starts with, the shop, or a fight, which its stage or its boss announces
+   * first. `events`: a fight that is just starting. Returns what comes once the curtain is up.
+   */
+  open(events = null) {
     const { run } = this;
     // The songs of the last fight are downloaded early on, so they are there even if the connection goes.
-    music.bring([CHAMP_OF_MAP[run.map]?.id, run.demo && 'demo']);
-    if (run.phase === 'shop') {
+    music.bring(songs(run));
+    if (run.shop) {
       this.show('shop');
+      this.mood('shop');
       shop.enter(run);
-      // The last shop: the champion's song is unpacked meanwhile, so it can start with the fight.
-      if (run.round === 1 && run.boss?.champ) music.ready(run.boss.id);
-      return;
+      return () => shop.begin();
     }
-    const boss = run.round === 2;
-    this.show('play', boss ? 'boss' : 'play');
-    play.enter(run);
-    if (run.phase === 'victory') S.victory(this);
-    else if (run.phase === 'ready') {
-      if (run.proto) S.protoIntro(this);
-      else if (boss) S.bossIntro(this);
-      else if (run.round === 0) S.stageIntro(this);
-      else this.begin();
+    if (run.gift) {
+      this.show('');
+      this.mood('shop');
+      this.cards.open(run, { done: () => this.fight() });
+      return null;
     }
+    if (!run.fight) return () => this.fight(); // closed right between two screens
+    const { id, as } = run.fights[run.n];
+    const his = id === G.LAST;
+    const starts = events || run.ready?.events;
+    this.show('play');
+    play.show(starts);
+    if (his && !starts && run.fight.phase === 'play') {
+      // He is playing already: his sky and his song, or those of the champion he borrows from.
+      this.mood(G.actorOf(run));
+      D.setting(play);
+    } else this.mood(as || id, his && !as);
+    if (run.ready) {
+      ({ boss: S.bossIntro, stage: S.stageIntro, proto: S.protoIntro })[run.ready.by](this);
+      return null;
+    }
+    return () => {
+      play.begin();
+      const { said } = T.story();
+      if (!his || starts || said.closed || run.fight.phase !== 'play') return;
+      said.closed = true;
+      saveMeta();
+      D.say(play, 'closing it doesn’t stop me.', 2000);
+    };
   },
 
-  /** A curtain of blocks, with `mid` behind it. */
+  /** Starts the fight whose turn it is. */
+  fight() {
+    const { run } = this;
+    if (this.fx.wipe) return;
+    run.since = { ...run.stats };
+    const { id, at } = run.fights[run.n];
+    if (id === G.LAST) T.expect(run);
+    const events = G.start(run);
+    const by = this.teaching() ? '' : G.mapOf(run).proto ? 'proto' : G.FIGHTS[id].boss ? 'boss' : at.endsWith('-1') ? 'stage' : '';
+    run.ready = by ? { by, events } : null;
+    this.save(events);
+    this.wipe(() => this.open(events));
+  },
+  /** "Let's go!" */
+  begin() {
+    if (!this.run?.ready || this.fx.wipe) return;
+    this.run.ready = null;
+    this.save();
+    closeCover();
+    play.begin();
+  },
+
+  /** A curtain of blocks, with `mid` behind it. What `mid` returns comes once the curtain is up. */
   wipe(mid) {
     if (this.fx.wipe) return;
+    play.halt();
     const { classList } = document.documentElement;
     classList.add('wiping');
     sound.wipe();
-    this.fx.cover(() => { mid(); sound.wipeOut(); }, () => { classList.remove('wiping'); this.settled(); });
+    let after = null;
+    this.fx.cover(() => { after = mid(); sound.wipeOut(); }, () => { classList.remove('wiping'); if (typeof after === 'function') after(); });
   },
 
-  /** Nothing is moving any more: ask the player for whatever comes next. */
-  settled() {
+  // ---------------------------------------------------------------- the end of a fight
+
+  won() {
     const { run } = this;
-    if (!run || play.root.hidden || play.seq.busy || play.drag || sheetOpen() || coverOpen() || this.fx.wipe) return;
-    if (run.phase === 'hit') S.hitChoice(this);
-    else if (run.phase === 'cleared' && run.proto) this.ending(); // his own game, beaten
-    else if (run.phase === 'cleared') S.cleared(this);
-    else if (run.phase === 'over' && run.level?.quit) this.quitted(); // he pressed quit for you
-    else if (run.phase === 'over') S.over(this);
-    else if (run.phase === 'play' && !play.aim) {
-      if (E.isStuck(run)) this.stuck(); else play.coach();
-    }
+    if (this.teaching()) { this.calm(); S.ready(this); return; }
+    if (G.mapOf(run).proto) { this.ending(); return; }
+    this.calm();
+    if (hasWon(run)) { S.victory(this); return; }
+    const egg = run.crowns.some((me) => me.id === 'egg');
+    const pay = M.settle(run);
+    this.save();
+    if (!pay) { this.toShop(); return; }
+    // The next one's song and pictures are unpacked meanwhile, so they are there when the fight starts.
+    const { id, as } = run.fights[run.n + 1];
+    music.ready(as || id);
+    if (id === G.LAST) D.fetch(as);
+    S.cleared(this, pay, { healed: play.healed, egg });
   },
-
-  stuck() {
-    const { run } = this;
-    const f = run.level;
-    const end = !f.clock && f.trayNo >= f.trayMax && !f.hit;
-    // After the last tray a Volcano Kit's waiting lines still erupt, and a Snooze Button adds a tray.
-    const lava = end && f.waiting > 0 && E.hasTile(run, 'volcano');
-    const last = end && !lava && (f.snoozed || !E.hasTile(run, 'snooze'));
-    const swap = f.tray.some((id, slot) => id != null && E.swapWay(run, slot));
-    const boost = run.boosters.some((id, i) => RESCUE.includes(id) && E.canUse(run, i));
-    const tap = run.tiles.some((t) => HELPERS.includes(t.id) && E.canTap(run, t.uid));
-    const ways = [swap && 'Swap one', boost && 'use a booster', tap && 'tap a crown'].filter(Boolean).slice(0, 2).join(' or ');
-    if (boost) play.pointOut(RESCUE);
-    const small = ways ? `${ways[0].toUpperCase()}${ways.slice(1)}, or` : last ? 'That was your last tray.' : '';
-    if (play.node.notice.hidden) sound.deny();
-    play.hint('');
-    if (f.clock) {
-      // Against the clock, shaking the board loose costs points instead of the tray.
-      const say = small || 'Shake the board loose to go on.';
-      play.notice(`<span><b>No block fits!</b><small>${say}</small></span><button class="candy small" data-do="scrap"><span>Shake loose</span><b>−${fmt(E.jamCost(run))}</b></button>`, swap);
-      return;
-    }
-    play.notice(`<span><b>No block fits!</b>${small ? `<small>${small}</small>` : ''}</span><button class="candy small" data-do="scrap"><span>${lava ? 'Erupt!' : f.trayNo < f.trayMax || (end && !last) ? 'Next tray' : f.hit ? 'Cash in' : 'End run'}</span></button>`, swap);
+  lost() {
+    this.calm();
+    S.over(this);
   },
-
-  /** He pressed quit for you: the run is gone. His own game waits on the map screen. */
+  /** He pressed quit for the player: the run is gone. His own game waits on the map screen. */
   quitted() {
     if (!this.run || this.fx.wipe) return;
-    D.story().proto = true;
+    T.story().proto = true;
     saveMeta();
     dropRun(this.slot);
     this.wipe(() => {
       this.run = null;
       this.show('title');
       title.enter(true);
-      D.titleSay(title, ['see you in my game.'], 1300);
+      T.titleSay(title, ['see you in my game.'], 1300);
       setTimeout(() => { if (!title.root.hidden) toast('<b>New map!</b>Prototype is ready to play.', 3600); }, 4400);
     });
   },
-
   /** His own game is beaten: it crashes, the game starts over from its title, and he gives in. */
   ending() {
-    const { run } = this;
-    if (!run || this.fx.wipe || this.crashing) return;
-    this.crashing = true;
-    this.hushed = true;
-    const s = D.story();
-    s.beaten = Math.max(1, s.beaten || 0);
-    // The last achievement and his crown open now; their banners wait until he has said his piece.
-    const got = checkFeats(meta, run, [], { open: isOpen, when: today() });
-    got.push(...checkCrowns(meta, run, []).map((id) => `crown:${id}`));
-    saveMeta();
+    if (!this.run || this.fx.wipe || this.crashing) return;
+    // The last achievement and his crown are earned already. Their banners wait until he has said his piece.
+    this.crashing = this.hushed = true;
+    if (meta.story.beaten === 1 && !this.cheering.length) this.cheering.push('playerone', 'crown:playertwo'); // the game was closed right then, the first time
     dropRun(this.slot);
-    D.crash(() => {
+    T.crash(() => {
       this.run = null;
       this.show('title');
       title.enter(true);
       this.crashing = false;
       title.busy = true;
-      setTimeout(() => D.admit(title, () => { title.busy = false; this.hushed = false; this.cheer(got); }), 2200);
+      setTimeout(() => T.admit(title, () => { title.busy = this.hushed = false; this.cheer(); }), 2200);
     });
   },
 
-  /** Draw again after a sheet has closed. */
-  refresh() {
-    if (!this.run) return;
-    if (!shop.root.hidden) shop.paint();
-    else { play.paintShelf(); this.settled(); }
+  toShop() { this.wipe(() => this.open()); },
+  leaveShop() {
+    if (this.fx.wipe || !G.next(this.run)) return;
+    this.seen('shop');
+    this.fight();
   },
+  /** The run is won, and goes on past its last stage. */
+  endless() {
+    if (this.fx.wipe || !G.goOn(this.run)) return;
+    M.settle(this.run);
+    this.save();
+    this.toShop();
+  },
+
+  // ---------------------------------------------------------------- the first steps
+
+  /** Is the fight that teaches going on? */
+  teaching() { return this.run?.fights[0].id === 'lesson'; },
+  /** Four moves that show how it goes. A run that is going on waits where it is saved. `then`: what comes after them. */
+  teach(then) {
+    if (this.fx.wipe) return;
+    this.then = then;
+    this.slot = null;
+    this.run = G.newRun({ seed: 'first steps', fights: ['lesson'], map: 'classic', token: 1 });
+    this.fight();
+  },
+  /** The first steps are over, or skipped. */
+  taught() {
+    if (this.fx.wipe || !this.teaching()) return;
+    for (const key of STEPS) meta.known[key] = true;
+    saveMeta();
+    this.then();
+  },
+  /** The first steps once more, from wherever How to play was opened. */
+  teachAgain() {
+    const { slot } = this;
+    this.teach(this.run ? () => this.resume(slot) : () => this.quit());
+  },
+  /** As if somebody came straight from the first steps. */
+  hintsAgain() {
+    meta.known = Object.fromEntries(STEPS.map((key) => [key, true]));
+    saveMeta();
+    toast('All hints will come once more.');
+  },
+
+  // ---------------------------------------------------------------- sheets
 
   // Effects are drawn in front of everything, so clear them before a sheet opens.
-  tileInfo(uid) { this.fx.clear(); S.tileSheet(this, uid); },
-  boosterInfo(i) { this.fx.clear(); S.boosterSheet(this, i); },
-  bag() { play.finish(); this.fx.clear(); S.bag(this); },
-  menu() { play.finish(); this.fx.clear(); S.menu(this); },
-
-  // ---------------------------------------------------------------- moving on
-
-  begin() {
-    closeCover();
-    play.begin();
+  pause() {
+    if (this.fx.wipe || play.drag || this.teaching() || coverOpen()) return;
+    this.fx.clear();
+    this.menu();
   },
-  cashIn() { if (!play.drag) play.act(() => E.cashIn(this.run)); },
-  keepGoing() { play.act(() => E.keepGoing(this.run)); },
-
-  collect() {
-    if (this.fx.wipe || !E.collect(this.run)) return;
-    meta.seen.coach = true;
-    this.save();
-    if (this.run.won && this.run.daily) finishDaily(this.run);
-    this.wipe(() => this.open());
+  /** The pause menu. He can open it, too. */
+  menu() { S.menu(this); },
+  /** A last screen that isn't true: he puts it up. `kind`: 'win' or 'over'. */
+  fake(kind) {
+    this.fx.clear();
+    D.hush(play);
+    S.fake(this, kind);
   },
-
-  endless() {
-    if (this.fx.wipe || !E.goEndless(this.run)) return;
-    this.save();
-    this.wipe(() => this.open());
-  },
-
-  leaveShop() {
-    if (this.fx.wipe || !E.leaveShop(this.run)) return;
-    this.save();
-    this.wipe(() => this.open());
-  },
+  mine() { this.fx.clear(); S.bag(this); },
+  help() { if (!play.drag) { this.fx.clear(); S.help(this); } },
 
   // ---------------------------------------------------------------- settings
 
@@ -298,7 +378,7 @@ const app = {
     music.setVolume(s.music / 100);
     buzz.on = s.buzz;
     motion.less = s.calm;
-    play.base = s.speed;
+    play.setSpeed(s.speed);
     play.shake = s.shake / 100;
     setSymbols(s.symbols);
     document.documentElement.classList.toggle('calm', s.calm);
@@ -306,6 +386,7 @@ const app = {
   },
 };
 
+app.cards = new Cards(app);
 const title = new Title(app);
 const play = new Play(app);
 const shop = new Shop(app);
@@ -314,6 +395,8 @@ Object.assign(app, { title, play, shop });
 // ================================================================ buttons
 
 for (const [id, file] of Object.entries({ book: 'book', feats: 'medal', help: 'checklist', settings: 'gear' })) $(`#title [data-do="${id}"]`).innerHTML = iconPic(file);
+$('#play .level .pic').innerHTML = icon('pause');
+$('#bin .pic').innerHTML = icon('swap');
 
 wire($('#title'), {
   play: () => S.setup(app),
@@ -322,18 +405,14 @@ wire($('#title'), {
   install: () => S.install(app),
   book: () => S.book(),
   feats: () => S.achievements(),
-  help: () => S.help(),
+  help: () => S.help(app),
   settings: () => S.settings(app),
 });
 wire($('#play'), {
-  menu: () => app.menu(),
-  bag: () => app.bag(),
-  cash: () => app.cashIn(),
-  more: () => app.keepGoing(),
-  scrap: () => play.act(() => E.scrapTray(app.run)),
-  cancelAim: () => play.cancelAim(),
-  paint: (k) => play.colorPicked(Number(k)),
-  unpaint: () => play.colorPicked(null),
+  pause: () => app.pause(),
+  help: () => app.help(),
+  swap: () => play.askSwap(),
+  skip: () => app.taught(),
 });
 
 // ================================================================ the sky: slow sunbeams and big blocks drifting by
@@ -343,14 +422,14 @@ function paintSky() {
   rays.className = 'spin';
   paintRays(rays, 0.085);
   $('#sky').append(rays);
-  [['t1', 4, 8, 12, 150], ['q2', 1, 74, 7, 120], ['l1', 2, 82, 46, 170], ['s1', 0, -6, 52, 150], ['v3', 3, 12, 78, 160], ['c1', 1, 70, 80, 130]].forEach(([shape, color, x, y, size], i) => {
-    const c = blockCanvas({ shape, color }, size, 2);
-    c.className = 'drift';
-    c.style.left = `${x}%`;
-    c.style.top = `${y}%`;
-    c.style.setProperty('--t', `${13 + i * 2.3}s`);
-    c.style.setProperty('--d', `${-i * 4}s`);
-    $('#sky').append(c);
+  [['t1', 4, 8, 12, 150], ['q2', 1, 74, 7, 120], ['l1', 2, 82, 46, 170], ['s1', 0, -6, 52, 150], ['v3', 3, 12, 78, 160], ['c1', 1, 70, 80, 130]].forEach(([s, c, x, y, size], i) => {
+    const node = blockCanvas({ s, c }, size, 2);
+    node.className = 'drift';
+    node.style.left = `${x}%`;
+    node.style.top = `${y}%`;
+    node.style.setProperty('--t', `${13 + i * 2.3}s`);
+    node.style.setProperty('--d', `${-i * 4}s`);
+    $('#sky').append(node);
   });
 }
 
@@ -358,30 +437,26 @@ function paintSky() {
 
 /** One step back, as the phone's back button means it. False when there is nowhere left to go. */
 function goBack() {
-  if (app.fx.wipe || dismissSheet() || sheetOpen()) return true;
+  if (app.fx.wipe || $('#handsoff') || dismissSheet() || sheetOpen()) return true;
   if (coverOpen()) {
     const button = $('#cover [data-do="back"]') || $('#cover [data-do="title"]');
     if (button) button.click();
-    else if (app.run?.phase === 'ready') app.quit();
+    else if (app.run?.ready) app.quit();
     return true; // any other cover is a choice that has to be made
   }
   if (!app.run) return false;
-  if (play.picking) play.colorPicked(null);
-  else if (play.aim) play.cancelAim(); else app.menu();
+  if (play.aim) play.setAim(null); else if (play.asked) play.ask(''); else if (shop.picked) shop.look(null); else app.pause();
   return true;
 }
 
 function wirePhone() {
   for (const type of ['pointerdown', 'pointerup', 'touchend']) window.addEventListener(type, () => sound.unlock(), { passive: true });
-  document.addEventListener('visibilitychange', () => {
-    // Against the clock the time stops while the app is away: keep where it got to.
-    if (document.hidden && app.run?.level?.clock && app.run.phase === 'play') app.save();
-    if (document.hidden) sound.sleep(); else sound.wake();
-  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) sound.sleep(); else sound.wake(); });
   document.addEventListener('contextmenu', (e) => e.preventDefault());
   document.addEventListener('gesturestart', (e) => e.preventDefault());
   // Stop the page itself from being dragged or bounced while playing. Lists that scroll still can.
-  document.addEventListener('touchmove', (e) => { if (!e.target.closest?.('.scroll, .tm')) e.preventDefault(); }, { passive: false });
+  document.addEventListener('touchmove', (e) => { if (e.cancelable && !e.target.closest?.('.scroll, .tm')) e.preventDefault(); }, { passive: false });
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') goBack(); });
 
   // Fit everything again whenever the room changes: after turning the phone, after coming back to the app,
   // or when something else moves. Watching the boxes themselves also catches changes that come without a
@@ -457,23 +532,30 @@ async function warmUp() {
   veil.id = 'warm';
   document.body.append(veil);
   const drawn = () => new Promise((ok) => { requestAnimationFrame(() => requestAnimationFrame(ok)); setTimeout(ok, 900); });
-  const run = E.newRun({ seed: 'warm' });
-  E.light(run);
+  const run = G.newRun({ seed: 'warm', token: 1, crowns: ['megaphone'] });
+  app.run = run;
+  G.start(run);
   app.show('play');
-  play.enter(run);
+  play.show();
   app.fx.boom(150, 200, 'Triple!', { size: 40, life: 0.5 });
   app.fx.cubes(150, 300, 40, 1, 6);
   app.fx.stars(150, 300, 6, { five: true });
   app.fx.ring(150, 300, 10, 90);
   await drawn();
-  run.level.hit = true;
-  E.cashIn(run);
-  E.collect(run);
+  run.fight.phase = 'won';
+  M.settle(run);
   app.show('shop');
   shop.enter(run);
   await drawn();
+  app.run = null;
   app.fx.clear();
   return () => { veil.className = 'off'; setTimeout(() => veil.remove(), 300); };
+}
+
+/** The pictures of the crowns, the boosters and the shop come in the background, so they are there when a card turns over. */
+function fetchPics() {
+  const packs = G.PACKS.flatMap(({ id }) => G.PACK_SIZES.map((size) => packFile(id, size.id)));
+  for (const file of ['titles/shop', 'boosters/empty', 'icons/crown', 'icons/mystery', 'icons/levelup', ...G.LIST.map(({ id }) => `tiles/${id}`), ...Object.keys(G.BOOSTER).map((id) => `boosters/${id}`), ...G.POWERS.map(({ id }) => `powers/${id}`), ...packs]) new Image().src = `img/${file}.webp`;
 }
 
 async function boot() {
@@ -491,8 +573,10 @@ async function boot() {
   if (checkFeats(meta, null, [], { open: isOpen, when: today() }).length) saveMeta();
   S.markFeats();
   reveal();
+  if (meta.returned) S.returned(app);
   wireOffline();
-  if (LOCAL) window.popcade = { app, play, shop, title, E, S, meta, saveMeta }; // for testing
+  setTimeout(fetchPics, 600);
+  if (LOCAL) window.popcade = { app, play, shop, title, G, M, S, T, meta, saveMeta }; // for testing
 }
 
 boot();

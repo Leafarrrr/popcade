@@ -3245,11 +3245,14 @@ test('only a final boss fight gives its trays back: in every other level, runnin
   assert.deepEqual(every(TOKENS.length), ['6-3'], 'and his');
 });
 
-test('out of trays against the clock, all the trays come back, and it costs nothing', () => {
+test('out of trays against the clock, all the trays and all the swaps come back, and it costs nothing', () => {
   const run = lastFight('SETS');
   run.powers = { extratray: 1 };
   E.light(run);
   const f = run.level;
+  const all = f.swaps;
+  assert.ok(all >= 2);
+  assert.deepEqual(E.fightRules(run), { ms: 250000, trays: BASE_TRAYS + 1, swaps: all }, 'the player is told');
   assert.deepEqual([f.trayMax, f.clock.total], [BASE_TRAYS + 1, 250000], 'an Extra Tray is a tray, and 10 seconds');
   const start = Math.floor(f.goal / 2);
   Object.assign(f, { score: start, swaps: 1 });
@@ -3259,21 +3262,29 @@ test('out of trays against the clock, all the trays come back, and it costs noth
   assert.equal(f.trayNo, BASE_TRAYS + 1);
   const ev = endTray(run);
   const e = ev.find((x) => x.t === 'newset');
-  assert.deepEqual([e.no, e.from, e.max], [9, 9, 18]);
+  assert.deepEqual([e.no, e.from, e.max, e.swaps], [9, 9, 18, all]);
   assert.ok(ev.indexOf(e) < ev.findIndex((x) => x.t === 'deal'), 'before the next tray comes');
   assert.deepEqual([f.score, f.from, f.trayNo, f.trayMax, f.sets], [start, 9, 10, 18, 1], 'as many as at the start, and every point stays');
-  assert.deepEqual([f.swaps, f.clock.left, f.board[0]?.c, run.phase], [1, left, 0, 'play'], 'the swaps, the clock and the board stay');
-  // And again, every time: in a champion's fight, in one of his, and in his own game.
+  assert.deepEqual([f.swaps, f.clock.left, f.board[0]?.c, run.phase], [all, left, 0, 'play'], 'every swap is back; the clock and the board stay');
+  // And again, every time: in a champion's fight, in one of his, and in his own game, which has no swaps.
+  f.swaps = all + 2;
   assert.ok(kinds(useUp(run)).includes('newset'));
-  assert.deepEqual([f.score, f.sets, f.trayMax - f.trayNo], [start, 2, BASE_TRAYS]);
+  assert.deepEqual([f.score, f.sets, f.trayMax - f.trayNo, f.swaps], [start, 2, BASE_TRAYS, all + 2], 'more swaps than usual are not taken away');
   for (const other of [lastFight('SETS', { difficulty: TOKEN.gold }), E.newRun({ seed: 'SETS', map: 'prototype', difficulty: 1 })]) {
     E.light(other);
     const g = other.level;
-    const { trays } = E.fightRules(other);
-    g.score = 100;
+    const { trays, swaps } = E.fightRules(other);
+    assert.equal(swaps > 0, !other.proto);
+    Object.assign(g, { score: 100, swaps: 0 });
     assert.ok(kinds(useUp(other)).includes('newset'));
-    assert.deepEqual([g.score >= 100, g.trayMax - g.trayNo], [true, trays - 1], 'the first of a whole set is on the table');
+    assert.deepEqual([g.score >= 100, g.trayMax - g.trayNo, g.swaps], [true, trays - 1, swaps], 'the first of a whole set is on the table');
   }
+  // With a Glue Pot there are none to give back.
+  const glue = lastFight('SETS');
+  glue.tiles = [{ uid: 1, id: 'gluepot' }];
+  E.light(glue);
+  useUp(glue);
+  assert.deepEqual([glue.level.sets, glue.level.swaps, E.fightRules(glue).swaps], [1, 0, 0]);
 });
 
 test('reaching the goal against the clock wins at once, the trays left pay, and a close call is the last tray or the last 10 seconds', () => {
@@ -3430,46 +3441,93 @@ test('stuck against the clock with no room even on an empty board, the tray goes
   assert.deepEqual([f.trayNo - f.from, f.sets], [no, undefined], 'it doesn’t count as one of the trays: this was paid for');
 });
 
-test('each time he comes back he has new tricks, and once he has quit a run for you, any of them', () => {
+/** What is new in each meeting. */
+const NEW_TRICKS = [['myturn', 'handprint'], ['moveit', 'rewind'], ['crowns'], ['nobin'], ['player2'], ['hold', 'shake'], ['threed', 'fakewin'], ['slam', 'trayswap', 'ragequit']];
+const tricksUpTo = (meet) => ['his', ...NEW_TRICKS.slice(0, meet).flat()];
+
+test('each time he comes back he has something new on top of all he had, and gives a minute more; once he has quit a run for you, it is any meeting', () => {
   for (let m = 1; m <= E.MEETING_COUNT; m++) {
     const run = haunted(`MEET${m}`, { fight: m });
-    assert.deepEqual([run.boss.meet, run.level.quirks[0]], [m, 'his']);
+    assert.deepEqual([run.boss.meet, run.level.quirks, run.level.clock.total / 60000], [m, tricksUpTo(m), 7 + m]);
   }
-  assert.deepEqual(haunted('M', { fight: 2 }).level.quirks, ['his', 'moveit', 'rewind']);
-  assert.deepEqual(haunted('M', { fight: 8 }).level.quirks, ['his', 'slam', 'trayswap', 'ragequit']);
   assert.equal(haunted('M', { fight: 12 }).boss.meet, E.MEETING_COUNT, 'until he quits, the last meeting again');
   const meets = new Set();
   for (let k = 0; k < 40; k++) {
     const run = haunted(`AFTER${k}`, { fight: 12, quit: true });
     meets.add(run.boss.meet);
-    assert.ok(!run.level.quirks.includes('ragequit'), 'he only quits the once');
+    assert.deepEqual(run.level.quirks, tricksUpTo(run.boss.meet).filter((q) => q !== 'ragequit'), 'he only quits the once');
   }
   assert.equal(meets.size, E.MEETING_COUNT, 'after that, any meeting');
 });
 
-test('every meeting’s tricks happen, and a move is always there to make', () => {
-  const want = {
-    1: ['myturn', 'print'], 2: ['moveit', 'rew'], 3: ['crowngrab', 'crownback', 'myturn'], 4: ['binned', 'unbinned', 'myturn'],
-    5: ['player2'], 6: ['hold', 'letgo'], 7: ['threed', 'myturn'], 8: ['slam', 'tswap'],
+test('all his tricks so far happen in every meeting, each on its own tray of a round of four, and never more than three on one', () => {
+  const since = { myturn: 1, print: 1, moveit: 2, rew: 2, crowngrab: 3, crownback: 3, binned: 4, unbinned: 4, player2: 5, hold: 6, letgo: 6, threed: 7, slam: 8, tswap: 8 };
+  const on = {
+    myturn: (m) => (m < 6 ? [2, 3] : [3]), print: () => [0], moveit: () => [3], rew: () => [1], crowngrab: () => [2], binned: () => [2],
+    player2: () => [3], hold: (m) => (m < 8 ? [2, 0] : [2]), slam: () => [0], tswap: () => [0],
   };
   for (let m = 1; m <= E.MEETING_COUNT; m++) {
     const seen = new Set();
-    for (let k = 0; k < 3; k++) {
+    for (let k = 0; k < 4; k++) {
       const run = haunted(`TRICK${m}-${k}`, { fight: m });
       E.giveCrowns(run);
+      run.tiles = run.tiles.filter((t) => t.id !== 'spinner'); // firstFit turns no blocks
       run.level.goal = 1e9; // play on
       let ev = E.light(run);
       for (let n = 0; n < 200 && run.phase === 'play'; n++) {
-        for (const t of kinds(ev)) seen.add(t);
+        const now = kinds(ev);
+        const { trayNo } = run.level;
+        for (const t of now) {
+          seen.add(t);
+          if (m > 1 && on[t]) assert.ok(on[t](m).includes(trayNo % 4), `meeting ${m}: ${t} on tray ${trayNo}`);
+          if (t === 'threed') assert.equal(trayNo, 2);
+        }
+        assert.ok(now.filter((t) => on[t]).length <= 3, `meeting ${m}: ${now} on one tray`);
         if (n % 3 === 0) for (const t of kinds(E.tick(run, 4000))) seen.add(t);
         if (run.phase !== 'play') break;
+        assert.ok(run.tiles.filter((t) => t.grabbed).length <= 1, 'he holds one crown at a time');
         const fit = firstFit(run);
         ev = fit ? E.place(run, ...fit) : E.jam(run);
         assert.ok(ev, `meeting ${m}: a block to play, or the board to shake loose`);
       }
     }
-    for (const t of want[m]) assert.ok(seen.has(t), `meeting ${m}: ${t}`);
+    for (const [t, from] of Object.entries(since)) assert.equal(seen.has(t), m >= from, `meeting ${m}: ${t}`);
   }
+});
+
+test('a fight with him saved before it starts gets the tricks he has now, and one under way goes on as it was', async () => {
+  const old = () => {
+    const run = haunted('OLD', { fight: 3 });
+    run.level.quirks = ['his', 'crowns', 'myturn']; // as 2.15 had it
+    run.level.clock = { total: 480000, left: 480000, stretch: false };
+    return run;
+  };
+  const waiting = old();
+  assert.equal(E.fitTricks(waiting), true);
+  assert.deepEqual([waiting.phase, waiting.level.quirks, waiting.level.clock.total], ['ready', tricksUpTo(3), 600000]);
+  assert.equal(E.fitTricks(waiting), false, 'only once');
+  const going = old();
+  E.giveCrowns(going);
+  going.tiles = going.tiles.filter((t) => t.id !== 'spinner'); // firstFit turns no blocks
+  E.light(going);
+  const was = JSON.stringify(going);
+  assert.equal(E.fitTricks(going), false);
+  assert.equal(JSON.stringify(going), was);
+  going.level.goal = 1e9;
+  const seen = new Set();
+  for (let n = 0; n < 60 && going.phase === 'play'; n++) {
+    const fit = firstFit(going);
+    for (const t of kinds(fit ? E.place(going, ...fit) : E.jam(going))) seen.add(t);
+  }
+  assert.ok(seen.has('crowngrab') && seen.has('myturn') && !seen.has('moveit'), 'with what he had then');
+  for (const none of [lastFight('OLD'), E.newRun({ seed: 'OLD', map: 'prototype', fight: 9, quit: true }), haunted('OLD', { at: [LAST_STAGE, 1] })]) assert.equal(E.fitTricks(none), false);
+  // Loading does it.
+  const kept = { 'popcade.run': JSON.stringify(old()) };
+  globalThis.localStorage = { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; }, removeItem: (k) => { delete kept[k]; } };
+  const store = await import('../js/store.js?tricks');
+  const again = store.loadRun('run');
+  delete globalThis.localStorage;
+  assert.deepEqual(again.level.quirks, tricksUpTo(3));
 });
 
 test('he shakes the goal bar back to half, fakes a win for round 2, and quits a run for you', () => {
@@ -3481,46 +3539,93 @@ test('he shakes the goal bar back to half, fakes a win for round 2, and quits a 
   assert.ok(kinds(E.cheat(six, 'win')).includes('hit'), 'only the once');
   assert.equal(six.phase, 'cleared');
 
+  // From meeting 7 on something else happens at the goal, so the shake comes at 70% of the way.
+  const upTo = (run, share) => {
+    setTray(run, ['dot', 'dot', 'dot']);
+    paint(run, [E8, E8, E8, E8, E8, E8, E8, E8]);
+    run.level.score = Math.ceil(run.level.goal * share);
+    return E.place(run, 0, 4, 4);
+  };
   const seven = haunted('TWIST', { fight: 7 });
   E.light(seven);
+  assert.ok(!kinds(upTo(seven, 0.69)).includes('shake'));
   seven.level.clock.left = 10000;
+  const shake = upTo(seven, 0.7).find((e) => e.t === 'shake');
+  assert.deepEqual([shake.was, shake.left, seven.level.clock.left, seven.level.score], [10000, 420000, 420000, Math.floor(seven.level.goal / 2)]);
+  assert.ok(!kinds(upTo(seven, 0.99)).includes('shake'), 'only the once');
+  const all = E.fightRules(seven).swaps;
   const set = seven.level.trayMax;
-  seven.level.trayNo = set;
+  Object.assign(seven.level, { trayNo: set, swaps: 0 });
   const fake = E.cheat(seven, 'win').find((e) => e.t === 'fakewin');
   assert.deepEqual([seven.phase, seven.level.score, seven.level.combo, seven.level.clock.left], ['play', 0, 0, seven.level.clock.total], 'round 2, from nothing');
   assert.deepEqual([fake.no - fake.from, fake.max - fake.from, seven.level.trayMax - seven.level.from, seven.level.sets], [1, set, set, undefined], 'and a whole set of trays');
+  assert.deepEqual([fake.swaps, seven.level.swaps, fake.was, fake.left], [all, all, 420000, 840000], 'and of swaps');
   E.cheat(seven, 'win');
   assert.equal(seven.phase, 'cleared');
 
   const eight = haunted('TWIST', { fight: 8 });
   E.light(eight);
-  assert.ok(kinds(E.cheat(eight, 'win')).includes('ragequit'));
+  assert.ok(kinds(upTo(eight, 0.7)).includes('shake'));
+  assert.ok(!kinds(upTo(eight, 0.89)).includes('ragequit'));
+  assert.ok(kinds(upTo(eight, 0.9)).includes('ragequit'), 'just before the goal');
   assert.equal(eight.phase, 'over', 'he quits the run for you');
   const after = haunted('TWIST', { fight: 8, quit: true });
   E.light(after);
-  E.cheat(after, 'win');
-  assert.equal(after.phase, 'cleared', 'he only does that the once');
+  assert.deepEqual([1, 2, 3].map(() => kinds(E.cheat(after, 'win')).find((t) => ['shake', 'fakewin', 'hit', 'ragequit'].includes(t))), after.boss.meet >= 7 ? ['shake', 'fakewin', 'hit'] : after.boss.meet === 6 ? ['shake', 'hit', undefined] : ['hit', undefined, undefined], 'he only does that the once');
 });
 
-test('his remote rewinds the board, the score and the tray to how the tray was dealt', () => {
+test('his remote rewinds the board, the score, the clock and the tray to how the tray was dealt', () => {
   const run = haunted('REW', { fight: 2 });
   E.light(run);
   const f = run.level;
   const board = JSON.stringify(f.board);
   const tray = [...f.tray];
-  for (let k = 0; k < 2; k++) E.place(run, ...firstFit(run));
+  const { left } = f.clock;
+  const plays = () => { for (let k = 0; k < 2; k++) { E.tick(run, 9000); E.place(run, ...firstFit(run)); } };
+  plays();
   assert.notEqual(JSON.stringify(f.board), board);
-  assert.ok(kinds(E.cheat(run, 'rewind')).includes('rew'));
+  assert.equal(f.clock.left, left - 18000);
+  const back = E.cheat(run, 'rewind').find((e) => e.t === 'rew');
   assert.equal(JSON.stringify(f.board), board);
   assert.deepEqual(f.tray, tray);
   assert.equal(f.score, 0);
-  // By himself he does it on every 4th tray: the tray before, again. It isn't one of the set, so it costs nothing.
+  assert.deepEqual([back.was, back.left, f.clock.left], [left - 18000, left, left], 'the time it took is back too');
+  // Time won since the tray came is not taken away.
+  const won = haunted('REW', { fight: 2 });
+  E.light(won);
+  won.level.clock.left = 30000;
+  won.level.clock.stretch = true;
+  won.level.rew.left = 12000;
+  E.cheat(won, 'rewind');
+  assert.deepEqual([won.level.clock.left, won.level.clock.stretch], [30000, true]);
+  // By himself he does it on the last tray of every round of four: the tray before, again. It isn't one of the set, so it costs nothing.
   const other = haunted('REW', { fight: 2 });
   other.level.goal = 1e9;
   let ev = E.light(other);
-  for (let k = 0; k < 40 && !kinds(ev).includes('rew'); k++) ev = E.place(other, ...firstFit(other)) || E.jam(other);
+  for (let k = 0; k < 60 && !kinds(ev).includes('rew'); k++) {
+    const fit = firstFit(other);
+    ev = fit ? E.place(other, ...fit) : E.jam(other);
+  }
   const rew = ev.find((e) => e.t === 'rew');
-  assert.deepEqual([rew.no, rew.no - rew.from, rew.max - rew.from], [4, 3, other.level.trayMax - other.level.from]);
+  assert.deepEqual([rew.no, rew.no - rew.from, rew.max - rew.from], [5, 4, other.level.trayMax - other.level.from]);
+});
+
+test('a crown that came home goes back on the board with a rewind, and one that is gone leaves its space empty', () => {
+  for (const sold of [false, true]) {
+    const run = haunted('REWCROWN', { fight: 3 });
+    run.tiles = [{ uid: 901, id: 'megaphone' }];
+    E.light(run);
+    const { i } = E.cheat(run, 'crowns').find((e) => e.t === 'crowngrab');
+    const f = run.level;
+    f.rew = { no: f.trayNo, left: f.clock.left, board: f.board.map((cell) => cell && { ...cell }), score: 0, combo: 0, grace: 0, misses: 0, tray: [...f.tray], need: f.need };
+    f.board[i] = null; // whatever took it
+    E.place(run, ...firstFit(run));
+    assert.ok(!run.tiles[0].grabbed, 'it is home');
+    if (sold) run.tiles = [];
+    E.cheat(run, 'rewind');
+    assert.equal(f.board[i]?.k, sold ? undefined : 'crown');
+    if (!sold) assert.deepEqual([run.tiles[0].grabbed, run.tiles[0].spot], [true, i]);
+  }
 });
 
 test('Player 2’s grey squares take their points off a clear instead of adding them', () => {
@@ -3545,7 +3650,61 @@ test('he moves one of your blocks even when it already sits in the snuggest spot
   for (const i of move.to) assert.ok(run.level.board[i]?.c >= 0);
 });
 
-test('he sets one of your crowns on the board as a square, and clearing its line gives it back', () => {
+test('the block he moves always goes to a bad spot: less room for your blocks, and a more ragged board', () => {
+  const count = (board, { h, w, cells }) => {
+    let n = 0;
+    for (let r = 0; r + h <= 8; r++) for (let c = 0; c + w <= 8; c++) if (cells.every(([y, x]) => !board[(r + y) * 8 + c + x])) n++;
+    return n;
+  };
+  /** Room for the blocks in the bag and in the tray: the places each one has, of which the last few count most. */
+  const room = (run, board) => [run.bag.map((p) => p.id), run.level.tray.filter((id) => id != null)]
+    .reduce((sum, ids) => sum + ids.reduce((n, id) => n + Math.log2(1 + count(board, SHAPES[E.pieceOf(run, id).shape])), 0) / Math.max(1, ids.length), 0);
+  const ragged = (board) => {
+    let n = 0;
+    for (let i = 0; i < 64; i++) for (const j of [i % 8 < 7 ? i + 1 : -1, i < 56 ? i + 8 : -1]) if (j >= 0 && !board[i] !== !board[j]) n++;
+    return n;
+  };
+  let moves = 0;
+  let big = 0;
+  for (let k = 0; k < 24; k++) {
+    const run = haunted(`BAD${k}`, { fight: 5 });
+    run.level.goal = 1e9; // play on
+    E.light(run);
+    for (let n = 0; n < 60 && run.phase === 'play'; n++) {
+      if (n % 4 === 3) {
+        const old = run.level.board.slice();
+        const stuck = E.isStuck(run);
+        const lines = E.fullLines(run);
+        const e = E.cheat(run, 'moveit')?.[0];
+        if (e) {
+          const { board } = run.level;
+          moves++;
+          assert.ok(room(run, board) < room(run, old) - 1e-9, `fight ${k}, move ${n}: less room`);
+          assert.ok(ragged(board) > ragged(old), `fight ${k}, move ${n}: more ragged`);
+          const five = (b) => ['q3', 'h5', 'v5', 'r23', 'r32'].reduce((sum, id) => sum + count(b, SHAPES[id]), 0);
+          if (five(board) < five(old)) big++;
+          assert.deepEqual(E.fullLines(run), lines, 'it never finishes a line');
+          assert.ok(stuck || !E.isStuck(run), 'and never leaves you stuck');
+          assert.deepEqual(e.to.map((i) => board[i].c), e.from.map((i) => old[i].c));
+          assert.ok(e.from.every((i) => e.to.includes(i) || !board[i]));
+        }
+      }
+      const fit = botMove(run);
+      if (!fit) E.jam(run);
+    }
+  }
+  assert.ok(moves >= 150, `${moves} moves`);
+  assert.ok(big / moves > 0.85, `${big} of ${moves} also took room from the biggest blocks`);
+  // A block alone in a corner goes out into the open, not to another corner. From there he leaves it.
+  const alone = haunted('ALONE', { fight: 2 });
+  E.light(alone);
+  paint(alone, ['.0......', '00......', '0.......', E8, E8, E8, E8, E8]);
+  const { to } = E.cheat(alone, 'moveit')[0];
+  assert.ok(to.every((i) => E.rowOf(i) > 0 && E.rowOf(i) < 7 && E.colOf(i) > 0 && E.colOf(i) < 7));
+  assert.equal(E.cheat(alone, 'moveit'), null, 'no spot is a worse one');
+});
+
+test('he sets one of your crowns on the board as a square, one at a time, and clearing its line gives it back', () => {
   const run = haunted('GRAB', { fight: 3 });
   run.tiles = [{ uid: 901, id: 'megaphone' }];
   E.light(run);
@@ -3553,6 +3712,8 @@ test('he sets one of your crowns on the board as a square, and clearing its line
   const grab = E.cheat(run, 'crowns').find((e) => e.t === 'crowngrab');
   assert.equal(grab.uid, 901);
   assert.deepEqual([f.board[grab.i].k, f.board[grab.i].uid, run.tiles[0].grabbed], ['crown', 901, true]);
+  run.tiles.push({ uid: 902, id: 'peashooter' });
+  assert.equal(E.cheat(run, 'crowns'), null, 'while he holds one he takes no other');
   const r = E.rowOf(grab.i);
   const gap = r * 8 + (E.colOf(grab.i) === 0 ? 7 : 0);
   for (let c = 0; c < 8; c++) if (!f.board[r * 8 + c] && r * 8 + c !== gap) f.board[r * 8 + c] = { c: 0, g: null, t: 1 };
@@ -3560,6 +3721,15 @@ test('he sets one of your crowns on the board as a square, and clearing its line
   const back = E.place(run, 0, r, E.colOf(gap)).find((e) => e.t === 'crownback');
   assert.equal(back?.uid, 901);
   assert.ok(!run.tiles[0].grabbed && !f.board.some((cell) => cell?.k === 'crown'));
+  // A slam can finish the line as well: one square in every row and column makes a full one, whichever side he slams.
+  const eight = haunted('GRAB', { fight: 8 });
+  eight.tiles = [{ uid: 901, id: 'megaphone', grabbed: true, spot: 27 }];
+  E.light(eight);
+  paint(eight, ['0.......', '.0......', '..0.....', '...0....', '....0...', '.....0..', '......0.', '.......0']);
+  eight.level.board[27] = { c: -1, g: null, k: 'crown', uid: 901, t: 1 };
+  const slam = kinds(E.cheat(eight, 'slam'));
+  assert.ok(slam.indexOf('crownback') > slam.indexOf('score') && slam.includes('score'), `at once: ${slam}`);
+  assert.ok(!eight.tiles[0].grabbed);
 });
 
 test('his game: one fight of twenty minutes, no crowns or swaps, and every two minutes he changes the rules', () => {
@@ -3591,6 +3761,20 @@ test('his game: one fight of twenty minutes, no crowns or swaps, and every two m
   assert.deepEqual([run.phase, f.score], ['play', Math.floor(f.goal / 2)]);
   E.cheat(run, 'win');
   assert.equal(run.phase, 'cleared');
+});
+
+test('no class in the game gives one name to two things', () => {
+  // The later one would quietly replace the first.
+  const dir = new URL('../js/', import.meta.url);
+  let classes = 0;
+  for (const file of readdirSync(dir).filter((name) => name.endsWith('.js'))) {
+    for (const [, name, body] of readFileSync(new URL(file, dir), 'utf8').matchAll(/^(?:export )?class (\w+)[^\n]*\{\r?\n([\s\S]*?)^\}/gm)) {
+      classes++;
+      const names = [...body.matchAll(/^ {2}(?:static |async |get |set )?([\w$]+)\s*\(.*\)\s*\{/gm)].map((m) => m[1]);
+      assert.deepEqual(names.filter((x, k) => names.indexOf(x) !== k), [], `${file}, class ${name}`);
+    }
+  }
+  assert.ok(classes >= 5, `${classes} classes`);
 });
 
 test('Player Two, his crown, works every other crown once more, and beating his game earns Player One', () => {

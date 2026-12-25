@@ -428,9 +428,10 @@ const crownArt = () => sprite('crown', 30, 24, (x) => {
   x.fillStyle = 'rgba(255,255,255,.65)'; x.fillRect(6, 16.5, 4, 1.8);
 });
 
-function guard(s, y = -110, near = rnd(0, 1)) {
-  const z = 0.5 + near * 0.5;
-  add(s, { kind: 'guard', img: guardArt(), x: rnd(22, W - 22), y, vy: 30 + z * 32, size: 74 * z, z, alpha: 0.45 + z * 0.55, sway: 10 + z * 12, swayF: rnd(0.8, 1.3), tilt: 0.14, life: 90 });
+/** Far off, small and pale: the guards that matter are the ones on the board. */
+function guard(s, y = -70, near = rnd(0, 1)) {
+  const z = 0.3 + near * 0.22;
+  add(s, { kind: 'guard', img: guardArt(), x: rnd(22, W - 22), y, vy: 16 + z * 22, size: 74 * z, z, alpha: 0.24 + z * 0.4, sway: 6 + z * 10, swayF: rnd(0.8, 1.3), tilt: 0.14, life: 120 });
 }
 function crown(s, x, y, v = 1) {
   add(s, { img: crownArt(), x, y, vx: rnd(-40, 40) * v, vy: rnd(40, 170) * v, ay: 280, r: rnd(-0.6, 0.6), vr: rnd(-4, 4), size: rnd(18, 30), z: 2, life: 9 });
@@ -499,9 +500,9 @@ function flag(s, x, y, phase) {
 }
 
 const KING = {
-  make(s) { for (let k = 0; k < 6; k++) guard(s, rnd(-60, H * 0.85)); },
+  make(s) { for (let k = 0; k < 4; k++) guard(s, rnd(-60, H * 0.8)); },
   tick(s, dt) {
-    every(s, 'guard', 0.5 * s.more, dt, () => guard(s));
+    every(s, 'guard', 0.12 * s.more, dt, () => guard(s));
     if (s.rage > 0.5) every(s, 'crown', 2.4 * s.rage, dt, () => crown(s, rnd(0, W), -30));
   },
   draw(s) {
@@ -512,8 +513,7 @@ const KING = {
     edges('#ff2a4a', s.rage * 0.42 * (0.7 + 0.3 * s.k));
   },
   cue: {
-    // Each guard that lands on the board came down on a parachute: so do more, behind it.
-    champGuards(s, e) { if (e.fresh) for (let k = 0; k < e.fresh.length + 2; k++) guard(s, -100 - k * 80, 1); },
+
     champBan(s) { for (let k = 0; k < 16; k++) crown(s, rnd(0, W), rnd(-120, -20)); flash(s, '#ffe14a', 0.22); },
     champHail(s) { for (let k = 0; k < 30; k++) crown(s, rnd(0, W), rnd(-200, -20)); flash(s, '#ffe14a', 0.3); s.shake = 5; },
     champStop(s) {
@@ -1009,7 +1009,7 @@ function lightNow(s) {
   return [0, 0, 1, 2][bar];
 }
 function signal(s, lit) {
-  const x = W - 26;
+  const x = W - 17;
   const top = H - ROAD - Math.min(170, H * 0.22) - 30;
   plain();
   g.fillStyle = '#3b3f6b';
@@ -1018,6 +1018,7 @@ function signal(s, lit) {
   inked(g, '#ffd21f', 2.4);
   [2, 1, 0].forEach((k, i) => {
     const y = top - 4 + i * 21;
+    plain(); // the glow of the lamp above it was added on top
     g.beginPath(); g.arc(x, y, 8, 0, TAU);
     g.fillStyle = k === lit ? LIGHTS[k] : '#3b3f6b';
     g.fill();
