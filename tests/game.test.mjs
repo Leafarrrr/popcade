@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import * as G from '../js/rules.js';
 import * as M from '../js/market.js';
+import { PACKS } from '../js/goods.js';
 import * as B from './bot.mjs';
 import { FEATS, FEAT_GROUPS, check as checkFeats, earned } from '../js/feats.js';
 import { DEEDS, check as checkCrowns, isLocked, lockText, lockedIds } from '../js/unlocks.js';
@@ -137,6 +138,16 @@ await test('the version is the same everywhere, and every script, style and pict
 await test('every champion has a song, and every song is kept', () => {
   const files = readdirSync(at('music')).sort(); const songs = read('js/music.js').split('export const SONGS = {')[1].split('\n};')[0]; const plays = [...songs.matchAll(/^ {2}(\w+): \{[^}]*?file: 'music\/([^']+)'/gms)].map((m) => [m[1], m[2]]);
   assert.deepEqual(plays.map(([id]) => id).sort(), [...G.CHAMPS, G.LAST].sort()); assert.deepEqual(plays.map(([, file]) => file).sort(), files); assert.deepEqual(read('sw.js').match(/const MUSIC = '([^']+)'/)[1].split(' ').map((name) => `${name}.mp3`).sort(), files); for (const file of files) assert.equal(readFileSync(at(`music/${file}`))[0], 0xff, file);
+});
+await test('no style of something else catches a full screen of cards', () => {
+  // The cards a boss leaves behind once sat in a corner, out of reach: another screen had a style for a picture named "boss".
+  const js = readdirSync(at('js')).map((f) => read(`js/${f}`)).join('\n'); const look = [...js.match(/const LOOK = \{([^}]+)\}/)[1].matchAll(/'([\w-]+)'/g)].map((m) => m[1]); assert.equal(look.length, 2);
+  const screens = [...look, ...PACKS.map((p) => p.id)].map((name) => ['deal', name]); for (const [, a, b] of js.matchAll(/openCover\((?:\w+(?:\.\w+)? \? )?'([\w -]+)'(?: : '([\w -]+)')?/g)) for (const s of [a, b]) if (s) screens.push(s.split(' ')); assert.ok(screens.length > 14, `${screens.length} screens`);
+  const css = [...read('index.html').matchAll(/href="(css\/[^"]+)"/g)].map(([, f]) => read(f)).join('\n').replace(/\/\*[\s\S]*?\*\//g, ''); const wrong = [];
+  for (const [, list, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (/(^|[;\s])(width|height|position|inset|display|flex|animation|transform|opacity|pointer-events) *:/.test(body)) for (const one of list.replace(/\([^()]*\)/g, '()').split(',').map((s) => s.trim())) {
+    const names = /^(\.[\w-]+)+$/.test(one) && one.slice(1).split('.'); if (names && screens.some((s) => names.every((n) => [...s, 'tight', 'tighter'].includes(n)))) wrong.push(one);
+  }
+  assert.deepEqual(wrong, []);
 });
 await test('nothing in the app has a name that is used twice', () => {
   const text = read('js/main.js'); const app = text.slice(text.indexOf('const app = {'), text.indexOf('\n};', text.indexOf('const app = {'))); const names = [...app.matchAll(/^ {2}(?:async |get |set |\*)*(\w+)(?=[(:,])/gm)].map((m) => m[1]); assert.ok(names.length > 30); assert.deepEqual(names.filter((name, k) => names.indexOf(name) !== k), []);

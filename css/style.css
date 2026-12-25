@@ -566,6 +566,9 @@ body[data-arena="bandit"] { --s1: #ff7a6b; --s2: #d6213f; --s3: #6b0b2e; }
 .crownpop .what em { color: #3b2200; }
 .crownpop .award .tile { width: 54px; height: 54px; }
 .crownpop .award { display: block; width: 54px; height: 54px; }
+.mappop { background: linear-gradient(#35cf74, #0c8f5a); }
+.mappop .what small { color: #fff3a0; }
+.mappop .award { border-radius: 12px; background: none; box-shadow: none; }
 
 /* ---------------------------------------------------------------- against the clock: champions' last fights and his */
 

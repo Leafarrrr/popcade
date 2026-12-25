@@ -12,11 +12,15 @@ import { $, $$, bump, closeCover, closeSheet, fmt, middle, move, openCover, open
 
 const SHAKY = [0, -9, 8, -6, 4, 0].map((x) => ({ transform: `translateX(${x}px)` }));
 const MYSTERY = '<img class="mark" src="img/icons/mystery.webp" alt="" draggable="false">';
+/** The look of a gift that comes in no pack. No other style may use these names, or its rules would reach the whole screen. */
+const LOOK = { start: 'first', boss: 'monument' };
+/** The last boss that was beaten. */
+const beaten = (run) => run.fights.slice(0, run.n + 1).filter(({ id }) => FIGHTS[id].boss).pop();
 /** The headline of a gift, and what it says under the cards before one is chosen. */
 function wordsFor(run) {
   const { why, left, took } = run.gift;
   if (why === 'start') return ['Your first crown!', 'A gift to start with. Tap a card!'];
-  if (why === 'boss') return ['A Monument!', `${FIGHTS[run.fight.id].name} left it behind. Tap a card!`];
+  if (why === 'boss') return [run.gift.cards.every((id) => CROWNS[id].rar === 3) ? 'A Monument!' : 'Your prize!', `${FIGHTS[beaten(run).id].name} left it behind. Tap a card!`];
   return [`Pick ${['', 'one', 'two', 'three'][left]}${took ? ' more' : ''}!`, 'Tap a card to see what it does'];
 }
 /** What a pattern pays on top of its lines, on this level. */
@@ -53,7 +57,7 @@ export class Cards {
         const got = await this.deal(run, torn, wait);
         torn = null;
         if (got && run.gift) continue;
-        if (!got || got.why !== 'start') closeCover(); // the first fight's curtain takes the first cards away
+        if (!got || got.why !== 'start') closeCover(true); // the first fight's curtain takes the first cards away
         done(got);
         return;
       }
@@ -67,6 +71,7 @@ export class Cards {
     const { fx } = this;
     const { kind, size } = run.gift;
     const from = node.getBoundingClientRect();
+    node.style.visibility = 'hidden';
     const cover = this.stage(kind, `<span class="pack huge">${packArt(kind, size)}</span>`);
     const big = $('.pack', cover);
     const to = big.getBoundingClientRect();
@@ -138,7 +143,7 @@ export class Cards {
         finish({ ...got, why, level, card });
       },
     };
-    const cover = this.stage(why === 'pack' ? kind : why, `<h2 class="fat headline">${head}</h2><div class="fan ${many ? 'many' : ''}" data-n="${ids.length}" style="--a:${a};--b:${b}">${ids.map((id, k) => this.card(run, kind, id, k)).join('')}</div><div class="told">${first}</div><div class="acts"><button class="candy go off" data-do="take" data-quiet disabled><span>Take it</span></button>${why === 'start' ? '' : '<button class="candy blue small" data-do="skip"><span>Skip</span></button>'}</div><div class="mine" hidden></div>`, act);
+    const cover = this.stage(LOOK[why] || kind, `<h2 class="fat headline">${head}</h2><div class="fan ${many ? 'many' : ''}" data-n="${ids.length}" style="--a:${a};--b:${b}">${ids.map((id, k) => this.card(run, kind, id, k)).join('')}</div><div class="told">${first}</div><div class="acts"><button class="candy go off" data-do="take" data-quiet disabled><span>Take it</span></button>${why === 'start' ? '' : '<button class="candy blue small" data-do="skip"><span>Skip</span></button>'}</div><div class="mine" hidden></div>`, act);
     if (torn) cover.append(torn);
     const fan = $('.fan', cover);
     const cards = $$('.pick', fan);
@@ -276,6 +281,6 @@ export class Cards {
   /** A pattern card from the top shelf: it goes up at once, in its own show. */
   async pattern(id, from, done) {
     const wait = this.waiter();
-    try { await this.levelUp(id, from, wait); closeCover(); done(); } catch (err) { if (err.message !== 'left') throw err; }
+    try { await this.levelUp(id, from, wait); closeCover(true); done(); } catch (err) { if (err.message !== 'left') throw err; }
   }
 }

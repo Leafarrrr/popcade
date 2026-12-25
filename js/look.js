@@ -102,18 +102,45 @@ export function signOf(run, me) {
 
 /**
  * The shelf: a button for each crown, and round ones for the boosters in a box of their own beside them. Free places show
- * too. `on`: what is picked, 'own2' or 'boo0'. A fight by itself has no boosters, and no box for them.
+ * too. `on`: what is picked, 'own2' or 'boo0'. A fight by itself has no boosters, and no box for them. `keep`: what hasn't
+ * changed stays as it is, see refill().
  */
-export function fillShelf(node, run, on = '') {
+export function fillShelf(node, run, on = '', keep = false) {
   const { crowns, boosters } = run;
   const tiles = Math.max(shelfOf(run), crowns.length);
   const pockets = run.fights.length > 1 || boosters.length ? Math.max(slotsOf(run), boosters.length) : 0;
   const crown = (me, k) => `<button data-own="${k}" class="tile t${CROWNS[me.id].rar} ${on === `own${k}` ? 'on' : ''}" style="${colorsOf(me.id)}" aria-label="${CROWNS[me.id].name}">${sticker(me.id)}<span class="badge">${signOf(run, me).text}</span></button>`;
   const booster = (id, k) => `<button data-booster="${k}" class="tile round ${on === `boo${k}` ? 'on' : ''}" aria-label="${BOOSTER[id].name}">${boosterArt(id)}</button>`;
-  const row = (n, list, one, free) => Array.from({ length: n }, (_, k) => (list[k] ? one(list[k], k) : free)).join('');
+  const row = (n, list, one, free) => Array.from({ length: n }, (_, k) => (list[k] ? one(list[k], k) : free));
+  const halves = [['tiles', tiles, row(tiles, crowns, crown, '<i class="slot"></i>')]];
+  if (pockets) halves.push(['pockets', pockets, row(pockets, boosters, booster, '<i class="slot"><img src="img/boosters/empty.webp" alt="" draggable="false"></i>')]);
+  const box = (cls, n, list) => `<div class="${cls}" style="--n:${n}">${list.join('')}</div>`;
   node.style.setProperty('--all', tiles + pockets);
   node.classList.toggle('alone', !pockets);
-  node.innerHTML = `<div class="tiles" style="--n:${tiles}">${row(tiles, crowns, crown, '<i class="slot"></i>')}</div>${pockets ? `<div class="pockets" style="--n:${pockets}">${row(pockets, boosters, booster, '<i class="slot"><img src="img/boosters/empty.webp" alt="" draggable="false"></i>')}</div>` : ''}`;
+  if (!keep) { node.innerHTML = halves.map((half) => box(...half)).join(''); return; }
+  refill(node, halves.map(([cls, n]) => box(cls, n, [])));
+  halves.forEach(([, , list], k) => refill(node.children[k], list));
+}
+/**
+ * Fills `box` with these pieces of HTML, each of them one element. One that is there already and hasn't changed stays as it
+ * is, so its pictures and whatever it is doing go on, also when there are more or fewer in front of it now. Gives back the
+ * elements that are new.
+ */
+export function refill(box, pieces) {
+  const made = [];
+  let at = box.firstElementChild;
+  const drop = (end) => { while (at !== end) { const next = at.nextElementSibling; at.remove(); at = next; } };
+  for (const piece of pieces) {
+    let old = at;
+    while (old && old.piece !== piece) old = old.nextElementSibling;
+    if (old) { drop(old); at = old.nextElementSibling; continue; } // what stood in front of it is gone
+    if (at) at.insertAdjacentHTML('beforebegin', piece); else box.insertAdjacentHTML('beforeend', piece);
+    const node = at ? at.previousElementSibling : box.lastElementChild;
+    node.piece = piece;
+    made.push(node);
+  }
+  drop(null);
+  return made;
 }
 
 // ---------------------------------------------------------------- tokens
