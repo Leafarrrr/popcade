@@ -1,6 +1,6 @@
 # Popcade
 
-A bright, bouncy block puzzle for phones where every run is different. Pick a map, drag blocks onto the board, pop rows and columns, chain combos, and collect crowns that send your score through the roof. Six stages and six bosses stand between you and the win.
+A bright, bouncy block puzzle for phones where every run is different. Pick a map, drag blocks onto the board, pop rows and columns, chain combos, and collect crowns that build on each other. Nine fights, and a boss at the end of every stage, stand between you and the win.
 
 **[Play it](https://leafarrrr.github.io/popcade/)**. It installs from the browser, runs full screen and works offline.
 
@@ -21,35 +21,38 @@ Runs are saved on your phone. On an iPhone, the home screen app and Safari keep 
 
 ## How it plays
 
-- A **tray** holds three blocks from your bag. Place all three to get the next one. You usually have eight trays to reach the level's goal.
-- A full row or column pops and scores **Points × Boost**. Points come from the squares. Boost comes from how many lines you pop at once.
-- Pop again with one of your next two blocks to grow your **combo**, which adds Boost to every clear.
-- Reach the goal, then **cash in** for a coin per unused tray, or keep going. Double the goal is a **Superpop**, and it wins a free booster.
-- Every third level is a **boss** with a nasty trick. The last one on each map is that map's **champion**, with its own story, song and moving background, and new moves for every token you climb. That fight is against the clock, and running out of trays doesn't end it: you get a new set.
-- Don't like a block? Tap **Swap**, then tap the block to trade it. You usually get three swaps a level.
-- **Boosters** are one-time helpers, such as a hammer that smashes a 3×3 hole. Two fit beside your crowns, and every run starts with one.
+- Drag **blocks** from the tray onto the board. Place all three to get the next tray. A full row or column pops.
+- Every pop fills the **bar**. A full bar wins the level. There is no clock, and no trays to count.
+- Lines popped together pay more, and every crown adds points of its own. Your **combo** multiplies the lot, for as long as you keep popping.
+- When no block fits, you lose a **heart**, and the stones on the board crumble. You have three hearts for the whole run.
+- Trouble is always shown on the board **one tray ahead**. Cover a mark with a block, and nothing lands there. A stone keeps its row and column from popping until a line beside it pops, and big blocks carry a **hammer** that crushes the stones they land on.
+- Every third fight is a **boss**, with three bars and a trick of its own. The last one on each map is that map's **champion**, with five bars, its own song and a moving background. One pop never breaks more than one bar.
+- Don't like a block? Tap **Swap**, then tap the block to trade it. You usually get three swaps a fight, and each one left pays a coin.
+- **Boosters** are one-time helpers, such as a hammer that smashes a hole in the board. Two fit beside your crowns.
 
 ### A new run
 
-Every run starts with two choices:
+Every run starts with two choices, and then a crown to begin with:
 
-- **A map.** Eight boards with their own shape and twist. The Skyscraper is narrow and tall, lines on the Donut jump over a hole, and the Heart has short lines but room for only four crowns. Four are open from the start, and the rest open as you play.
-- **A token.** Five levels of challenge that add up: fewer swaps, higher goals, higher prices, stones on the board, and in the end bosses with two tricks. Every map starts with only the White Token. Win a run on a map with the hardest token you have there to open the next one, for that map.
+- **A map.** Eight boards with their own shape and twist. On the Skyscraper a full column counts as two lines, lines on the Donut jump over a hole, and the Heart gives you five hearts but room for only four crowns. Four are open from the start, and the rest open as you play.
+- **A token.** Five levels of challenge that add up: a swap less, higher prices, stones from the start, harder stones, and in the end tougher attacks. Every map starts with only the White Token. Win a run on a map with the hardest token you have there to open the next one, for that map.
 
 ### The shop
 
-After every level there is something new on the shelves:
+After every fight there is something new on the shelves:
 
-- **Two crowns.** They sit on your shelf and change how you score, all run long. Each belongs to a build, a way to play, and crowns of the same build work together. Pay a little to see two others, or a coin to hold one for the next shop.
-- **One Blockprint per stage.** It lasts the whole run.
-- **Two packs.** Pick one of three cards: a new block for your bag, a special effect for a block you own, a level-up for a pattern, a booster or a crown.
+- **Two crowns.** They sit on your shelf and pay on every pop that suits them, all run long. Each belongs to a build, a way to play, and crowns of the same build work together. Pay a little to see two others, or a coin to hold one for the next shop.
+- **One Blockprint a stage.** It lasts the whole run, and you never see the same one twice in a run.
+- **Two packs.** Pick from a few cards: a crown, a booster, a chaos booster that may bite back, or a level-up for a pattern.
 
-There are 204 crowns in 15 builds, from common Bricks to rare Monuments, plus 11 Blockprints, 21 boosters, 6 block effects, 17 bosses and 8 champions. Some crowns stay locked until you do something that suits them, and every boss you beat opens a crown of its own. The daily run is the same for everyone, map included, and you can share how you did as a picture.
+Each boss along the way leaves a prize as well: one of three rare crowns.
+
+There are 69 crowns in six builds, from common Bricks to rare Monuments, plus 11 Blockprints, 21 boosters, 17 bosses and 8 champions. Some crowns stay locked until you do something that suits them, and every boss opens a crown of its own. The daily run is the same for everyone, map included, and you can share how you did as a picture. A run that is won can go on for as long as you last.
 
 ### Big moments and achievements
 
-- A clear that beats the whole goal by itself sets the score on fire: a **One shot**.
-- Reaching the goal on your last tray is a **Clutch**.
+- One pop that fills a whole bar is a **One Shot**.
+- Winning a fight on your last heart is a **Clutch**.
 - From a 5 combo the board glows and the pops climb higher: that's a **Fever**, and it lasts until the combo breaks.
 - Every boss has something to say when it shows up, and pops when you beat it.
 - 38 **achievements**, from your first pop to winning with the Gold Token. The medal on the title screen lists them. They change nothing in the game: they're there to chase.
@@ -60,32 +63,36 @@ There is no build step. With [Node](https://nodejs.org) installed:
 
 ```
 npm start          # serves the game at http://localhost:8130
-npm test           # checks the rules, and that the screen agrees with them
-npm run balance    # bots play 200 runs and report how they did
+npm test           # checks the rules, the saves, and the files a phone keeps
+npm run balance    # bots play 100 runs and report how they did
 ```
 
 ## Change it
 
-Installed copies keep their own files, so **change `VERSION` in `sw.js` whenever you change anything else**. Phones then fetch the new version and offer a restart.
+Installed copies keep their own files, so **change `VERSION` in `sw.js` whenever you change anything else**. Phones then fetch the new version and offer a restart. A new file goes in the lists in `sw.js`, and a new script in the list in `index.html` too: `npm test` says so when one is missing.
 
 | File | What it holds |
 | --- | --- |
-| `js/tiles.js` | The crowns: their rarities, builds and what each one does |
-| `js/unlocks.js` | Which crowns are locked, and what opens each one |
-| `js/content.js` | Boosters, Blockprints, bosses, tokens and all their numbers |
-| `js/maps.js` | The eight boards: their shapes and twists |
-| `js/engine.js` | The rules, with no drawing in them |
-| `js/play.js` | The board, dragging and scoring animation |
-| `js/shop.js` | The shop and opening packs |
+| `js/rules.js` | The rules, with no drawing in them. A move returns a list of what happened, and the screen plays it back |
+| `js/bosses.js` | The levels, bosses and champions: what they do, their words and all their numbers |
+| `js/crowns.js`, `js/unlocks.js` | The crowns, what each one does, and what opens the locked ones |
+| `js/goods.js`, `js/market.js` | Boosters, Blockprints, patterns and packs, and how the shop works |
+| `js/maps.js`, `js/shapes.js` | The eight boards with their twists, the tokens, and the shapes of the blocks |
+| `js/play.js` | The board: dragging, and playing back what happened |
+| `js/marks.js`, `js/tricks.js`, `js/foes.js` | How attacks are shown, how they land, and how bosses come and go |
+| `js/gear.js`, `js/helps.js` | What boosters and crowns look like at work |
+| `js/shop.js`, `js/cards.js` | The shop, and cards to pick from |
 | `js/title.js`, `js/screens.js` | The title screen and every other screen |
-| `js/art.js`, `js/fx.js` | The board, blocks, logo and effects, drawn in code |
-| `js/icons.js`, `js/looks.js`, `js/stickers.js` | Item pictures, the mascot, scenery and icons |
-| `img/` | The painted pictures, with the champions' props in `img/props`. `img/blocks` is kept but not shown: the board and blocks are drawn |
-| `css/style.css`, `css/screens.css` | How everything looks and moves |
-| `js/champs.js`, `js/champ-view.js` | The map champions: their moves and words, and how a champion fight looks |
-| `music/`, `js/music.js` | Each champion's song, what plays it, and themes made in code for when a song can't be had. Phones download a song the first time a run needs it and keep it through updates, so a song that changes needs a new file name |
+| `js/lesson.js`, `js/hints.js`, `js/help.js` | The first four moves, the hints, and "How to play" |
+| `js/store.js`, `js/feats.js` | What is kept on the phone, and the achievements |
+| `js/art.js`, `js/fx.js` | The board, blocks and effects, drawn in code |
+| `js/look.js`, `js/looks.js`, `js/icons.js`, `js/stickers.js` | Item pictures, the mascot, scenery and icons |
 | `js/arena.js` | Each champion's moving background |
+| `music/`, `js/music.js` | Each champion's song, what plays it, and themes made in code for when a song can't be had. Phones download a song the first time a run needs it and keep it through updates, so a song that changes needs a new file name |
 | `js/sound.js` | Sound effects, made in code |
+| `img/` | The painted pictures, with the champions' props in `img/props`. `img/blocks` is kept but not shown: the board and blocks are drawn |
+| `css/` | How everything looks and moves: the title and sheets, the board, the shop and the big screens |
+| `tests/` | The checks, the bots that play, and `balance.mjs` |
 | `tools/font.mjs` | Builds the display font |
 | `tools/icons.html` | Draws the app icons |
 
