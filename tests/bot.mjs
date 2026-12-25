@@ -81,6 +81,8 @@ function health(b, s, tidy, t) {
   return v;
 }
 
+/** What a block that is kept for later is worth to them: they only use it where it does more than that. */
+const HOLD = { careful: 4, normal: 4, casual: 5.5, hasty: 5.5 };
 const PLAYERS = { careful: { beam: 10, slip: 0, wise: 1, keep: 1 }, normal: { beam: 4, slip: 5, wise: 1, keep: 1 }, casual: { beam: 0, slip: 8, wise: 0.5, keep: 1 }, hasty: { beam: 0, slip: 6, sees: 0.5, tidy: 0.35, marks: 2.4, wise: 0, keep: 0 } };
 /** What the player likes about a board with these crowns, as much as this kind of player thinks of it. */
 function taste(run, wise) {
@@ -142,10 +144,25 @@ export function plan(run, how, rand) {
   const maySpin = (i) => spins && G.maySpin(run, i);
   const hot = run.crowns.find((me) => me.id === 'volcano')?.n;
   const held = f.tray.flatMap((p, i) => (p?.held ? [i] : []));
-  const live = f.tray.map((p, i) => p && !p.hid && { i, p, after: held.indexOf(i) + 1, forms: (maySpin(i) && !p.tied && !p.held ? G.turnsOf(p.s) : [p.s]).map((id, turns) => ({ ...FORM[id], turns, big: G.hammer(run, id) })) }).filter(Boolean);
-  const step = (node, { i, p, forms }, depth) => {
+  const kept = f.kept || [];
+  // What the tricks of their builds let them do: lines that wait, a combo that can't run out, and pockets.
+  const [waits, part, hold] = [G.setOf(run, 'bigpop', G.T.waits), G.setOf(run, 'brink', G.T.brim), HOLD[how]];
+  const brim = part ? Math.ceil(map.cells.length / part) : 99;
+  const count = (bits) => bits.reduce((sum, x, k) => sum + POP[x & map.bits[k]], 0);
+  const live = [
+    ...f.tray.map((p, i) => p && !p.hid && { i, p, after: held.indexOf(i) + 1 }),
+    ...kept.map((p, k) => kept.findIndex((q) => q.s === p.s) === k && { i: G.KEPT + k, p, after: 0, extra: true }),
+  ].filter(Boolean).map((one, bit) => ({ ...one, bit: 1 << bit, forms: (maySpin(one.i) && !one.p.tied && !one.p.held ? G.turnsOf(one.p.s) : [one.p.s]).map((id, turns) => ({ ...FORM[id], turns, big: G.hammer(run, id) })) }));
+  /** Puts a block in a pocket: the board stays as it is, and the tray is done sooner. */
+  const away = (node, { i, p, bit }, depth) => {
+    const cost = 3 + 0.9 * SHAPES[p.s].size;
+    const lost = !depth && node.want >= 0 && i !== node.want ? node.lost : 0;
+    return { ...node, left: node.left - 1, room: node.room - 1, used: node.used | bit, want: i === node.want ? -1 : node.want, lost, owe: node.owe + cost, first: node.first || { slot: i, stash: true }, v: health(node.b, node.s, tidy, t) + (9 * Math.min(node.got, f.left + unit * 2)) / unit + t.combo * Math.min(6 + 4 * wise, node.combo) + lost - node.owe - cost + (rand() - 0.5) * slip };
+  };
+  const step = (node, { i, p, forms, bit, extra }, depth) => {
     const out = [];
-    const last = depth + 1 >= Math.min(f.need, live.length);
+    const last = !extra && node.left <= 1;
+    const owe = node.owe + (extra ? hold : 0);
     for (const form of forms) {
       const see = form.big ? node.b.map((x, r) => x & ~node.s[r]) : node.b;
       for (let r = 0; r + form.h <= high; r++) {
@@ -158,22 +175,38 @@ export function plan(run, how, rand) {
           const nh = node.h ? node.h.slice() : null;
           const ng = node.g ? node.g.slice() : null;
           let [rows, cols] = linesOf(nb, ns, still);
-          let { combo, lamps: lit, got, dry, armed, hot: heat, cone, open, want, again } = node;
-          if (rows || cols) {
+          let { combo, lamps: lit, got, dry, armed, hot: heat, cone, open, want, again, ripe } = node;
+          const n = POP[rows & 255] + POP[rows >> 8] + POP[cols];
+          let x = null;
+          if (n && !depth) {
+            // The very next move: a player sees what it would do, and so does the bot
+            const list = extra ? kept : f.tray;
+            const at = extra ? i - G.KEPT : i;
+            list[at] = { ...p, s: form.id };
+            x = G.preview(run, i, r, c);
+            list[at] = p;
+          }
+          // A full line can wait for another one. It counts as good as popped, and a bit more.
+          const wait = x ? x.waits?.left || 0 : n === 1 ? (ripe ? ripe - 1 : waits) : 0;
+          let soon = 0;
+          let look = null;
+          if (wait) {
+            look = [nb.slice(), ns.slice()];
+            clear(...look, nh && nh.slice(), ng && ng.slice(), rows, cols, gong);
+            soon = 1.15 * guess(run, node, rows, cols, 0, form, last, count(nb), count(look[0]));
+            ripe = wait;
+            dry++;
+          } else if (n) {
             open = true;
+            ripe = 0;
             if (!depth) {
-              // The very next move: a player sees what it would do, and so does the bot
-              f.tray[i] = { ...p, s: form.id };
-              const x = G.preview(run, i, r, c);
-              f.tray[i] = p;
-              const gone = bitsOf([...x.lines.filter((k) => !x.freed.includes(k)), ...x.breaks, ...x.bombed]);
+              const gone = bitsOf([...x.lines.filter((k) => !x.freed.includes(k)), ...x.breaks, ...x.bombed, ...x.blown]);
               for (let k = 0; k < high; k++) { nb[k] &= ~gone[k]; ns[k] &= ~gone[k]; }
               if (nh) for (const k of x.cracks) nh[k >> 3] &= ~(1 << (k & 7));
               if (ng) for (const k of x.freed) ng[k >> 3] &= ~(1 << (k & 7));
               got += x.gain + x.stones + x.coins * unit / 4;
             } else {
-              const count = () => nb.reduce((sum, x, k) => sum + POP[x & map.bits[k]], 0);
-              const full = count();
+              const full = count(nb);
               for (let q = (heat % G.N.erupt === G.N.erupt - 1 ? 2 : 0) + (endless && G.steps(run, combo) ? 1 : 0); q; q--) {
                 let best = 0; let way = 0; let at = 0;
                 for (let k = 0; k < Math.max(high, wide); k++) {
@@ -183,37 +216,49 @@ export function plan(run, how, rand) {
                 if (best) { if (way) cols |= 1 << at; else rows |= 1 << at; }
               }
               clear(nb, ns, nh, ng, rows, cols, gong);
-              got += guess(run, node, rows, cols, cone % G.N.scoop === G.N.scoop - 1 ? 1 : 0, form, last, full, count());
+              got += guess(run, node, rows, cols, cone % G.N.scoop === G.N.scoop - 1 ? 1 : 0, form, last, full, count(nb));
             }
             combo++; lit = lamps; dry = 0; armed = false; heat++; cone++; again++;
-          } else { dry++; if (combo && --lit <= 0) { if (endless) lit = lamps; else { combo = glue ? combo >> 1 : 0; if (combo) lit = lamps; } } }
+          } else { dry++; if (combo && (brim > 64 || count(nb) < brim) && --lit <= 0) { if (endless) lit = lamps; else { combo = glue ? combo >> 1 : 0; if (combo) lit = lamps; } } }
           // The marks: covered, popped in time, or kept clear. And the block he wants goes first.
           let met = tape && (rows || cols) ? 1.5 : 0;
           for (let k = 0; k < high; k++) met += POP[cover[k] & nb[k]] + 0.8 * POP[popped[k] & ~nb[k]] - 1.2 * POP[clears[k] & nb[k] & ~ns[k]];
           for (const x of wholes) if (nb.some((row, k) => (x.cover[k] & row) || (x.pop[k] & ~row))) met += x.v;
           if (want >= 0) { if (!depth && i !== want) for (let k = 0; k < high; k++) met -= 1.6 * POP[thrown[k] & ~nb[k]]; want = -1; }
-          const v = health(nb, ns, tidy, t) + (9 * Math.min(got, f.left + unit * 2)) / unit + likes * t.mark * met + node.lost + t.combo * Math.min(6 + 4 * wise, combo) + (rand() - 0.5) * slip;
+          const v = health(...(look || [nb, ns]), tidy, t) + (9 * Math.min(got + soon, f.left + unit * 2)) / unit + likes * t.mark * met + node.lost + t.combo * Math.min(6 + 4 * wise, combo + (soon ? 1 : 0)) - owe + (rand() - 0.5) * slip;
           const lost = !depth && node.want >= 0 && i !== node.want ? -3 : node.lost;
-          out.push({ b: nb, s: ns, h: nh, g: ng, combo, lamps: lit, got, dry, armed, hot: heat, cone, open, want, lost, again, used: node.used | (1 << i), first: node.first || { slot: i, r, c, turns: form.turns, pops: got > 0 }, v });
+          out.push({ b: nb, s: ns, h: nh, g: ng, combo, lamps: lit, got, dry, armed, hot: heat, cone, open, want, lost, again, ripe, owe, room: node.room, left: node.left - (extra ? 0 : 1), used: node.used | bit, first: node.first || { slot: i, r, c, turns: form.turns, pops: got > 0 }, v });
         }
       }
     }
     return out;
   };
   const h0 = f.board.some((cell) => cell?.hp > 1) ? bitsOf(f.board.flatMap((cell, i) => (cell?.hp > 1 ? [i] : []))) : null;
-  let nodes = [{ b, s, h: h0, g: gum.length ? bitsOf(gum) : null, combo: f.combo, lamps: f.lamps, got: 0, dry: f.dry, armed: f.armed, hot, cone: run.crowns.find((me) => me.id === 'scoops')?.n, again: f.again || 0, open: false, want: wanted, lost: 0, used: 0, first: null }];
+  let nodes = [{ b, s, h: h0, g: gum.length ? bitsOf(gum) : null, combo: f.combo, lamps: f.lamps, got: 0, dry: f.dry, armed: f.armed, hot, cone: run.crowns.find((me) => me.id === 'scoops')?.n, again: f.again || 0, open: false, want: wanted, lost: 0, used: 0, first: null, ripe: f.ripe || 0, owe: 0, room: G.pocketRoom(run), left: f.need }];
   let best = null;
-  for (let d = 0; d < (beam ? Math.min(f.need, live.length) : 1); d++) {
+  let end = null; // the best way to finish the tray
+  const goes = Math.min(f.need, f.tray.filter((p) => p && !p.hid).length);
+  for (let d = 0; d < (beam ? Math.min(5, goes + live.filter((one) => one.extra).length) : 1); d++) {
     const all = [];
-    for (const node of nodes) for (const one of live) if (!(node.used & (1 << one.i)) && (!one.p.tied || node.open) && one.after <= d) all.push(...step(node, one, d));
+    for (const node of nodes) for (const one of live) {
+      if (node.used & one.bit) continue;
+      const free = (!one.p.tied || node.open) && one.after <= d;
+      if (free) all.push(...step(node, one, d));
+      if (free && !one.extra && node.room > 0) all.push(away(node, one, d));
+    }
     if (!all.length) break;
     all.sort((x, y) => y.v - x.v);
     best = all[0];
     nodes = [];
     const seen = new Set();
-    for (const x of all) { const key = x.b.join() + x.used; if (!seen.has(key)) { seen.add(key); nodes.push(x); if (nodes.length >= (beam || 1)) break; } }
+    for (const x of all) {
+      if (x.left <= 0) { if (!end || x.v > end.v) end = x; continue; } // a new tray comes: nobody knows what is in it
+      const key = `${x.b.join()} ${x.used} ${x.ripe}`;
+      if (!seen.has(key)) { seen.add(key); nodes.push(x); if (nodes.length >= (beam || 1)) break; }
+    }
+    if (!nodes.length) break;
   }
-  return best?.first || null;
+  return (beam && end ? end : best)?.first || null;
 }
 
 /** Which block a player trades: the biggest. `not`: one they want to keep. */
@@ -270,10 +315,19 @@ function boost(run, how, rand, see) {
   return false;
 }
 
+/** The color a player picks for their blocks: red with a Cherry Pop, and otherwise the one there is most of. */
+function tint(run) {
+  const hues = G.huesOf(run);
+  if (G.has(run, 'cherrypop') && hues.includes(0)) return 0;
+  const { board } = run.fight;
+  return hues.reduce((a, c) => (board.filter((x) => x?.c === c).length > board.filter((x) => x?.c === a).length ? c : a));
+}
 /** One move: a swap when stuck, or when crowns pay for swapping, and otherwise a block. */
 export function move(run, how, rand, see = () => {}) {
   const f = run.fight;
+  if (f.asks) { see(G.dye(run, tint(run))); return; }
   if (G.stuck(run)) {
+    if (G.pocketHelps(run)) { see(G.stash(run, f.tray.findIndex((p) => p && !p.hid && !p.tied && !p.held))); return; }
     if (f.swaps > 0 && G.mapOf(run).cells.some((i) => !f.board[i])) { see(G.swap(run, trade(run))); return; }
     if (boost(run, how, rand, see)) return;
     const k = G.helpers(run)[0];
@@ -286,6 +340,7 @@ export function move(run, how, rand, see = () => {}) {
   if (f.swaps > keep && f.moves?.some((m) => m.k === 'bin' && !m.off) && rand() < { careful: 0.7, normal: 0.4, casual: 0.15, hasty: 0 }[how]) { see(G.swap(run, trade(run))); return; }
   const m = plan(run, how, rand);
   if (!m) { see(f.swaps > 0 && !f.binned ? G.swap(run, trade(run)) : G.giveUp(run)); return; }
+  if (m.stash) { see(G.stash(run, m.slot)); return; }
   if (f.swaps > keep && !f.armed && G.has(run, 'pins') && m.pops && trade(run, m.slot) >= 0) { see(G.swap(run, trade(run, m.slot))); return; }
   for (let k = 0; k < m.turns; k++) see(G.turn(run, m.slot));
   see(G.place(run, m.slot, m.r, m.c));
