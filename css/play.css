@@ -153,6 +153,49 @@ body[data-arena] #who .what small { -webkit-text-stroke: 3.5px var(--ink); paint
 #next canvas, #next img { flex: none; }
 #next img { width: 27px; height: 27px; object-fit: contain; }
 #next.soon { background: #ee2745; box-shadow: 0 0 0 3px var(--ink), inset 0 2px 0 rgba(255, 255, 255, .35); }
+/* Beside the tray: the pockets of a Juggle build, and the bonus blocks of a Streak build */
+#side { flex: 1 0 auto; display: flex; align-items: center; justify-content: center; gap: 9px; height: calc(var(--foot) - 7px); margin-bottom: 5px; }
+#side[hidden] { display: none; }
+#side button { --in: calc(var(--foot) - 4px); position: relative; flex: none; display: grid; place-items: center; width: var(--in); height: var(--in); padding: 0; border: 0; color: #fff; touch-action: none; transition: transform .16s var(--bounce); }
+#side button::after { content: ""; position: absolute; inset: -9px -4px -12px; } /* easier to press */
+#side button > * { pointer-events: none; }
+#side canvas { position: relative; filter: drop-shadow(0 2px 0 rgba(20, 24, 74, .55)); }
+#side canvas.dim { opacity: .4; }
+#side canvas.ghost { opacity: .3; filter: grayscale(1); }
+.pock { border-radius: 9px 9px 45% 45%; background: linear-gradient(#a8e86a, #5bb31c 55%, #3d8d12); box-shadow: 0 0 0 2.5px var(--ink), 0 3px 0 2.5px var(--ink), inset 0 4px 0 rgba(20, 24, 74, .42); }
+.pock::before { content: ""; position: absolute; inset: 7px 4px 4px; border: 1.7px dashed rgba(255, 255, 255, .8); border-top: 0; border-radius: 3px 3px 42% 42%; }
+.pock:not(.full) { background: linear-gradient(#79b84c, #438a18 55%, #2f6d0f); }
+.pock:not(.full)::before { opacity: .55; }
+#side .pock.hot { transform: translateY(-4px) scale(1.2); box-shadow: 0 0 0 2.5px var(--ink), 0 0 0 5px #fff6b0, 0 0 14px 7px #d4ff8a; }
+.pile { border-radius: 11px; background: rgba(15, 20, 84, .62); box-shadow: inset 0 0 0 2.5px #ffa63a, inset 0 0 0 4px rgba(20, 24, 74, .5); }
+.pile.full { background: linear-gradient(#ffc35a, #ff7a12); box-shadow: 0 0 0 2.5px var(--ink), 0 3px 0 2.5px var(--ink); }
+.pile canvas { margin-top: -7px; }
+.pile i { position: absolute; left: -4px; right: -4px; bottom: -3px; display: flex; justify-content: center; align-items: center; gap: 2.5px; height: 10px; border-radius: 5px; background: var(--ink); }
+.pile u { width: 5.5px; height: 5.5px; border-radius: 50%; background: #56609e; }
+.pile u.on { background: #ffe14a; box-shadow: 0 0 4px #ffd83a; }
+.pile b { position: absolute; z-index: 1; right: -7px; top: -7px; padding: 2px 5px 3px; border-radius: 8px; background: var(--ink); font: 400 13px/1 var(--display); }
+.pile b:empty { display: none; }
+/* Many places on a small phone: the word goes, and the picture and the number of the Swap button stay */
+.lean { gap: 6px; }
+.lean #side { gap: 7px; }
+.lean #bin > span:nth-child(2) { display: none; }
+.leaner #next { padding-inline: 7px; gap: 5px; font-size: 14px; }
+.leaner #next canvas { width: 19px !important; height: 19px !important; }
+/* Before a fight a Paint build picks its color */
+#hues { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; pointer-events: none; }
+#hues[hidden] { display: none; }
+#hues > div { pointer-events: auto; padding: 14px 15px 14px; border-radius: 22px; background: var(--panel); text-align: center; box-shadow: 0 0 0 3px #fff, 0 7px 0 3px rgba(12, 14, 62, .6); animation: p-rise .3s var(--bounce); }
+#hues b { display: block; font-size: 25px; }
+#hues span { display: flex; justify-content: center; gap: 4px; margin: 9px 0 6px; }
+#hues button { position: relative; display: grid; place-items: center; width: min(54px, 14.4vw); height: min(54px, 14.4vw); padding: 0; border: 0; border-radius: 15px; background: none; transition: transform .16s var(--bounce); }
+#hues button:active { transform: scale(.88); }
+#hues button canvas { width: 78% !important; height: 78% !important; animation: pickme .5s ease-in-out infinite alternate; animation-delay: calc(var(--k, 0) * -.2s); filter: drop-shadow(0 3px 0 rgba(12, 14, 62, .7)); }
+@keyframes pickme { from { transform: translateY(2px) scale(1.04, .96); } to { transform: translateY(-4px); } }
+#hues .last { background: rgba(255, 255, 255, .16); box-shadow: 0 0 0 2.5px rgba(255, 255, 255, .8); }
+#hues small { display: block; font: 700 14px/1.2 var(--text); color: #d9e2ff; }
+/* A Brink build on a board that is full enough: nothing puts these lamps out */
+#combo.steady .lamps i { background: #6d2bd9; box-shadow: 0 0 9px 1px #b98bff, 0 0 0 2px var(--ink), inset 0 2px 1px rgba(255, 255, 255, .6); }
+#combo.steady .lamps i.on { background: #e2c8ff; animation: glow .7s ease-in-out infinite alternate; }
 /* The first steps: only what a first block needs. The words get the room of the buttons below the tray */
 .teachbar { display: none; }
 .teach .top, .teach .low { display: none; }
