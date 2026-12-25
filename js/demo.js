@@ -1,244 +1,27 @@
-// The last fight on a haunted map belongs to someone else: the cabinet's own player, the one who plays
-// the demo when nobody is at the controls. He is grey like an old recording: a hand that comes up from below the
-// screen (the user's painted gloves, in hand.js), words he types on the glass in the cabinet's pixel letters,
-// and the handprints he leaves. The rules of his fight are in engine.js. This is how it looks, and what he
-// remembers.
-import * as E from './engine.js';
-import { INK, square } from './art.js';
-import { CHAMP } from './champs.js';
-import { FINAL_BOSS, LAST_STAGE, levelName } from './content.js';
+// The last fight with the Gold Token is his, whoever was on the sign: the cabinet's own player, the one who plays when
+// nobody is at the controls. Nobody sees his face. There is a hand that comes up from below the screen (the painted
+// gloves of hand.js), the words he types on the glass, and an empty screen where a boss would have his picture.
+//
+// What he does is in bosses.js and rules.js. This is how it looks. The board screen (play.js) and the files for foes,
+// tricks and marks ask here when the fight is his. What he remembers, and what happens outside his fight, is in story.js.
+import * as G from './rules.js';
+import * as arena from './arena.js';
+import { INK, picture, square } from './art.js';
 import { calm, clamp, out, rnd } from './fx.js';
-import { sticker, stickerImage } from './icons.js';
-import { CUFF, handOut, handPoint, handPose, handReady, loadHands, paintArm, printArt, printScale, UNIT } from './hand.js';
-import { colOf, MAP, rowOf } from './maps.js';
+import { CUFF, UNIT, handOut, handPoint, handPose, handReady, loadHands, paintArm, paintPose, paintPrint, printArt, printScale } from './hand.js';
+import { fitText, pixelCanvas, pixelText, textWidth } from './letters.js';
 import * as music from './music.js';
-import { mascot, paintTitles, paintedHead, sparkles, title as bigTitle } from './looks.js';
-import * as C from './champ-view.js';
-import { menu as pauseMenu } from './screens.js';
 import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
-import { meta, saveMeta, today } from './store.js';
-import { $, bump, closeCover, coverOpen, fmt, middle, move, openCover, seat, sheetOpen } from './ui.js';
+import { saveMeta } from './store.js';
+import { handsOff, late, scramble, story } from './story.js';
+import { $, $$, closeCover, middle, move } from './ui.js';
 
-// ================================================================ what he remembers
+const HE = G.LAST;
+/** Is this his fight? */
+export const isHim = (play) => play.fight?.id === HE;
 
-/** His memory, kept with the records: how often he was met, won and lost to, and the lines he only says once. */
-export function story() {
-  const s = (meta.story ||= {});
-  s.met ||= 0;
-  s.won ||= 0;
-  s.lost ||= 0;
-  s.said ||= {};
-  return s;
-}
-
-/** Between midnight and five in the morning, or when the test panel says so. */
-const late = () => new Date().getHours() < 5 || !!meta.test?.night;
-
-/** True while the level on the screen is his fight. */
-export const isHis = (run) => !!run?.level && E.hasQuirk(run, 'his');
-
-// ================================================================ the cabinet's letters
-//
-// Each letter is a grid 5 pixels wide (some are narrower) and up to 9 high, row by row: capitals and
-// digits fill the top 7 rows, and the tails of g, j, p, q and y hang into the last 2. '#' is a lit pixel.
-
-const LETTERS = {
-  A: '.###. #...# #...# ##### #...# #...# #...#',
-  B: '####. #...# #...# ####. #...# #...# ####.',
-  C: '.###. #...# #.... #.... #.... #...# .###.',
-  D: '####. #...# #...# #...# #...# #...# ####.',
-  E: '##### #.... #.... ####. #.... #.... #####',
-  F: '##### #.... #.... ####. #.... #.... #....',
-  G: '.###. #...# #.... #.### #...# #...# .####',
-  H: '#...# #...# #...# ##### #...# #...# #...#',
-  I: '### .#. .#. .#. .#. .#. ###',
-  J: '..### ...#. ...#. ...#. #..#. #..#. .##..',
-  K: '#...# #..#. #.#.. ##... #.#.. #..#. #...#',
-  L: '#.... #.... #.... #.... #.... #.... #####',
-  M: '#...# ##.## #.#.# #.#.# #...# #...# #...#',
-  N: '#...# ##..# #.#.# #..## #...# #...# #...#',
-  O: '.###. #...# #...# #...# #...# #...# .###.',
-  P: '####. #...# #...# ####. #.... #.... #....',
-  Q: '.###. #...# #...# #...# #.#.# #..#. .##.#',
-  R: '####. #...# #...# ####. #.#.. #..#. #...#',
-  S: '.###. #...# #.... .###. ....# #...# .###.',
-  T: '##### ..#.. ..#.. ..#.. ..#.. ..#.. ..#..',
-  U: '#...# #...# #...# #...# #...# #...# .###.',
-  V: '#...# #...# #...# #...# #...# .#.#. ..#..',
-  W: '#...# #...# #...# #.#.# #.#.# #.#.# .#.#.',
-  X: '#...# #...# .#.#. ..#.. .#.#. #...# #...#',
-  Y: '#...# #...# .#.#. ..#.. ..#.. ..#.. ..#..',
-  Z: '##### ....# ...#. ..#.. .#... #.... #####',
-  a: '..... ..... .###. ....# .#### #...# .####',
-  b: '#.... #.... ####. #...# #...# #...# ####.',
-  c: '.... .... .### #... #... #... .###',
-  d: '....# ....# .#### #...# #...# #...# .####',
-  e: '..... ..... .###. #...# ##### #.... .###.',
-  f: '..## .#.. ###. .#.. .#.. .#.. .#..',
-  g: '..... ..... .#### #...# #...# .#### ....# .###.',
-  h: '#.... #.... #.##. ##..# #...# #...# #...#',
-  i: '# . # # # # #',
-  j: '..# ... ..# ..# ..# ..# ..# #.# .#.',
-  k: '#... #... #..# #.#. ##.. #.#. #..#',
-  l: '#. #. #. #. #. #. .#',
-  m: '..... ..... ##.#. #.#.# #.#.# #.#.# #.#.#',
-  n: '..... ..... #.##. ##..# #...# #...# #...#',
-  o: '..... ..... .###. #...# #...# #...# .###.',
-  p: '..... ..... ####. #...# #...# ####. #.... #....',
-  q: '..... ..... .#### #...# #...# .#### ....# ....#',
-  r: '.... .... #.## ##.. #... #... #...',
-  s: '..... ..... .#### #.... .###. ....# ####.',
-  t: '.#.. .#.. ###. .#.. .#.. .#.. ..##',
-  u: '..... ..... #...# #...# #...# #..## .##.#',
-  v: '..... ..... #...# #...# #...# .#.#. ..#..',
-  w: '..... ..... #...# #...# #.#.# #.#.# .#.#.',
-  x: '..... ..... #...# .#.#. ..#.. .#.#. #...#',
-  y: '..... ..... #...# #...# #...# .#### ....# .###.',
-  z: '..... ..... ##### ...#. ..#.. .#... #####',
-  0: '.###. #...# #..## #.#.# ##..# #...# .###.',
-  1: '.#. ##. .#. .#. .#. .#. ###',
-  2: '.###. #...# ....# ...#. ..#.. .#... #####',
-  3: '##### ...#. ..#.. ...#. ....# #...# .###.',
-  4: '...#. ..##. .#.#. #..#. ##### ...#. ...#.',
-  5: '##### #.... ####. ....# ....# #...# .###.',
-  6: '..##. .#... #.... ####. #...# #...# .###.',
-  7: '##### ....# ...#. ..#.. .#... .#... .#...',
-  8: '.###. #...# #...# .###. #...# #...# .###.',
-  9: '.###. #...# #...# .#### ....# ...#. .##..',
-  '.': '. . . . . . #',
-  ',': '.. .. .. .. .. .# .# #.',
-  "'": '# #',
-  '?': '.###. #...# ....# ...#. ..#.. ..... ..#..',
-  '!': '# # # # # . #',
-  '-': '... ... ... ###',
-  ':': '. . # . . # .',
-  '/': '....# ...#. ...#. ..#.. .#... .#... #....',
-  '(': '..# .#. #.. #.. #.. .#. ..#',
-  ')': '#.. .#. ..# ..# ..# .#. #..',
-  '+': '..... ..#.. ..#.. ##### ..#.. ..#..',
-  '&': '.##.. #..#. #.#.. .#... #.#.# #..#. .##.#',
-  '#': '.#.#. ##### .#.#. .#.#. ##### .#.#.',
-  '>': '#... .#.. ..#. ...# ..#. .#.. #...',
-  '<': '...# ..#. .#.. #... .#.. ..#. ...#',
-  '=': '..... ..... ##### ..... #####',
-  '·': '. . . #',
-  '…': '..... ..... ..... ..... ..... ..... #.#.#',
-  '×': '..... #...# .#.#. ..#.. .#.#. #...#',
-  '_': '..... ..... ..... ..... ..... ..... #####',
-  '*': '..... #.#.# .###. ##### .###. #.#.#',
-  '▶': '#... ##.. ###. #### ###. ##.. #...',
-};
-const GLYPHS = {};
-for (const [ch, art] of Object.entries(LETTERS)) {
-  const rows = art.split(' ');
-  GLYPHS[ch] = { w: rows[0].length, on: rows.flatMap((row, y) => [...row].flatMap((p, x) => (p === '#' ? [[x, y]] : []))) };
-}
-GLYPHS[' '] = { w: 3, on: [] };
-GLYPHS['’'] = GLYPHS["'"];
-GLYPHS['—'] = GLYPHS['-'];
-const glyphOf = (ch) => GLYPHS[ch] || GLYPHS[ch.toLowerCase()] || GLYPHS[ch.toUpperCase()] || GLYPHS['?'];
-const ROWS = 9;      // a line of letters, tails included
-const LEADING = 11;  // from one line to the next
-
-/** How many letter pixels wide `text` is. */
-export const textWidth = (text) => [...text].reduce((n, ch, i) => n + glyphOf(ch).w + (i ? 1 : 0), 0);
-
-const lineCache = new Map();
-/** One line of letters on a canvas of its own, `px` device pixels to a letter pixel. */
-function lineCanvas(text, px, color) {
-  const key = `${text}|${px}|${color}`;
-  let canvas = lineCache.get(key);
-  if (canvas) return canvas;
-  canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, textWidth(text) * px);
-  canvas.height = ROWS * px;
-  const g = canvas.getContext('2d');
-  g.fillStyle = color;
-  let x = 0;
-  for (const ch of text) {
-    const { w, on } = glyphOf(ch);
-    for (const [gx, gy] of on) g.fillRect((x + gx) * px, gy * px, px, px);
-    x += w + 1;
-  }
-  if (lineCache.size > 160) lineCache.clear();
-  lineCache.set(key, canvas);
-  return canvas;
-}
-
-/** Breaks `text` at spaces into lines of at most `most` letters. */
-function wrap(text, most) {
-  const fill = (limit) => {
-    const lines = [];
-    let line = '';
-    for (const word of text.split(' ')) {
-      if (line && `${line} ${word}`.length > limit) { lines.push(line); line = word; } else line = line ? `${line} ${word}` : word;
-    }
-    lines.push(line);
-    return lines;
-  };
-  // The lines as even as they can be, so no word is left alone at the end: "that's 2 / for me.", not "that's 2 for / me.".
-  const lines = fill(most);
-  for (let limit = Math.ceil(text.length / lines.length); lines.length > 1 && limit < most; limit++) {
-    const even = fill(limit);
-    if (even.length === lines.length) return even;
-  }
-  return lines;
-}
-
-/**
- * Draws `text` in the cabinet's letters, glowing a little, with its middle at (x, y) in CSS pixels and `px` CSS
- * pixels to a letter pixel. `full` is everything that is being typed, so the lines break where they will in the end.
- */
-export function pixelText(g, text, x, y, px, { full = text, color = '#eef2ff', alpha = 1, cursor = false, room = Infinity, dpr = 1 } = {}) {
-  const rows = wrap(full, Math.max(4, Math.floor(room / (px * 6))));
-  const d = Math.max(1, Math.round(px * dpr)); // whole device pixels, so the letters stay sharp
-  const unit = d / dpr;
-  const high = (rows.length * LEADING - (LEADING - ROWS)) * unit;
-  let left = text.length;
-  let caret = null;
-  g.save();
-  rows.forEach((row, k) => {
-    const shown = row.slice(0, clamp(left, 0, row.length));
-    const lx = x - (textWidth(row) * unit) / 2;
-    const ly = y - high / 2 + k * LEADING * unit;
-    if (shown) {
-      const face = lineCanvas(shown, d, color);
-      const [w, h] = [face.width / dpr, face.height / dpr];
-      g.globalAlpha = alpha * 0.75;
-      g.drawImage(lineCanvas(shown, d, INK), lx + unit, ly + unit, w, h);
-      g.globalAlpha = alpha;
-      g.shadowColor = 'rgba(170, 196, 255, .75)';
-      g.shadowBlur = unit * 4 * dpr;
-      g.drawImage(face, lx, ly, w, h);
-      g.shadowBlur = 0;
-      g.shadowColor = 'transparent';
-    }
-    if (!caret && (left <= row.length || k === rows.length - 1)) caret = [lx + (shown ? (textWidth(shown) + 1) * unit : 0), ly];
-    left -= row.length + 1;
-  });
-  if (cursor && caret) {
-    g.globalAlpha = alpha;
-    g.fillStyle = color;
-    g.fillRect(caret[0], caret[1], 5 * unit, 7 * unit);
-  }
-  g.restore();
-}
-
-/** A canvas with a line of letters on it, for the page: `px` CSS pixels to a letter pixel. */
-export function pixelCanvas(text, px, color = '#3a3f58') {
-  const dpr = Math.min(3, window.devicePixelRatio || 1);
-  const face = lineCanvas(text, Math.max(1, Math.round(px * dpr)), color);
-  const canvas = document.createElement('canvas');
-  canvas.width = face.width;
-  canvas.height = face.height;
-  canvas.getContext('2d').drawImage(face, 0, 0);
-  canvas.style.width = `${face.width / dpr}px`;
-  canvas.style.height = `${face.height / dpr}px`;
-  return canvas;
-}
-
-// ================================================================ things that move over the whole game
+// ================================================================ things that move over the whole page
 
 const EASE = {
   inout: (p) => (p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2),
@@ -313,8 +96,8 @@ class Actor {
 class Glass {
   constructor(fx) { Object.assign(this, { fx, ops: [], end: 0, effect: null, heard: 0 }); }
 
-  /** Where the words go: their middle, the size of a letter pixel, and how wide they can be, in CSS pixels. */
-  place(x, y, px, room) { Object.assign(this, { x, y, px, room }); return this; }
+  /** Where the words go: their middle (or where they begin, to the 'left'), the size of a letter pixel, and how wide they can be, in CSS pixels. */
+  place(x, y, px, room, align = 'center') { Object.assign(this, { x, y, px, room, align }); return this; }
 
   get last() { return this.ops.length ? this.ops[this.ops.length - 1].to : ''; }
   type(text, per = 80) { return this.add('type', text.length * per, text); }
@@ -322,9 +105,12 @@ class Glass {
   wait(ms) { return this.add('wait', ms, this.last); }
   fade(ms = 420) { return this.add('fade', ms, ''); }
 
+  /** How long, in ms, until the words on it now are gone. Words that stay don't count. */
+  get busy() { return this.ops.length && this.ops[this.ops.length - 1].kind === 'fade' ? Math.max(0, this.end - performance.now()) : 0; }
+
   add(kind, ms, to) {
     const t0 = Math.max(performance.now(), this.end);
-    this.ops.push({ kind, t0, t1: t0 + ms, from: this.last, to });
+    this.ops.push({ kind, t0, t1: t0 + ms, from: this.last, to, px: this.px });
     this.end = t0 + ms;
     if (!this.effect || !this.fx.front.includes(this.effect)) this.effect = this.fx.add({ life: 1e6, draw: (g) => this.paint(g) }, true);
     return this;
@@ -354,28 +140,23 @@ class Glass {
       this.heard = text.length;
     }
     const busy = (op.kind === 'type' || op.kind === 'erase') && p < 1;
-    pixelText(g, text, this.x, this.y, this.px, { full, alpha, room: this.room, dpr: this.fx.dpr, cursor: op.kind !== 'fade' && (busy || Math.floor(now / 420) % 2 === 0) });
+    pixelText(g, text, this.x, this.y, op.px, { full, alpha, room: this.room, align: this.align, dpr: this.fx.dpr, cursor: op.kind !== 'fade' && (busy || Math.floor(now / 420) % 2 === 0) });
   }
 }
 
 // ================================================================ his hand
 
-// How the hand looks is in hand.js: the user's painted poses, and his arm. Here it is moved, and flipped from pose to
-// pose like the frames of a cartoon. His shoulder is off the bottom of the screen (once, for a thumbs down, off the
-// top), so the arm always comes in from there, and the hand is turned along it.
-
 /** The points the moves place a hand by (hand.js), from its cuff, in hand units. */
-const GRIP = handPoint(4, 'hold'); // a block, held at the top of the fist
+export const GRIP = handPoint(4, 'hold'); // a block, held at the top of the fist
 const PALM = handPoint(13, 'palm'); // a slap, which lands on its own print
-const PINCH = handPoint(25, 'hold'); // a sticker, between finger and thumb
-const TIP = handPoint(27, 'tip'); // the fingertips that press it down
 const SWEEP = handPoint(17, 'mid');
 const GRAB = handPoint(23, 'hold'); // the champion, in a fist
 const KNOCK = handPoint(31, 'mid');
-const THUMB = handPoint(38, 'mid');
+export const PINCH = handPoint(25, 'hold'); // a crown, between finger and thumb
+const TIP = handPoint(27, 'tip'); // the finger that presses a button
 
 /** A flip (see drawHand): the poses in turn, each from its time in ms, at the game's pace `q`. */
-const frames = (q, ...steps) => steps.map(([ms, n]) => [ms / q, n]);
+export const frames = (q, ...steps) => steps.map(([ms, n]) => [ms / q, n]);
 
 /** The pose a flip is on. Its clock starts the first time it is drawn. */
 function flipAt(flip, now, mem) {
@@ -496,608 +277,17 @@ function sway(mem, x, y, now) {
   return calm() ? 0 : mem.lean;
 }
 
-/**
- * A block for the hand to carry: `cells` are its squares as [x, y] from its middle, in squares; st.size is a
- * square. The higher it is lifted (st.lift), the bigger it looks and the further off its shadow falls.
- */
-const blockArt = (color, effect, cells, dpr) => {
-  const [xs, ys] = [cells.map((c) => c[0]), cells.map((c) => c[1])];
-  const [hw, hh] = [(Math.max(...xs) - Math.min(...xs) + 1) / 2, (Math.max(...ys) - Math.min(...ys) + 1) / 2];
-  const draw = (g, st) => {
-    const lift = st.lift || 0;
-    const size = st.size * (1 + lift * 0.08);
-    const art = square({ c: color, g: effect }, size * dpr);
-    const a = g.globalAlpha;
-    g.globalAlpha = a * (0.25 - lift * 0.07);
-    g.fillStyle = INK;
-    const [ox, oy] = [size * (0.1 + lift * 0.12), size * (0.32 + lift * 0.3)];
-    for (const [dx, dy] of cells) { g.beginPath(); g.roundRect((dx - 0.5) * size + ox, (dy - 0.5) * size + oy, size, size, size * 0.2); g.fill(); }
-    g.globalAlpha = a;
-    for (const [dx, dy] of cells) g.drawImage(art, (dx - 0.5) * size, (dy - 0.5) * size, size, size);
-  };
-  /** How far it reaches from its middle, across and down, at st.size. */
-  draw.ext = (st) => [hw * st.size, hh * st.size];
-  return draw;
-};
-
-/** A boss's sticker for the hand to carry, st.size wide. */
-const stickerArt = (id) => {
-  const tall = () => { const img = stickerImage(id); return img.naturalWidth ? img.naturalHeight / img.naturalWidth : 1; };
-  const draw = (g, st) => {
-    const img = stickerImage(id);
-    if (!img.complete || !img.naturalWidth) return;
-    const w = st.size * (1 + (st.lift || 0) * 0.08);
-    g.drawImage(img, -w / 2, (-w * tall()) / 2, w, w * tall());
-  };
-  draw.ext = (st) => [st.size / 2, (st.size * tall()) / 2];
-  return draw;
-};
-
-/** The dark that falls over everything when the lights go out. */
-function paintVeil(g, st) {
-  if (st.alpha <= 0) return;
-  g.globalAlpha = st.alpha;
-  g.fillStyle = '#04050d';
-  g.fillRect(0, 0, innerWidth, innerHeight);
-}
-
-// ================================================================ his handprint
-
-/**
- * His handprint, `size` wide around (x, y): the painted hand's outline in a patch of fog on the glass (hand.js
- * draws it). `seed` keeps each one the same every time; `k` is the canvas's pixels to a CSS pixel.
- */
-export function paintPrint(g, x, y, size, turn, alpha, seed, k = Math.min(3, window.devicePixelRatio || 1)) {
-  if (alpha <= 0.01) return;
-  const art = printArt(size, seed, k);
-  const w = art.width / k;
-  g.save();
-  g.translate(x, y);
-  g.rotate(turn);
-  g.globalAlpha *= alpha;
-  g.drawImage(art, -w / 2, -w / 2, w, w);
-  g.restore();
-}
-
-// ================================================================ on the play screen
-
-const cast = new WeakMap();
-/** The hands, the glass and the dark of one screen. */
-function him(play) {
-  let c = cast.get(play);
-  if (!c) {
-    loadHands();
-    // Each hand keeps how it was moving, so it can lean into a move.
-    const hand = () => {
-      const one = new Actor(play.fx, null);
-      one.mem = {};
-      one.paintIt = (g, st, now) => drawHand(g, st, now, play.fx.dpr, one.mem);
-      return one;
-    };
-    c = { hand: hand(), palm: hand(), glass: new Glass(play.fx), veil: new Actor(play.fx, paintVeil, false) };
-    cast.set(play, c);
-  }
-  return c;
-}
-
-/** Everything of his off the screen at once. */
-export function quiet(play) {
-  const c = cast.get(play);
-  if (c) for (const one of Object.values(c)) one.stop();
-  clearTimeout(play.flickTimer);
-  dim(false);
-  handsOff(false);
-  closeFake();
-  document.documentElement.classList.remove('melt');
-}
-
-/** In his fight the sky behind the game goes grey. */
-const dim = (on) => document.body.classList.toggle('dim', on);
-
-const handSize = (play) => clamp(play.css / 32, 1, 1.6);
-const pace = (play) => play.seq.speed || 1;
-
-/** His shoulder, off the bottom of the screen, for a hand going to x: a little right of the middle, for his right hand. */
-const shoulder = (x) => ({ rx: innerWidth * 0.56 + (x - innerWidth / 2) * 0.3, ry: innerHeight + clamp(innerHeight * 0.32, 200, 420) });
-
-/**
- * Where a hand going to (x, y) waits out of sight, and goes back to: on the way from there down to the shoulder,
- * low enough that nothing shows. `tall` is how far it, and what it holds, reach up above (x, y).
- */
-function below(x, y, { rx, ry }, tall) {
-  const low = innerHeight + tall + 30;
-  const t = (low - y) / Math.max(1, ry - y);
-  return { x: x + (rx - x) * t, y: low };
-}
-
-/** The same for a hand that comes down from a shoulder above the screen: `tall` is how far it reaches below (x, y). */
-function above(x, y, { rx, ry }, tall) {
-  const high = -tall - 30;
-  const t = (y - high) / Math.max(1, y - ry);
-  return { x: x + (rx - x) * t, y: high };
-}
-
-/** The glass over the board: words go in its middle. */
-function onBoard(play, glass) {
-  const box = play.node.board.getBoundingClientRect();
-  return glass.place(box.left + box.width / 2, box.top + box.height / 2, clamp(play.css * 0.085, 2, 4.4), box.width * 0.84);
-}
-
-/** How long it takes to type, wait and wipe these lines, `per` ms to a letter. */
-const sayTime = (lines, per, hold) => lines.reduce((t, line, k) => t + line.length * per + hold + (k < lines.length - 1 ? line.length * 34 : 0), 0);
-
-/** The boss bar in his fight: an empty place where the King's sticker was. */
-function strangerBar(play) {
-  const bar = play.node.bossbar;
-  bar.classList.remove('bested');
-  bar.classList.add('haunted');
-  bar.innerHTML = '<span class="blank" aria-hidden="true"></span><span><b>???</b>Someone else is playing.</span>';
-}
-
-/** The map's champion is back on the boss bar, and it has a last word: dazed, once it has felt what he did. */
-function kingBar(play, line) {
-  const bar = play.node.bossbar;
-  bar.classList.remove('haunted');
-  bar.classList.add('bested');
-  const id = play.run.boss.id;
-  const dazed = !!line && line === dazedLine(play.run);
-  const face = !dazed ? sticker(id)
-    : DAZED_PICS[id] ? `<img class="sticker pic dazed" src="${DAZED_PICS[id]}" alt="" draggable="false">`
-      : sticker(id).replace('class="sticker', 'class="sticker dazed');
-  bar.innerHTML = `${face}<span><b>${CHAMP[id]?.name || FINAL_BOSS.name}</b>${line ? `<q>${line}</q>` : ''}</span>`;
-}
-/** Every champion's painted dazed look (sheets 57 and 61). One without a picture would sway with its own sticker. */
-const DAZED_PICS = Object.fromEntries(['king', 'rivet', 'mouse', 'sweetheart', 'stoplight', 'twins', 'mochi', 'bandit'].map((id) => [id, `img/bosses/${id}dazed.webp`]));
-const dazedLine = (run) => CHAMP[run.boss.id]?.dazed || KING_DAZED;
-
-/** Sets the play screen up for the level it shows: his fight, the levels before it, or anything else. */
-export function enter(play) {
-  quiet(play);
-  const { run } = play;
-  const f = run.level;
-  play.lamps = { mode: 'gold' };
-  play.flick = null;
-  play.view.print = null;
-  // His own game keeps nothing but the board, the blocks, the score, the time and the pause button; the 3D stays.
-  play.root.classList.toggle('broken', !!f.proto?.broke && run.phase !== 'cleared');
-  play.setThreed(!!f.threed && run.phase === 'play', true);
-  document.body.classList.toggle('glitched', !!run.proto && !!f.champ && run.phase === 'play');
-  Object.assign(play, { moved: 0, grabbed: false, binnedOnce: false, p2: false, updated: !!f.threed });
-  if (!isHis(run)) {
-    flicker(play);
-    return;
-  }
-  play.node.level.textContent = '???';
-  if (f.hit || run.phase === 'cleared') {
-    // Already beaten: the champion has its sticker back, and it all happened once.
-    kingBar(play, dazedLine(run));
-    play.popped = true;
-    return;
-  }
-  strangerBar(play);
-  if (run.phase !== 'play') return; // he shows up when the level starts
-  play.lamps = { mode: 'grey' };
-  dim(true);
-  if (f.print) play.view.print = { ...f.print, t0: 0, gone: 0 };
-  // Back in the middle of his fight after leaving the game: he noticed. He says so once.
-  const s = story();
-  if (s.said.closed) return;
-  s.said.closed = true;
-  saveMeta();
-  const level = f;
-  setTimeout(() => {
-    if (play.root.hidden || play.run?.level !== level || run.phase !== 'play') return;
-    const { glass } = him(play);
-    onBoard(play, glass).type('closing it doesn’t stop me.', calm() ? 0 : 80).wait(1500).fade(500);
-  }, 900);
-}
-
-const KING_DAZED = 'Did someone just touch my crown?';
-
-/** On a haunted map, from stage 5 on, a bulb flickers now and then. */
-function flicker(play) {
-  clearTimeout(play.flickTimer);
-  const { run } = play;
-  if (!(run?.demo > 0) || run.stage < 5 || run.stage > LAST_STAGE || calm()) return;
-  play.flickTimer = setTimeout(() => {
-    if (play.root.hidden || play.run !== run || !play.bulbs.length) return;
-    const now = performance.now();
-    play.flick = { i: Math.floor(Math.random() * play.bulbs.length), t0: now, ms: rnd(160, 340) };
-    play.until = Math.max(play.until, now + play.flick.ms + 40);
-    play.wake();
-    flicker(play);
-  }, rnd(4500, 11000));
-}
-
-/** How bulb `i` of the frame looks now: 'gold' (as always), 'dark' or 'grey'. */
-export function lamp(play, i, now) {
-  const { lamps: l, flick } = play;
-  if (flick && i === flick.i && now >= flick.t0 && now < flick.t0 + flick.ms) {
-    const p = (now - flick.t0) / flick.ms;
-    if (p < 0.4 || p > 0.6) return 'dark';
-  }
-  if (!l || l.mode === 'gold') return 'gold';
-  const reached = l.t0 === undefined || now >= l.t0 + i * l.per;
-  if (l.mode === 'out') return reached ? 'dark' : 'gold';
-  return reached ? 'grey' : 'dark';
-}
-
-/** The print is a little bigger than the squares it hides, and each one leans its own way. */
-const PRINT_SIZE = 1.06;
-const printTurn = (at) => ((at * 37) % 29 - 14) / 60;
-
-/** Draws his handprint on the board, if there is one: it fades in, and fades out by itself. */
-export function drawPrint(play, g, now) {
-  const mark = play.view.print;
-  if (!mark || play.run.level.hit) return;
-  const { cell, pad } = play;
-  let alpha = mark.t0 ? clamp((now - mark.t0) / 320, 0, 1) : 1;
-  if (mark.gone) {
-    alpha *= 1 - clamp((now - mark.gone) / 900, 0, 1);
-    if (alpha <= 0) { play.view.print = null; return; }
-  }
-  const size = mark.size * cell;
-  const [x, y] = [pad + (colOf(mark.at) + mark.size / 2) * cell, pad + (rowOf(mark.at) + mark.size / 2) * cell];
-  paintPrint(g, x, y, size * PRINT_SIZE, printTurn(mark.at), alpha, mark.at + 1, 1);
-}
-
-/** The music of his fight: his song, or the theme of the champion whose moves he is borrowing. */
-function tune(play, again = false) {
-  const c = play.run.level.champ;
-  if (c) music.play(c.id, { rage: c.rage }); else music.play('demo', { again });
-}
-
-/** He arrives: the bulbs go out one by one, he types, his song starts in the dark, and they come back on, grey. */
-export function someone(play, e = {}) {
-  const s = story();
-  const again = s.met > 0;
-  s.met++;
-  saveMeta();
-  const meet = e.meet || 1;
-  let lines = e.proto ? ['welcome to my game.'] : HELLO[meet] ? [...HELLO[meet]] : again ? ['oh. you again.'] : ['oh.', 'someone’s playing.'];
-  if (play.run.quitted && !e.proto) lines = ['you came back.', lines[lines.length - 1]];
-  if (late()) lines.push('it’s late. i don’t sleep either.');
-  const { glass, veil } = him(play);
-  const n = play.bulbs.length;
-  const per = calm() ? 0 : 82;
-  play.step(220 + n * 24, (fast) => {
-    if (fast) { play.lamps = { mode: 'grey' }; dim(true); return; }
-    const now = performance.now();
-    play.lamps = { mode: 'out', t0: now, per: 24 / pace(play) };
-    play.until = now + (260 + n * 24) / pace(play);
-    dim(true);
-    sound.hum();
-  });
-  play.step(420, (fast) => {
-    if (fast) return;
-    veil.set({ alpha: 0 }).to({ alpha: 0.6 }, 420 / pace(play), 'out');
-  });
-  play.step(sayTime(lines, per, 950) + 150, (fast) => {
-    tune(play);
-    if (fast) return;
-    onBoard(play, glass);
-    lines.forEach((line, k) => {
-      glass.type(line, per / pace(play)).wait(950 / pace(play));
-      if (k < lines.length - 1) glass.erase(34 / pace(play));
-    });
-  });
-  play.step(200 + n * 12, (fast) => {
-    if (fast) { glass.stop(); veil.stop(); play.lamps = { mode: 'grey' }; return; }
-    glass.fade(380 / pace(play));
-    veil.to({ alpha: 0 }, 480 / pace(play), 'inout', 'hide');
-    const now = performance.now();
-    play.lamps = { mode: 'grey', t0: now, per: 12 / pace(play) };
-    play.until = now + (240 + n * 12) / pace(play);
-  });
-  if (e.proto) breakHud(play);
-}
-
-/**
- * His move: the hand comes up from below, flat, opens its fingers over a block in the tray and closes its fist on
- * it, lifts it off the glass, carries it to where he likes, sets it down, lets go and goes back down.
- */
-export function myTurn(play, e) {
-  const { hand } = him(play);
-  const dpr = play.fx.dpr;
-  const q = pace(play);
-  const s = handSize(play);
-  const [rows, cols] = [e.cells.map(rowOf), e.cells.map(colOf)];
-  const [mr, mc] = [(Math.min(...rows) + Math.max(...rows) + 1) / 2, (Math.min(...cols) + Math.max(...cols) + 1) / 2];
-  const art = blockArt(e.color, e.effect, e.cells.map((i) => [colOf(i) + 0.5 - mc, rowOf(i) + 0.5 - mr]), dpr);
-  /** How far the block and the open fingers reach up past the block's middle. */
-  const tall = (size) => art.ext({ size })[1] + 130 * UNIT * s;
-  let [from, to, arm] = [null, null, null];
-  play.step(600, (fast) => {
-    if (fast) return;
-    from = play.slotCenter(e.slot);
-    const [x, y] = from;
-    const size = play.traySize() / play.dpr;
-    arm = shoulder(x);
-    hand.set({ ...below(x, y, arm, tall(size)), ...arm, s, orbit: 0, pose: frames(q, [0, 1], [330, 2], [500, 3]), pin: GRIP, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, size, carry: null, aim: art })
-      .to({ x, y }, 600 / q, 'back');
-    sound.creak();
-  });
-  play.step(170, (fast) => {
-    play.view.tray[e.slot] = null;
-    if (fast) return;
-    // The fist closes on it with a squeeze, and it comes up off the glass, the fist leaning back from where it goes.
-    const spots = e.cells.map((i) => play.spot(i));
-    const [xs, ys] = [spots.map((p) => p[0]), spots.map((p) => p[1])];
-    to = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
-    const lifted = to[0] >= (from ? from[0] : to[0]) ? 5 : 6;
-    hand.set({ carry: art, pose: frames(q, [0, 4], [90, lifted]) }).to({ sq: 0.1 }, 90 / q, 'out').to({ sq: 0, lift: 1 }, 80 / q, 'out');
-    sound.pick();
-  });
-  play.step(620, (fast) => {
-    if (fast || !to) return;
-    hand.to({ x: to[0], y: to[1], size: play.css }, 500 / q, 'inout').to({ lift: 0, sq: 0.08, pose: 4 }, 110 / q, 'in');
-  });
-  play.step(220, (fast) => {
-    for (const i of e.cells) {
-      play.view.board[i] = { c: e.color, g: e.effect };
-      if (!fast) play.start('drop', i, 380);
-    }
-    if (fast) { hand.stop(); return; }
-    // It lets go: the fingers spring open, and relax.
-    hand.set({ carry: null, pose: frames(q, [0, 7], [110, 8]) }).to({ sq: -0.04 }, 110 / q, 'out').to({ sq: 0 }, 110 / q, 'inout');
-    const n = e.cells.length;
-    play.waves.push({ x: mc, y: mr, t0: performance.now(), power: 0.1 + n * 0.035 });
-    sound.place(n);
-    buzz.go(12);
-  });
-  play.step(480, (fast) => {
-    if (fast) { hand.stop(); return; }
-    const [x, y] = to || [innerWidth / 2, innerHeight / 2];
-    hand.to({ ...below(x, y, arm || shoulder(x), tall(play.css)) }, 470 / q, 'in', 'hide');
-  });
-}
-
-/**
- * His handprint: a hand comes up from below raised high, so a little bigger, winds up, comes down with its fingers
- * spread and slaps the board flat, holds it down, peels off and goes back down, and the fog it leaves stays. It
- * lands right on its print, the same size and turned the same way.
- */
-export function handprint(play, e) {
-  const { palm } = him(play);
-  const hit = 470; // when the hand meets the glass
-  play.step(900, (fast) => {
-    const now = performance.now();
-    const q = pace(play);
-    play.view.print = { ...e, t0: fast ? 0 : now + hit / q, gone: 0 };
-    if (fast) return;
-    const [x0, y0] = play.spot(e.at);
-    const [x, y] = [x0 + (e.size / 2 - 0.5) * play.css, y0 + (e.size / 2 - 0.5) * play.css];
-    const s = printScale(e.size * play.css * PRINT_SIZE);
-    const arm = shoulder(x);
-    const turn = printTurn(e.at) - (Math.atan2(arm.ry - y, arm.rx - x) - Math.PI / 2);
-    const away = below(x, y, arm, 220 * UNIT * s * 1.3);
-    palm.set({ ...away, ...arm, s: s * 1.25, orbit: 0, pose: frames(q, [0, 9], [250, 10], [380, 11], [470, 12], [520, 13], [750, 14], [920, 15]), pin: PALM, a: turn, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null })
-      .to({ x, y: y + play.css * 0.6, s: s * 1.22, a: turn - 0.05 }, 250 / q, 'out')
-      .to({ y: y + play.css * 0.9, s: s * 1.32, a: turn - 0.12 }, 130 / q, 'inout')
-      .to({ y, s: s * 1.03, a: turn }, 90 / q, 'in')
-      .to({ s, sq: 0.06 }, 50 / q, 'out')
-      .to({ sq: 0 }, 230 / q, 'out')
-      .to({ s: s * 1.08, y: y + play.css * 0.35 }, 170 / q, 'inout')
-      .to({ ...away, s: s * 1.2 }, 330 / q, 'in', 'hide');
-    play.until = now + 1300 / q;
-    setTimeout(() => { if (!play.root.hidden) { sound.slap(); play.punch(4); buzz.go(30); } }, hit / q);
-  });
-}
-
-/** The handprint fades by itself. */
-export function unprint(play) {
-  play.step(0, (fast) => {
-    const mark = play.view.print;
-    if (!mark) return;
-    if (fast) { play.view.print = null; return; }
-    mark.gone = performance.now();
-    play.until = mark.gone + 950;
-  });
-}
-
-/** The goal is reached in his fight: before anything else, the lights come back on, his song runs down and his handprint fades. */
-export function dawn(play) {
-  if (play.popped) return;
-  play.step(0, (fast) => {
-    music.sink();
-    play.lamps = { mode: 'gold' };
-    dim(false);
-    const mark = play.view.print;
-    if (!mark) return;
-    if (fast) { play.view.print = null; return; }
-    mark.gone = performance.now();
-    play.until = mark.gone + 950;
-  });
-}
-
-/**
- * The goal is reached: the hand brings the King's sticker back, pinched between finger and thumb, presses it into
- * place, comes up again to wave, types "good game." and goes. The King wakes up confused. It happens once a level.
- */
-export function won(play) {
-  if (play.popped) return;
-  if (play.run.proto) { undone(play); return; }
-  play.popped = true;
-  const s = story();
-  s.won++;
-  s.first ||= today();
-  s.map ||= play.run.map;
-  saveMeta();
-  const { hand, palm, glass } = him(play);
-  const bar = play.node.bossbar;
-  const art = stickerArt(play.run.boss.id);
-  const q = pace(play);
-  const size = handSize(play);
-  const tall = 22 + 170 * UNIT * size;
-  let [spot, arm] = [null, null];
-  play.step(760, (fast) => {
-    if (fast) return;
-    const blank = $('.blank', bar);
-    spot = blank ? middle(blank) : [innerWidth / 2, 120];
-    arm = shoulder(spot[0]);
-    hand.set({ ...below(spot[0], spot[1], arm, tall), ...arm, s: size, orbit: 0, pose: frames(q, [0, 26], [600, 25]), pin: PINCH, a: 0, sq: 0, lift: 1, alpha: 1, wave: 0, size: 44, carry: art, aim: art })
-      .to({ x: spot[0], y: spot[1], size: 36 }, 680 / q, 'out')
-      .to({ lift: 0 }, 80 / q, 'in');
-  });
-  play.step(240, (fast) => {
-    kingBar(play, '');
-    if (fast) { hand.stop(); return; }
-    // Two fingers press it down, and the hand lets go. The pin stays at the pinch, so the hand moves by as much as
-    // the pressing fingertips are from there, and they land on the sticker's middle.
-    const [x, y] = spot || [innerWidth / 2, 120];
-    const k = size * UNIT;
-    const [dx, dy] = [(TIP[0] - PINCH[0]) * k, (TIP[1] - PINCH[1]) * k];
-    hand.set({ carry: null, pose: frames(q, [0, 27], [150, 8]) }).to({ x: x - dx, y: y - dy - 18, sq: 0.12 }, 70 / q, 'out').to({ sq: 0 }, 170 / q, 'out');
-    bump($('.sticker', bar), 1.3, 300);
-    sound.land();
-  });
-  play.step(420, (fast) => {
-    if (fast) { hand.stop(); return; }
-    const [x, y] = spot || [innerWidth / 2, 110];
-    hand.to({ ...below(x, y, arm || shoulder(x), tall) }, 420 / q, 'in', 'hide');
-  });
-  const per = calm() ? 0 : 90;
-  let away = null;
-  play.step(1650, (fast) => {
-    if (fast) { palm.stop(); glass.stop(); return; }
-    const box = play.node.board.getBoundingClientRect();
-    // Placed by the wrist, so the palm is a little over the board's bottom edge.
-    const [x, y] = [box.left + box.width * 0.72, box.bottom + play.css * 0.9];
-    const up = shoulder(x);
-    away = { ...below(x, y, up, 440 * UNIT * size), a: 0.14 };
-    palm.set({ ...away, ...up, s: size, orbit: 0, pose: 29, pin: null, a: 0.12, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null })
-      .to({ x, y, a: -0.06 }, 460 / q, 'back')
-      .to({ wave: 1, a: 0 }, 200 / q)
-      .to({ wave: 1 }, 700 / q)
-      .to({ wave: 0 }, 200 / q);
-    onBoard(play, glass).type('good game.', per / q).wait(900 / q);
-  });
-  play.step(560, (fast) => {
-    if (fast) { palm.stop(); glass.stop(); return; }
-    palm.to(away || { y: innerHeight + 260 }, 520 / q, 'in', 'hide');
-    glass.fade(420 / q);
-  });
-  play.step(900, (fast) => {
-    kingBar(play, dazedLine(play.run));
-    if (fast) return;
-    bump($('q', bar), 1.12, 300);
-    sound.babble(6);
-  });
-}
-
-/**
- * Out of time in his fight: GAME OVER turns into his words, with a thumbs down from above, and the hand sweeps the
- * board clean.
- */
-export function lost(play) {
-  const s = story();
-  s.lost++;
-  saveMeta();
-  const { hand, palm, glass } = him(play);
-  const quick = calm() ? 0 : 1;
-  const q = pace(play);
-  const last = `that’s ${s.lost} for me.`;
-  play.step(1600, (fast) => {
-    music.sink();
-    if (fast) return;
-    sound.lose();
-    onBoard(play, glass).type('GAME OVER', (55 * quick) / q).wait(560 / q).erase((42 * quick) / q);
-    // The thumbs down is his thumbs up, upside down: his arm comes down from the top of the screen.
-    const box = play.node.board.getBoundingClientRect();
-    const size = handSize(play);
-    const [x, y] = [box.left + box.width * 0.76, box.top + box.height * 0.12];
-    const top = { rx: innerWidth * 0.64, ry: -clamp(innerHeight * 0.32, 200, 420) };
-    const away = above(x, y, top, 230 * UNIT * size);
-    palm.set({ ...away, ...top, s: size, orbit: 0, pose: 38, pin: THUMB, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null })
-      .to({ x, y }, 420 / q, 'back')
-      .to({ y: y + 12 }, 110 / q, 'out')
-      .to({ y }, 150 / q, 'inout')
-      .to({ y: y + 12 }, 110 / q, 'out')
-      .to({ y }, 150 / q, 'inout')
-      .to(away, 360 / q, 'in', 'hide');
-  });
-  play.step(1100, (fast) => {
-    if (fast) return;
-    glass.type('my turn.', (115 * quick) / q);
-  });
-  play.step(1400, (fast) => {
-    const board = play.view.board.slice();
-    play.view.board.fill(null);
-    const left = play.view.tray.map((id, slot) => (id == null ? null : slot)).filter((slot) => slot !== null);
-    play.view.tray = play.view.tray.map(() => null);
-    play.swept = true;
-    if (fast) { hand.stop(); palm.stop(); return; }
-    for (const slot of left) play.fx.cubes(...play.slotCenter(slot), 20, 4, 5, 0.7);
-    // The arm swings across the board from a shoulder off the bottom right, the hand on its edge pushing everything
-    // off. Each square goes as the hand gets to it.
-    const box = play.node.board.getBoundingClientRect();
-    const arm = { rx: innerWidth + 40, ry: innerHeight + clamp(innerHeight * 0.5, 300, 520) };
-    const [mx, my] = [box.left + box.width / 2, box.top + box.height * 0.6];
-    const orbit = Math.hypot(mx - arm.rx, my - arm.ry);
-    const mid = Math.atan2(my - arm.ry, mx - arm.rx);
-    const span = (box.width / 2 + 170) / orbit;
-    const [from, until, ms] = [mid + span, mid - span * 1.1, 1150 / q];
-    hand.set({ ...arm, orbit, ang: from, s: handSize(play) * 1.1, pose: frames(q, [0, 17], [250, 18], [520, 19], [880, 20]), pin: SWEEP, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null })
-      .to({ ang: until }, ms, 'inout', 'hide');
-    const reached = (x) => {
-      for (let t = 0; t < ms; t += 8) if (arm.rx + Math.cos(from + (until - from) * EASE.inout(t / ms)) * orbit <= x + 30) return t;
-      return ms;
-    };
-    board.forEach((cell, i) => {
-      if (!cell) return;
-      play.start('sweep', i, 700, { wait: reached(play.spot(i)[0]), cell, spin: -rnd(0.4, 1.3) });
-    });
-    sound.sweep();
-    buzz.go([20, 40, 20]);
-  });
-  const per = 85 * quick;
-  play.step(sayTime(['my turn.', last], per, 900) + 520, (fast) => {
-    if (fast) { glass.stop(); return; }
-    glass.erase(34 / q).type(last, per / q).wait(900 / q).fade(420 / q);
-  });
-}
-
-// ================================================================ his meetings
-//
-// From the second meeting on he brings something new each time: a remote that rewinds, your crowns, the Swap button,
-// a second player, his hand on your tray, a slam, the game in 3D; and, in the end, his own game. The rules are in
-// engine.js (MEETINGS, PROTO_TRICKS). This is how they look.
-
-/** What he types as a meeting starts, once the lights are out. The first meeting has its own words (someone). */
-const HELLO = {
-  2: ['you again.', 'i found the remote.'],
-  3: ['nice crowns.', 'can i see them?'],
-  4: ['you swap too much.'],
-  5: ['press start.', 'player 2 has joined.'],
-  6: ['slow down.', 'one at a time.'],
-  7: ['this game looks old.'],
-  8: ['i’m not losing again.'],
-};
-
-/** Lines on the glass over the board. With `wait` off the show goes on while he types. */
-function sayLines(play, lines, { per = 85, hold = 900, wait = true } = {}) {
-  const { glass } = him(play);
-  const quick = calm() ? 0 : 1;
-  play.step(wait ? sayTime(lines, per * quick, hold) + 420 : 0, (fast) => {
-    if (fast) { if (wait) glass.stop(); return; }
-    const q = pace(play);
-    onBoard(play, glass);
-    lines.forEach((line, k) => {
-      glass.type(line, (per * quick) / q).wait(hold / q);
-      if (k < lines.length - 1) glass.erase(34 / q);
-    });
-    glass.fade(380 / q);
-  });
-}
-
-/** Squares as they are on the board, for the hand to carry: `cells` where they are, `looks` what is on each. */
+/** Squares as they lie on the board, for the hand to carry: `cells` where they are, `looks` what is on each. */
 function cellsArt(play, cells, looks) {
-  const [rows, cols] = [cells.map(rowOf), cells.map(colOf)];
+  const [rows, cols] = [cells.map(G.rowOf), cells.map(G.colOf)];
   const [mr, mc] = [(Math.min(...rows) + Math.max(...rows) + 1) / 2, (Math.min(...cols) + Math.max(...cols) + 1) / 2];
-  const list = cells.map((i, k) => [colOf(i) + 0.5 - mc, rowOf(i) + 0.5 - mr, looks[k]]);
-  const [hw, hh] = [(Math.max(...cols) - Math.min(...cols) + 1) / 2, (Math.max(...rows) - Math.min(...rows) + 1) / 2];
-  const dpr = play.fx.dpr;
+  const list = cells.map((i, k) => [G.colOf(i) + 0.5 - mc, G.rowOf(i) + 0.5 - mr, looks[k] && play.look(looks[k])]).filter((x) => x[2]);
+  return blocksArt(list, [(Math.max(...cols) - Math.min(...cols) + 1) / 2, (Math.max(...rows) - Math.min(...rows) + 1) / 2], play.fx.dpr);
+}
+/** Squares for a hand to carry: each [x, y, cell], from their middle, in squares. They reach `hw` across and `hh` down from there. */
+export function blocksArt(list, [hw, hh], dpr) {
   const draw = (g, st) => {
+    // The higher it is lifted, the bigger it looks and the further off its shadow falls.
     const lift = st.lift || 0;
     const size = st.size * (1 + lift * 0.08);
     const a = g.globalAlpha;
@@ -1108,88 +298,30 @@ function cellsArt(play, cells, looks) {
     g.globalAlpha = a;
     for (const [dx, dy, cell] of list) g.drawImage(square(cell, size * dpr), (dx - 0.5) * size, (dy - 0.5) * size, size, size);
   };
+  /** How far it reaches from its middle, across and down, at st.size. */
   draw.ext = (st) => [hw * st.size, hh * st.size];
   return draw;
 }
-
-/** A block of the bag, for the hand to carry. */
-function pieceArt(play, id) {
-  const piece = E.pieceOf(play.run, id);
-  const shape = SHAPES[piece.shape];
-  return blockArt(piece.color, piece.effect, shape.cells.map(([r, c]) => [c + 0.5 - shape.w / 2, r + 0.5 - shape.h / 2]), play.fx.dpr);
+/** A block of the tray, for the hand to carry. */
+function pieceArt(play, piece) {
+  const shape = SHAPES[piece.s];
+  return blocksArt(shape.cells.map(([r, c]) => [c + 0.5 - shape.w / 2, r + 0.5 - shape.h / 2, { c: piece.c }]), [shape.w / 2, shape.h / 2], play.fx.dpr);
 }
-
-/** The middle of some squares, on the page. */
-function midOf(play, cells) {
-  const spots = cells.map((i) => play.spot(i));
-  const [xs, ys] = [spots.map((p) => p[0]), spots.map((p) => p[1])];
-  return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+/** A crown for the hand to carry, st.size wide. */
+export function crownArt(id) {
+  const img = () => picture(`tiles/${id}`);
+  const tall = () => { const it = img(); return it ? it.naturalHeight / it.naturalWidth : 1; };
+  const draw = (g, st) => {
+    const it = img();
+    if (!it) return;
+    const w = st.size * (1 + (st.lift || 0) * 0.08);
+    g.drawImage(it, -w / 2, (-w * tall()) / 2, w, w * tall());
+  };
+  draw.ext = (st) => [st.size / 2, (st.size * tall()) / 2];
+  return draw;
 }
-
-/**
- * The hand's errand: up from below to `from()`, it takes hold of `art` (as `take` happens), carries it to `to()` and
- * lets go (as `put` happens). With `carried` it comes up with it already in its fist. Sizes are a square's, there.
- */
-function errand(play, { from, to, art, fromSize = () => play.css, toSize = () => play.css, take = () => {}, put = () => {}, carried = false }) {
-  const { hand } = him(play);
-  const s = handSize(play);
-  const tall = (size) => art.ext({ size })[1] + 130 * UNIT * s;
-  let [a, b, arm] = [null, null, null];
-  if (!carried) {
-    play.step(600, (fast) => {
-      if (fast) return;
-      const q = pace(play);
-      a = from();
-      const size = fromSize();
-      arm = shoulder(a[0]);
-      hand.set({ ...below(a[0], a[1], arm, tall(size)), ...arm, s, orbit: 0, pose: frames(q, [0, 1], [330, 2], [500, 3]), pin: GRIP, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, size, carry: null, aim: art })
-        .to({ x: a[0], y: a[1] }, 600 / q, 'back');
-      sound.creak();
-    });
-    play.step(170, (fast) => {
-      take();
-      if (fast) return;
-      const q = pace(play);
-      b = to();
-      const lifted = b[0] >= (a ? a[0] : b[0]) ? 5 : 6;
-      hand.set({ carry: art, pose: frames(q, [0, 4], [90, lifted]) }).to({ sq: 0.1 }, 90 / q, 'out').to({ sq: 0, lift: 1 }, 80 / q, 'out');
-      sound.pick();
-    });
-  } else {
-    play.step(560, (fast) => {
-      if (fast) return;
-      const q = pace(play);
-      b = to();
-      const size = toSize();
-      arm = shoulder(b[0]);
-      hand.set({ ...below(b[0], b[1], arm, tall(size)), ...arm, s, orbit: 0, pose: 6, pin: GRIP, a: 0, sq: 0, lift: 1, alpha: 1, wave: 0, size, carry: art, aim: null })
-        .to({ x: b[0], y: b[1] + play.css * 0.5 }, 520 / q, 'out');
-      sound.creak();
-    });
-  }
-  play.step(carried ? 330 : 620, (fast) => {
-    if (fast || !b) return;
-    const q = pace(play);
-    hand.to({ x: b[0], y: b[1], size: toSize() }, (carried ? 220 : 500) / q, 'inout').to({ lift: 0, sq: 0.08, pose: 4 }, 110 / q, 'in');
-  });
-  play.step(220, (fast) => {
-    put(fast);
-    if (fast) { hand.stop(); return; }
-    const q = pace(play);
-    hand.set({ carry: null, pose: frames(q, [0, 7], [110, 8]) }).to({ sq: -0.04 }, 110 / q, 'out').to({ sq: 0 }, 110 / q, 'inout');
-  });
-  play.step(480, (fast) => {
-    if (fast) { hand.stop(); return; }
-    const q = pace(play);
-    const [x, y] = b || [innerWidth / 2, innerHeight / 2];
-    hand.to({ ...below(x, y, arm || shoulder(x), tall(toSize())) }, 470 / q, 'in', 'hide');
-  });
-}
-
-// ---------------------------------------------------------------- meeting 2: the remote, and moving your blocks
-
 /** His remote: an old grey one with a red REW button, and a little red window that lights as he presses. */
-const remoteArt = () => {
+function remoteArt() {
   const draw = (g, st) => {
     const w = st.size;
     const h = w * 2.2;
@@ -1213,732 +345,1291 @@ const remoteArt = () => {
   };
   draw.ext = (st) => [st.size * 0.55, st.size * 1.1];
   return draw;
+}
+/** The middle of some squares, on the page. */
+function midOf(play, cells) {
+  const spots = cells.map((i) => play.spot(i));
+  const [xs, ys] = [spots.map((p) => p[0]), spots.map((p) => p[1])];
+  return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+}
+
+/** The dark that falls over everything when the lights go out. */
+function paintVeil(g, st) {
+  if (st.alpha <= 0) return;
+  g.globalAlpha = st.alpha;
+  g.fillStyle = '#04050d';
+  g.fillRect(0, 0, innerWidth, innerHeight);
+}
+/** The champion he takes away, `h` tall with its middle at (x, y). */
+function paintGuest(g, st) {
+  const img = (st.dazed && picture(`bosses/${st.id}dazed`)) || picture(`bosses/${st.id}`);
+  if (!img) return;
+  const w = (st.h * img.naturalWidth) / img.naturalHeight;
+  if (st.air != null) { g.globalAlpha = 0.34 * (1 - st.air); g.fillStyle = INK; g.beginPath(); g.ellipse(st.x, st.y + st.h * 0.5, w * 0.4, st.h * 0.07, 0, 0, 7); g.fill(); g.globalAlpha = 1; }
+  g.translate(st.x, st.y + st.h / 2);
+  g.rotate(st.a || 0);
+  g.scale(1 + (st.sq || 0) * 0.7, 1 - (st.sq || 0));
+  g.drawImage(img, -w / 2, -st.h, w, st.h);
+}
+
+// ================================================================ on the play screen
+
+const cast = new WeakMap();
+/** His hands, the glass and the dark of one screen. */
+export function him(play) {
+  let c = cast.get(play);
+  if (!c) {
+    loadHands();
+    // Each hand keeps how it was moving, so it can lean into a move.
+    const hand = () => {
+      const one = new Actor(play.fx, null);
+      one.mem = {};
+      one.paintIt = (g, st, now) => drawHand(g, st, now, play.fx.dpr, one.mem);
+      return one;
+    };
+    c = { veil: new Actor(play.fx, paintVeil, false), guest: new Actor(play.fx, paintGuest), hand: hand(), palm: hand(), glass: new Glass(play.fx), row: new Glass(play.fx) };
+    cast.set(play, c);
+  }
+  return c;
+}
+
+/** In his fight the sky behind the game goes grey. */
+/** His grey over the sky. It comes slowly, or right away where nobody sees the change: `now`. */
+export function dim(on, now = false) {
+  const sky = $('#sky');
+  sky.classList.toggle('now', now);
+  document.body.classList.toggle('dim', on);
+  if (now) { void sky.offsetWidth; requestAnimationFrame(() => sky.classList.remove('now')); }
+}
+
+/** The pictures of his fight, and those of the champion he takes it from. */
+export function fetch(guest = '') {
+  loadHands();
+  if (guest) for (const name of [guest, `${guest}dazed`]) picture(`bosses/${name}`);
+}
+/** Everything of his off the screen at once: another one comes. */
+export function quiet(play) {
+  const c = cast.get(play);
+  if (c) for (const one of Object.values(c)) one.stop();
+  Object.assign(play, { lamps: null, guest: null, scene: 0, until: 0, fists: [], tugged: null, dressed: '' });
+  const { who, face } = play.node;
+  who.classList.remove('typing');
+  face.classList.remove('his', 'wrong');
+  $('.tube', face)?.remove();
+  play.thrown?.cancel();
+  play.setThreed(false, true);
+  document.documentElement.classList.remove('melt');
+  document.body.classList.remove('glitched');
+}
+
+const handSize = (play) => clamp(play.css / 32, 1, 1.6);
+const pace = (play) => play.seq.speed || 1;
+/** One step of a scene of his. Its hands, words and screens all go by `pace`, so the show leaves its time alone. */
+const shot = (play, ms, fn) => play.step(ms, fn, true);
+/** How long, in ms, until a hand is out of sight. The next thing it does has to wait for that. */
+const gone = (one) => (one.base ? Math.max(0, one.end - performance.now()) : 0);
+
+/** His shoulder, off the bottom of the screen, for a hand going to x: a little right of the middle, for his right hand. */
+export const shoulder = (x) => ({ rx: innerWidth * 0.56 + (x - innerWidth / 2) * 0.3, ry: innerHeight + clamp(innerHeight * 0.32, 200, 420) });
+/**
+ * Where a hand going to (x, y) waits out of sight, and goes back to: on the way from there to the shoulder, far enough
+ * that nothing shows. `tall` is how far it, and what it holds, reach out past (x, y).
+ */
+export function hiding(x, y, { rx, ry }, tall) {
+  const far = ry > y ? innerHeight + tall + 30 : -tall - 30;
+  return { x: x + ((rx - x) * (far - y)) / (ry - y), y: far };
+}
+
+/** A hand comes up from below the screen, to (x, y) in the moves that follow. `state`: how it looks. */
+function come(play, one, x, y, tall, { arm = shoulder(x), ...state }) {
+  one.away = hiding(x, y, arm, tall);
+  one.going = false;
+  return one.set({ ...one.away, ...arm, s: handSize(play), orbit: 0, pose: 1, pin: null, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null, ...state });
+}
+/** And back it goes, while the game goes on. */
+function leave(one, ms, more = {}) {
+  one.going = true;
+  one.to({ ...one.away, ...more }, ms, 'in', 'hide');
+}
+/** The player is quicker than he is: he drops everything and pulls back his hands. */
+export function hurry(play) {
+  const c = cast.get(play);
+  if (!c) return;
+  for (const one of [c.hand, c.palm]) {
+    if (!one.base || one.going) continue;
+    if (one.at()?.orbit) { one.stop(); continue; }
+    one.set({ carry: null, aim: null });
+    leave(one, 260);
+  }
+  c.guest.stop();
+  if (c.veil.base) c.veil.set({}).to({ alpha: 0 }, 220, 'out', 'hide');
+  c.glass.stop();
+  play.thrown?.cancel();
+}
+
+/** The glass over the board: words go in its middle. */
+function onBoard(play, glass) {
+  const box = play.node.board.getBoundingClientRect();
+  return glass.place(box.left + box.width / 2, box.top + box.height / 2, clamp(play.css * 0.085, 2, 4.4), box.width * 0.84);
+}
+/** How long it takes to type, wait and wipe these lines, `per` ms to a letter. */
+export const sayTime = (lines, per, hold) => lines.reduce((t, line, k) => t + line.length * per + hold + (k < lines.length - 1 ? line.length * 34 : 0), 0);
+
+// ---------------------------------------------------------------- the place where a boss would be
+
+/** He says something: it is typed where his name is, a letter at a time. No bubble, and no capitals. */
+export function say(play, line, ms = 1300) {
+  const { row } = him(play);
+  hush(play);
+  const box = $('.what', play.node.who).getBoundingClientRect();
+  if (!box.width) return;
+  const per = calm() ? 0 : 44;
+  const px = fitText(line, box.width - 4, box.height + 8, 2.6, 1.2);
+  play.node.who.classList.add('typing');
+  row.place(box.left + 3, box.top + box.height / 2, px, box.width - 4, 'left').type(line, per).wait(ms).fade(200);
+  play.talking = setTimeout(() => hush(play), line.length * per + ms + 220);
+}
+export function hush(play) {
+  clearTimeout(play.talking);
+  cast.get(play)?.row.stop();
+  play.node.who.classList.remove('typing');
+}
+/** One of the lines he says once in a fight. */
+function once(play, key, line) {
+  if (!line || play.spoke.has(key)) return;
+  play.spoke.add(key);
+  say(play, line);
+}
+/** Lines on the glass over the board, one after another. The show waits for them. */
+function sayLines(play, lines, per = 70, hold = 800) {
+  const { glass } = him(play);
+  const quick = calm() ? 0 : 1;
+  shot(play, () => glass.busy, () => {});
+  shot(play, sayTime(lines, per * quick, hold) + 380, (fast) => {
+    if (fast) { glass.stop(); return; }
+    const q = pace(play);
+    onBoard(play, glass);
+    lines.forEach((line, k) => {
+      glass.type(line, (per * quick) / q).wait(hold / q);
+      if (k < lines.length - 1) glass.erase(34 / q);
+    });
+    glass.fade(360 / q);
+  });
+}
+
+/**
+ * What fills the row over his bars: an empty screen, and no name. While someone else stands there it is theirs: a
+ * champion he takes the fight from, or one whose moves he borrows.
+ */
+export function dress(play) {
+  const { face, name } = play.node;
+  const { guest } = play; // a champion, '' for nobody at all, or null: it is his
+  const lent = guest == null ? play.view.who : '';
+  const who = G.FIGHTS[guest || lent];
+  const his = guest == null && !lent;
+  play.dressed = `${guest}|${lent}`;
+  face.classList.toggle('his', his);
+  face.classList.toggle('wrong', !!lent);
+  $('.tube', face)?.remove();
+  if (his) { face.append(tube('ask')); tubes(face); }
+  if (who) $('img', face).src = `img/bosses/${who.id}.webp`;
+  name.textContent = who ? who.name : his ? G.FIGHTS[HE].name : '';
+  name.classList.toggle('long', name.textContent.length > 13);
+  face.style.opacity = guest === '' ? 0 : '';
+}
+/** What the row says about whoever stands there. */
+export const doesOf = (play) => (play.guest ? G.FIGHTS[play.guest].phases[0].does : '');
+
+/**
+ * An old screen that shows no picture, only static: `ask` with a question mark, `print` with his hand on it, `wave`
+ * with his hand waving. It is an empty box until `tubes` fills it in.
+ */
+export const tube = (what, cls = '') => {
+  const node = document.createElement('span');
+  node.className = `tube ${cls}`;
+  node.dataset.tube = what;
+  return node;
+};
+export const tubeHtml = (what, cls = '') => tube(what, cls).outerHTML;
+
+let snow = null;
+/** Six pictures of static side by side; the style sheet runs through them. */
+function snowArt() {
+  if (snow) return snow;
+  const [n, frames] = [26, 6];
+  snow = document.createElement('canvas');
+  snow.width = n * frames;
+  snow.height = n;
+  const g = snow.getContext('2d');
+  const data = g.createImageData(snow.width, n);
+  for (let k = 0; k < data.data.length; k += 4) {
+    const v = Math.random() ** 1.7 * 255;
+    data.data.set([v * 0.86, v * 0.9, v, 255], k);
+  }
+  g.putImageData(data, 0, 0);
+  return snow;
+}
+/** Fills in the screens on this part of the page. */
+export function tubes(root = document) {
+  for (const node of $$('.tube:empty', root)) {
+    const noise = document.createElement('canvas');
+    const art = snowArt();
+    noise.className = 'snow';
+    noise.width = art.width;
+    noise.height = art.height;
+    noise.getContext('2d').drawImage(art, 0, 0);
+    node.append(noise);
+    const what = node.dataset.tube;
+    if (what === 'ask') { const c = pixelCanvas('?', 8, '#f2f5ff'); c.className = 'mark'; c.removeAttribute('style'); node.append(c); continue; }
+    const S = 240;
+    const c = document.createElement('canvas');
+    c.className = 'full';
+    c.width = c.height = S;
+    node.append(c);
+    const g = c.getContext('2d');
+    if (what === 'print') { const art = printArt(1, 7, S * 0.84); g.drawImage(art, (S - art.width) / 2, (S - art.height) / 2); continue; }
+    handReady(29).then(() => { g.shadowColor = 'rgba(4, 6, 20, .7)'; g.shadowBlur = 14; paintPose(g, 29, S * 0.5, S * 1.03, 0.52, -0.05); });
+  }
+}
+
+/** The colors of a bulb that is off: its glass, and the shine on it. */
+export const LAMPS = { gold: ['#c79a3c', '#ecd08a'], dark: ['#33384f', '#59607f'], grey: ['#98a1ba', '#e2e7f5'] };
+/** How bulb `i` of the frame looks now: 'gold' as always, 'dark' or 'grey'. */
+export function lamp(play, i, now) {
+  const l = play.lamps;
+  if (!l) return 'gold';
+  if (l.mode === 'flick') return Math.sin(now / 23 + i * 1.7) > 0.1 && now < l.until ? 'dark' : 'gold';
+  const reached = !l.t0 || now >= l.t0 + i * l.per;
+  if (l.mode === 'out') return reached ? 'dark' : 'gold';
+  return reached ? 'grey' : 'dark';
+}
+
+// ================================================================ he comes
+
+/** What a champion was about to say when somebody knocked. */
+const CUT = {
+  king: 'Bow before the Bl', rivet: 'Mind your he', mouse: 'It’s not a hole, it’s my fr', sweetheart: 'You came back! Stay for',
+  stoplight: 'Halt! Wait for the gr', twins: 'Red is be', mochi: 'Mrr', bandit: 'Step right up! The od',
 };
 
-/** An old VCR's letters in the corner of the board, and with `roll` its picture rolling with noise. */
+/**
+ * The first step of his fight, as the board's picture falls into place. If it was going to be a champion's fight, the
+ * champion comes on as always, and nothing looks wrong.
+ */
+export function enter(play) {
+  if (!play.guest) return;
+  const { face } = play.node;
+  move(face, [{ transform: 'translateY(-140px) scale(1.5)', opacity: 0 }, { transform: 'translateY(6px) scale(1.18, .8)', opacity: 1, offset: 0.6 }, { transform: 'translateY(-7px) scale(.94, 1.1)', offset: 0.8 }, { transform: 'none' }], { duration: 560, easing: 'ease-in' });
+  play.punch(4);
+  sound.boss();
+  play.later(260, () => sound.fanfare());
+  arena.cue('champHail');
+}
+/** What he types once the lights are out, from meeting to meeting. The last line tells what is new. */
+const HELLO = [
+  ['oh.', 'someone’s playing.'],
+  ['you again.', 'i found the remote.'],
+  ['nice crowns.', 'can i see them?'],
+  ['you swap too much.'],
+  ['press start.', 'player 2 has joined.'],
+  ['nice blocks.', 'want to trade?'],
+  ['this game looks old.'],
+  ['i’m not losing again.'],
+];
+/** In his own game he says something else, and so he does once he has quit on the player and is met again. */
+function hello(play) {
+  const { run } = play;
+  const { said } = story();
+  let lines = HELLO[(run.meeting || 1) - 1];
+  if (play.map.proto) lines = ['welcome to my game.'];
+  else if (run.tame) { lines = [said.back ? G.FIGHTS[HE].talk.again : 'you came back.', ...(run.meeting > 1 ? lines.slice(-1) : [])]; said.back = true; }
+  if (late() && !said.late) { said.late = true; lines = [...lines, 'it’s late. i don’t sleep either.']; }
+  saveMeta();
+  return lines;
+}
+/** And then he takes over. The first time he takes his time. */
+export function comes(play) {
+  const { app, guest, run } = play;
+  const own = !!play.map.proto;
+  const again = own || run.meeting > 1 || !!run.tame; // who has met him gets on with it
+  app.seen('demo');
+  play.scene = performance.now() + 900; // from then on a touch hurries it along
+  if (guest) taken(play, guest, again);
+  const lines = hello(play);
+  const { glass, veil } = him(play);
+  const n = play.bulbs.length;
+  const [per, hold, bulb] = again ? [calm() ? 0 : 50, 620, 8] : [calm() ? 0 : 74, 700, 13];
+  // The bulbs go out one by one.
+  shot(play, (again ? 120 : 240) + n * bulb, (fast) => {
+    play.guest = '';
+    dress(play);
+    play.paintDoes();
+    play.paintNext();
+    dim(true);
+    if (!guest) music.ready(HE);
+    if (fast) { arena.show(null); return; }
+    play.later(1400, () => arena.show(null)); // by then nobody can see it any more
+    const now = performance.now();
+    const q = pace(play);
+    play.lamps = { mode: 'out', t0: now, per: bulb / q };
+    play.until = now + (300 + n * bulb) / q;
+    veil.set({ alpha: 0 }).to({ alpha: 0.62 }, (200 + n * bulb) / q, 'inout');
+    sound.hum();
+  });
+  // He types, and his song starts in the dark.
+  shot(play, sayTime(lines, per, hold) + (again ? 60 : 120), (fast) => {
+    music.play(HE);
+    if (fast) return;
+    const q = pace(play);
+    onBoard(play, glass);
+    lines.forEach((line, k) => {
+      glass.type(line, per / q).wait(hold / q);
+      if (k < lines.length - 1) glass.erase(34 / q);
+    });
+  });
+  // The lights come back on, grey, and so does the screen in his place.
+  shot(play, 460, (fast) => {
+    play.guest = null;
+    play.scene = 0;
+    dress(play);
+    play.paintDoes();
+    if (fast) return;
+    const now = performance.now();
+    const q = pace(play);
+    glass.fade(300 / q);
+    veil.to({ alpha: 0 }, 420 / q, 'inout', 'hide');
+    play.lamps = { mode: 'grey', t0: now, per: 9 / q };
+    play.until = now + (200 + n * 9) / q;
+    move(play.node.face, [{ transform: 'scale(.1, .03)', filter: 'brightness(6)' }, { transform: 'scale(1, .04)', filter: 'brightness(6)', offset: 0.4 }, { transform: 'scale(1.06, 1.08)', filter: 'brightness(2.4)', offset: 0.75 }, { transform: 'none', filter: 'none' }], { duration: 460, easing: 'ease-out' });
+    sound.fuzz();
+    buzz.go(14);
+  });
+  if (own) breakHud(play);
+}
+
+/** The champion is cut off by two knocks on the glass, comes out to look, and is taken away. */
+function taken(play, id, again) {
+  const { hand, guest } = him(play);
+  const { node, fx } = play;
+  const words = CUT[id] || G.FIGHTS[id].talk.hello.slice(0, 12);
+  const quick = calm();
+  const z = again ? 0.76 : 1; // quicker for somebody who has seen it
+  const speak = (text) => { node.talk.textContent = text; node.talk.hidden = false; node.combo.classList.add('under'); };
+  const hold = 40;
+  shot(play, quick ? 620 : again ? 460 : words.length * hold + 60, (fast) => {
+    if (fast) return;
+    if (again || quick) { speak(`${words}\u2060—`); sound.babble(3); return; } // (the dash stays with its word)
+    for (let k = 1; k <= words.length; k++) play.must(k * hold, () => { speak(words.slice(0, k)); if (k % 4 === 1) sound.babble(1); });
+  });
+  shot(play, quick ? 700 : again ? 420 : 900, (fast) => {
+    music.cut();
+    music.ready(HE); // and his own song is fetched
+    if (fast) return;
+    speak(`${words}\u2060—`);
+    const now = performance.now();
+    const knocks = again ? [0] : [0, 380];
+    play.lamps = { mode: 'flick', until: now + knocks.length * 300 };
+    play.until = now + 900;
+    for (const at of knocks) play.later(at, () => {
+      sound.knock();
+      play.punch(6);
+      buzz.go(40);
+      const [x, y] = play.center();
+      fx.ring(x, y, 30, play.css * 4, { width: 6, color: 'rgba(225, 230, 245, .6)', life: 0.5 });
+    });
+  });
+  if (quick) { shot(play, 0, () => play.hush()); return; }
+  // Who is there? The champion jumps out of the row, and lands on the board to have a look.
+  const s = clamp(innerWidth / 300, 1.1, 1.6);
+  let [x, y, h] = [0, 0, 0];
+  const put = () => {
+    [x, y] = play.center();
+    h = Math.min(play.css * 4.2, 210);
+  };
+  shot(play, 560, (fast) => {
+    play.hush();
+    if (fast) return;
+    put();
+    const [x0, y0] = middle(node.face);
+    const small = node.face.offsetHeight;
+    node.face.style.opacity = 0;
+    guest.set({ id, dazed: false, x: x0, y: y0, h: small, a: 0, sq: 0, air: 1 })
+      .to({ x: x0 + (x - x0) * 0.35, y: y0 - 12, h: small + (h - small) * 0.4, a: -0.16 }, 170, 'out')
+      .to({ x, y, h, a: 0, air: 0 }, 230, 'in')
+      .to({ sq: 0.18 }, 60, 'out')
+      .to({ sq: 0 }, 130, 'out');
+    sound.throw();
+    play.must(400, () => { play.punch(6); sound.land(); buzz.go([20, 14, 30]); fx.label(x + h * 0.42, y - h * 0.5, '?', { size: 46, colors: ['#fff', '#ffe14a'], life: 0.8, rise: 16, tilt: 0.14 }); });
+  });
+  const at = () => [x, y + h * 0.2];
+  shot(play, 520 * z, (fast) => {
+    if (fast) return;
+    const q = pace(play) / z;
+    const [hx, hy] = at();
+    come(play, hand, hx, hy, h * 0.75 + 170 * UNIT * s, { s, pose: frames(q, [0, 21], [330, 22]), pin: GRAB }).to({ x: hx, y: hy }, 500 / q, 'out');
+    sound.creak();
+  });
+  shot(play, 300 * z, (fast) => {
+    if (fast) return;
+    const q = pace(play) / z;
+    guest.set({ dazed: true }).to({ sq: 0.1, a: 0.06 }, 90 / q, 'out').to({ sq: 0, a: -0.05 }, 110 / q, 'out');
+    hand.set({ pose: 24 }).to({ sq: 0.1 }, 90 / q, 'out').to({ sq: 0 }, 110 / q, 'out');
+    sound.pick();
+    buzz.go(24);
+  });
+  shot(play, 620 * z, (fast) => {
+    if (fast) return;
+    const q = pace(play) / z;
+    const [hx, hy] = at();
+    guest.to({ x: x + hand.away.x - hx, y: y + hand.away.y - hy, a: 0.2, air: 1 }, 600 / q, 'in', 'hide');
+    leave(hand, 600 / q);
+    sound.back();
+    play.later(420 * z, () => sound.thud());
+  });
+}
+
+/** Whatever happened on the way, this is how his fight looks when everything has been shown. */
+export function sync(play) {
+  const { phase, deep } = play.fight;
+  const own = !!play.map.proto;
+  play.scene = 0;
+  closeFake();
+  if (play.guest != null) { play.guest = null; play.hush(); }
+  if (play.dressed !== `null|${play.view.who}`) dress(play);
+  if (own && !play.root.classList.contains('broken')) { play.root.classList.add('broken'); play.layout(); }
+  play.setThreed(!!deep && phase !== 'won', true);
+  if (phase === 'won') { if (!own) { play.lamps = null; dim(false); } return; }
+  if (play.lamps?.mode !== 'grey') play.lamps = { mode: 'grey' };
+  dim(true);
+  if (phase === 'play') setting(play);
+}
+/** The sky and the song that go with his fight: grey, and his own, or those of the champion he borrows from, gone wrong. */
+export function setting(play) {
+  const { who } = play.view;
+  const { body } = document;
+  body.dataset.sky = 'boss';
+  body.classList.toggle('glitched', !!who);
+  dim(true);
+  if ((document.body.dataset.arena || '') !== who) arena.show(who || null);
+  music.play(who || HE, { again: true });
+}
+
+// ================================================================ what he marked comes down
+
+/** These marks have been dealt with. */
+function drop(play, list) {
+  const v = play.view;
+  v.marks = v.marks?.filter((m) => !list.some((x) => x.i === m.i && x.way === m.way)) || null;
+  if (!v.marks?.length) v.marks = null;
+  play.paintSay();
+}
+const groups = (all) => [...new Set(all.map((m) => m.g))].map((g) => all.filter((m) => m.g === g));
+
+/** His hand brings a block, carries one of yours off, or takes a crown. The stones that are left fall like everyone's (tricks.js). */
+export function land(play, all) {
+  const rest = [];
+  for (const list of groups(all)) {
+    const [{ way }] = list;
+    if (way === 'play' || way === 'p2') brings(play, list);
+    else if (way === 'lift') carries(play, list);
+    else if (way === 'take') takes(play, list);
+    else rest.push(...list);
+  }
+  return rest;
+}
+
+/** The hand lets go of what it holds, and goes back down. */
+function letsGo(play, hand, q) {
+  hand.set({ carry: null, pose: frames(q, [0, 7], [110, 8]) }).to({ sq: -0.04 }, 90 / q, 'out').to({ sq: 0 }, 70 / q, 'inout');
+  leave(hand, 400 / q);
+}
+/** Nothing doing: what lay there holds, all of it at once. */
+function holds(play, cells) {
+  const { fx, css, view: v } = play;
+  const there = cells.filter((i) => v.board[i]);
+  for (const i of there) {
+    play.start('jelly', i, 480);
+    const [x, y] = play.spot(i);
+    fx.ring(x, y, css * 0.35, css * 1.2, { color: '#7dffa0', width: 9 });
+    fx.stars(x, y, 4, { power: 1, size: 13, colors: ['#fff', '#b8ffcb', '#43e06a'] });
+  }
+  sound.shield(0);
+  buzz.go(9);
+}
+
+/** A grey block of his own, set down where it is in the way. With something in its place, he has to take it home. */
+function brings(play, list) {
+  const { hand } = him(play);
+  const { open } = list[0];
+  const cells = list.map((m) => m.i);
+  const rival = list[0].way === 'p2'; // a dark block of Player 2
+  const cell = () => (rival ? { c: -1, k: 'p2' } : play.stoneAt({}));
+  const art = cellsArt(play, cells, cells.map(cell));
+  const still = calm(); // then there is no hand: things are just where he puts them
+  let at = null;
+  shot(play, () => gone(hand), () => {});
+  shot(play, still ? 0 : 480, (fast) => {
+    if (fast || still) return;
+    const q = pace(play);
+    at = midOf(play, cells);
+    const tall = art.ext({ size: play.css })[1] + 130 * UNIT * handSize(play);
+    come(play, hand, ...at, tall, { pose: 6, pin: GRIP, lift: 1, size: play.css, carry: art }).to({ x: at[0], y: at[1] + play.css * 0.5 }, 460 / q, 'out');
+    sound.creak();
+  });
+  if (!open) {
+    // It bumps against what lies there, twice.
+    shot(play, 430, (fast) => {
+      drop(play, list);
+      if (fast) return;
+      if (!at) { holds(play, cells); return; }
+      const q = pace(play);
+      const [x, y] = at;
+      const far = play.css * 0.55;
+      hand.to({ y: y + 5, lift: 0.4, sq: 0.05 }, 110 / q, 'in').to({ y: y + far, x: x + 5, lift: 1, sq: 0 }, 110 / q, 'out').to({ y: y + 5, lift: 0.4, sq: 0.05 }, 100 / q, 'in').to({ y: y + far, x: x - 3, lift: 1, sq: 0 }, 100 / q, 'out');
+      play.later(110 / q, () => holds(play, cells));
+      play.later(320 / q, () => sound.shield(2));
+    });
+    shot(play, 110, (fast) => { if (fast || !at) return; leave(hand, 430 / pace(play)); sound.back(); once(play, 'blocked', play.foe.talk.blocked); });
+    return;
+  }
+  shot(play, still ? 0 : 240, (fast) => {
+    if (fast || !at) return;
+    const q = pace(play);
+    hand.to({ y: at[1] }, 140 / q, 'inout').to({ lift: 0, sq: 0.08, pose: 4 }, 95 / q, 'in');
+  });
+  shot(play, 170, (fast) => {
+    drop(play, list);
+    for (const i of cells) { play.view.board[i] = cell(); if (!fast) play.start('drop', i, 380); }
+    if (fast) return;
+    if (at) letsGo(play, hand, pace(play));
+    thump(play, cells, 0.2);
+    sound.stone(1);
+    if (rival) once(play, 'p2', 'PLAYER 2');
+  });
+}
+/** With a White Glove his hand is on the player's side: it brings a block in color, and sets it down where it pops the most. */
+export function helps(play, { k, cells, c, crushed }) {
+  const { hand } = him(play);
+  const art = cellsArt(play, cells, cells.map(() => ({ c })));
+  const still = calm();
+  let at = null;
+  shot(play, () => gone(hand), () => {});
+  shot(play, still ? 120 : 480, (fast) => {
+    if (fast) return;
+    play.hop(k, 'My turn!', { colors: ['#fff', '#d5dcf5', '#9fb0ea'] });
+    if (still) return;
+    const q = pace(play);
+    at = midOf(play, cells);
+    const tall = art.ext({ size: play.css })[1] + 130 * UNIT * handSize(play);
+    come(play, hand, ...at, tall, { pose: 6, pin: GRIP, lift: 1, size: play.css, carry: art }).to({ x: at[0], y: at[1] + play.css * 0.5 }, 460 / q, 'out');
+    sound.creak();
+  });
+  shot(play, still ? 0 : 240, (fast) => {
+    if (fast || !at) return;
+    const q = pace(play);
+    hand.to({ y: at[1] }, 140 / q, 'inout').to({ lift: 0, sq: 0.08, pose: 4 }, 95 / q, 'in');
+  });
+  shot(play, 170, (fast) => {
+    if (crushed.length) play.crumble(crushed, fast);
+    for (const i of cells) { play.view.board[i] = { c }; if (!fast) play.start('drop', i, 380); }
+    play.from = { c: cells.reduce((s, i) => s + G.colOf(i) + 0.5, 0) / cells.length, r: cells.reduce((s, i) => s + G.rowOf(i) + 0.5, 0) / cells.length, color: c };
+    if (fast) return;
+    if (at) letsGo(play, hand, pace(play));
+    thump(play, cells, 0.2);
+  });
+}
+/** Squares are set down on the board: everything around them gives a little. */
+function thump(play, cells, power) {
+  const n = cells.length;
+  play.waves.push({ x: cells.reduce((s, i) => s + G.colOf(i) + 0.5, 0) / n, y: cells.reduce((s, i) => s + G.rowOf(i) + 0.5, 0) / n, t0: performance.now(), power });
+  for (const i of cells) { const [x, y] = play.spot(i); play.fx.stars(x, y + play.css * 0.3, 2, { power: 0.7, size: 12, colors: ['#eef1f8', '#c9d0e0', '#fff'], spread: play.css * 0.3, fall: 40 }); }
+  sound.place(n);
+  play.punch(2.5);
+  buzz.go(14);
+}
+
+const BETTER = ['better.', 'there.', 'much better.'];
+/** One of your blocks would go better somewhere else: he takes it there. If its new place is taken, he leaves it. */
+function carries(play, list) {
+  const { hand } = him(play);
+  const { open } = list[0];
+  const [from, to] = [list.map((m) => m.i), list.map((m) => m.to)];
+  const still = calm();
+  let [a, b, art, looks] = [null, null, null, []];
+  shot(play, () => gone(hand), () => {});
+  shot(play, still ? 0 : 500, (fast) => {
+    if (fast || still) return;
+    const q = pace(play);
+    [a, b] = [midOf(play, from), midOf(play, to)];
+    art = cellsArt(play, from, from.map((i) => play.view.board[i]));
+    const tall = art.ext({ size: play.css })[1] + 130 * UNIT * handSize(play);
+    come(play, hand, ...a, tall, { pose: frames(q, [0, 1], [280, 2], [420, 3]), pin: GRIP, size: play.css, aim: art }).to({ x: a[0], y: a[1] }, 490 / q, 'back');
+    sound.creak();
+  });
+  if (!open) {
+    // He tugs at it, but there is no place to put it.
+    shot(play, 360, (fast) => {
+      drop(play, list);
+      if (fast) return;
+      if (!a) { holds(play, to); return; }
+      const q = pace(play);
+      hand.set({ pose: frames(q, [0, 4], [240, 7]) }).to({ y: a[1] - 5, a: 0.05 }, 90 / q, 'out').to({ y: a[1], a: -0.04 }, 90 / q, 'inout').to({ a: 0 }, 80 / q, 'inout');
+      for (const i of from) if (play.view.board[i]) play.start('shudder', i, 420);
+      holds(play, to);
+    });
+    shot(play, 80, (fast) => { if (fast || !a) return; leave(hand, 420 / pace(play)); sound.back(); once(play, 'blocked', play.foe.talk.blocked); });
+    return;
+  }
+  shot(play, 150, (fast) => {
+    looks = from.map((i) => play.view.board[i]);
+    for (const i of from) play.view.board[i] = null;
+    drop(play, list);
+    if (fast || !a) return;
+    const q = pace(play);
+    hand.set({ carry: art, pose: frames(q, [0, 4], [80, b[0] >= a[0] ? 5 : 6]) }).to({ sq: 0.1 }, 80 / q, 'out').to({ sq: 0, lift: 1 }, 65 / q, 'out');
+    sound.pick();
+    buzz.go(10);
+  });
+  shot(play, still ? 0 : 430, (fast) => {
+    if (fast || !b) return;
+    const q = pace(play);
+    hand.to({ x: b[0], y: b[1] }, 330 / q, 'inout').to({ lift: 0, sq: 0.08, pose: 4 }, 95 / q, 'in');
+  });
+  shot(play, 170, (fast) => {
+    to.forEach((i, k) => { play.view.board[i] = looks[k]; if (!fast) play.start('drop', i, 380); });
+    if (fast) return;
+    if (a) letsGo(play, hand, pace(play));
+    thump(play, to, 0.16);
+    const n = (play.moved = (play.moved || 0) + 1);
+    if (!play.spoke.has(`better${play.view.bar}`)) { play.spoke.add(`better${play.view.bar}`); say(play, BETTER[(n - 1) % 3], 700); }
+  });
+}
+
+/** He pinches one of your crowns off the shelf and presses it onto the board, as a square. With something on that square it stays yours. */
+function takes(play, list) {
+  const { hand } = him(play);
+  const { i, id, open } = list[0];
+  const art = crownArt(id);
+  const still = calm();
+  const node = () => play.crownNode(play.own(id));
+  let a = null;
+  shot(play, () => gone(hand), () => {});
+  shot(play, still ? 0 : 520, (fast) => {
+    if (fast || still || !node()) return;
+    a = middle(node());
+    come(play, hand, ...a, 40 + 170 * UNIT * handSize(play), { pose: 26, pin: PINCH, size: clamp(play.css * 0.9, 26, 46), aim: art }).to({ x: a[0], y: a[1] }, 500 / pace(play), 'out');
+    sound.creak();
+  });
+  if (!open) {
+    // He tugs at it, but there is no place to put it.
+    shot(play, 380, (fast) => {
+      drop(play, list);
+      if (fast) return;
+      holds(play, [i]);
+      if (!a) return;
+      const q = pace(play);
+      hand.set({ pose: frames(q, [0, 25], [240, 26]) }).to({ y: a[1] + 5, a: 0.05 }, 90 / q, 'out').to({ y: a[1], a: -0.04 }, 90 / q, 'inout').to({ a: 0 }, 80 / q, 'inout');
+      move(node(), [{ transform: 'none' }, { transform: 'translateY(5px) rotate(6deg)' }, { transform: 'translateY(-1px) rotate(-5deg)' }, { transform: 'none' }], { duration: 320 });
+    });
+    shot(play, 80, (fast) => { if (fast || !a) return; leave(hand, 420 / pace(play)); sound.back(); once(play, 'blocked', play.foe.talk.blocked); });
+    return;
+  }
+  shot(play, still ? 0 : 200, (fast) => {
+    play.view.away.add(id);
+    play.paintShelf();
+    if (fast) return;
+    once(play, 'take', 'i’ll look after this one.');
+    if (!a) return;
+    const q = pace(play);
+    hand.set({ carry: art, pose: frames(q, [0, 25], [130, 26]) }).to({ sq: 0.1 }, 80 / q, 'out').to({ sq: 0, lift: 1 }, 100 / q, 'out');
+    sound.pick();
+  });
+  shot(play, still ? 0 : 480, (fast) => {
+    if (fast || !a) return;
+    const [x, y] = play.spot(i);
+    hand.to({ x, y, size: play.css * 0.86 }, 400 / pace(play), 'inout').to({ lift: 0 }, 60 / pace(play), 'in');
+  });
+  shot(play, 220, (fast) => {
+    drop(play, list);
+    play.view.board[i] = { c: -1, k: 'crown', id };
+    if (fast) return;
+    play.start('drop', i, 380);
+    if (a) {
+      // Two fingers press it down, and the hand lets go.
+      const [q, k] = [pace(play), handSize(play) * UNIT];
+      const [x, y] = play.spot(i);
+      hand.set({ carry: null, aim: null, pose: frames(q, [0, 27], [170, 8]) }).to({ x: x - (TIP[0] - PINCH[0]) * k, y: y - (TIP[1] - PINCH[1]) * k - 10, sq: 0.12 }, 70 / q, 'out').to({ sq: 0 }, 160 / q, 'out');
+      leave(hand, 420 / q);
+    }
+    thump(play, [i], 0.2);
+    sound.land();
+  });
+}
+
+// ================================================================ what he does to the board
+
+const settle = (play, k) => { const v = play.view; if (v.moves) v.moves = v.moves.filter((m) => m.k !== k); };
+/** The print is a little bigger than the squares it hides, and each one leans its own way. */
+const PRINT = 1.06;
+const turnOf = (r, c) => ((((r * 8 + c) * 37) % 29) - 14) / 60;
+const WIDE = 4; // squares
+
+/** His handprint on the glass, `alpha` of it: there already, or about to be. */
+export function drawPrint(play, g, r, c, alpha) {
+  const { cell, pad } = play;
+  paintPrint(g, pad + (c + WIDE / 2) * cell, pad + (r + WIDE / 2) * cell, WIDE * cell * PRINT, turnOf(r, c), alpha, r * 8 + c + 1, 1);
+}
+/** The print that is on the glass now: it fades in under his hand, and fades out by itself. */
+export function drawFog(play, g, now, ghost) {
+  const { fog } = play.view;
+  if (!fog) return;
+  const alpha = (fog.t0 ? clamp((now - fog.t0) / 260, 0, 1) : 1) * (fog.gone ? 1 - clamp((now - fog.gone) / 800, 0, 1) : 1);
+  if (fog.gone && alpha <= 0) { play.view.fog = null; return; }
+  drawPrint(play, g, fog.r, fog.c, alpha);
+  if (!ghost) return;
+  // The block in hand shows through it: only what lies under the print is hard to see.
+  const { cell: s, pad } = play;
+  const art = square({ c: play.drag.piece.c }, s);
+  for (const i of ghost.cells) {
+    const [r, c] = [G.rowOf(i), G.colOf(i)];
+    if (r < fog.r || c < fog.c || r >= fog.r + WIDE || c >= fog.c + WIDE) continue;
+    const [x, y] = [pad + c * s, pad + r * s];
+    g.globalAlpha = 0.72; g.drawImage(art, x, y, s, s);
+    g.globalAlpha = 0.9; g.strokeStyle = '#fff'; g.lineWidth = Math.max(1.5, s * 0.05);
+    g.beginPath(); g.roundRect(x + s * 0.05, y + s * 0.05, s * 0.9, s * 0.9, s * 0.18); g.stroke();
+  }
+  g.globalAlpha = 1;
+}
+/** Does something of his still move on the board or on the tray? */
+export const live = (play, now) => now < (play.until || 0) || play.fists?.length > 0 || !!play.tugged || (!!play.view.fog && (now < play.view.fog.t0 + 300 || play.view.fog.gone > 0)) || play.view.tray.some((p, k) => p?.held && now < (play.view.born[k] || 0) + 800);
+
+/** What the player is told about each of his moves, the first time it comes. */
+export const HINTS = {
+  play: 'His own block lands in the red frame after this tray. Cover one square of it and he can’t!',
+  lift: 'He wants to move your block along the arrow. Pop it, or fill its new place, and he can’t!',
+  print: 'After this tray his hand leaves a print there. It hides the squares under it for 2 trays.',
+  slam: 'After this tray he slams that side, and everything slides away from it!',
+  held: 'He holds a block of your tray. Place another one first, and he lets go.',
+  held2: 'He holds two blocks of your tray. Place another one first, and he lets one go.',
+  rew: 'He records this tray, and then your blocks go back. Pop a line, and he can’t!',
+  take: 'He wants your crown on the board, in the red frame. Cover that square and he can’t!',
+  bin: 'After this tray he throws your <b>Swap</b> away. Use a swap now, and he can’t!',
+  p2: 'Player 2 puts a dark block in the red frame. Each of its squares takes 10% off a pop. Cover one!',
+  trade: 'He trades the red block for a worse one as soon as you place another. Place the red one first!',
+};
+/** The red line under the board, for what only he does: what comes, and what stops it. */
+export const WARN = {
+  rew: 'He rewinds this tray: pop a line!',
+  bin: 'He wants your Swap: use one now!',
+  trade: 'He wants the red block: use it first!',
+};
+/** What he was up to is off: the tape has stopped, or he lets go of the Swap button. */
+export function foiled(play, k) {
+  const swap = k === 'bin';
+  const node = swap ? play.node.bin : play.node.face;
+  const [x, y] = middle(node);
+  play.fx.ring(x, y, 14, 62, { color: '#7dffa0', width: 9 });
+  play.fx.label(clamp(x, 84, innerWidth - 84), swap ? y - 34 : y + node.offsetHeight * 0.62, swap ? 'Swap saved!' : 'Tape stopped!', { size: 22, colors: ['#fff', '#7dffa0'], life: 1, rise: 12, tilt: -0.05 });
+  sound.cover();
+}
+
+const SIDE = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] };
+
+/** What the screen shows for each of these events. play.js looks here when nobody else has a show for one. */
+export const ON = {
+  /** His hand comes down flat on the glass, and leaves a print. */
+  fog(play, { r, c }) {
+    const { hand, palm } = him(play);
+    const still = calm();
+    const hit = still ? 0 : 420;
+    shot(play, () => Math.max(gone(palm), gone(hand) - 160), () => {});
+    shot(play, still ? 320 : 760, (fast) => {
+      settle(play, 'print');
+      const now = performance.now();
+      const q = pace(play);
+      play.view.fog = { r, c, n: G.FOG, t0: fast ? 0 : now + hit / q, gone: 0 };
+      if (fast) return;
+      if (still) { sound.slap(); return; }
+      const [x, y] = midOf(play, [G.at(r, c), G.at(r + WIDE - 1, c + WIDE - 1)]);
+      const s = printScale(WIDE * play.css * PRINT);
+      const arm = shoulder(x);
+      const turn = turnOf(r, c) - (Math.atan2(arm.ry - y, arm.rx - x) - Math.PI / 2);
+      come(play, palm, x, y, 220 * UNIT * s * 1.3, { arm, s: s * 1.25, pose: frames(q, [0, 9], [220, 10], [330, 11], [420, 12], [470, 13], [690, 14], [830, 15]), pin: PALM, a: turn })
+        .to({ x, y: y + play.css * 0.6, s: s * 1.22, a: turn - 0.05 }, 220 / q, 'out')
+        .to({ y: y + play.css * 0.9, s: s * 1.32, a: turn - 0.12 }, 115 / q, 'inout')
+        .to({ y, s: s * 1.03, a: turn }, 85 / q, 'in')
+        .to({ s, sq: 0.06 }, 50 / q, 'out')
+        .to({ sq: 0 }, 210 / q, 'out')
+        .to({ s: s * 1.08, y: y + play.css * 0.35 }, 140 / q, 'inout');
+      leave(palm, 330 / q, { s: s * 1.2 });
+      play.later(hit / q, () => { sound.slap(); play.punch(5); buzz.go(30); });
+    });
+  },
+  /** It fades by itself. */
+  unfog(play) {
+    shot(play, 0, (fast) => {
+      const { fog } = play.view;
+      if (!fog) return;
+      if (fast) play.view.fog = null; else fog.gone = performance.now();
+    });
+  },
+
+  /** His fist hits one side of the cabinet, and everything slides over to the other. */
+  slam(play, { side, falls }) {
+    const { hand, palm } = him(play);
+    const [ox, oy] = SIDE[side];
+    const still = calm();
+    let at = null;
+    shot(play, () => Math.max(gone(palm), gone(hand) - 160), () => {});
+    shot(play, still ? 0 : 470, (fast) => {
+      if (fast || still) return;
+      const q = pace(play);
+      const s = handSize(play) * 1.12;
+      const box = play.node.board.getBoundingClientRect();
+      at = [box.left + box.width * (0.5 + ox * 0.5) - ox * 8, box.top + box.height * (0.5 + oy * 0.5) - oy * 8];
+      // Against the top the fist comes down from above: he never reaches up over the whole board.
+      const arm = side === 'top' ? { rx: innerWidth * 0.56 + (at[0] - innerWidth / 2) * 0.3, ry: -clamp(innerHeight * 0.32, 200, 420) } : shoulder(at[0]);
+      come(play, palm, ...at, 200 * UNIT * s, { arm, s, pose: 31, pin: KNOCK }).to({ x: at[0] + ox * 44, y: at[1] + oy * 44 - (side === 'top' ? 0 : 26) }, 440 / q, 'out');
+      sound.creak();
+    });
+    shot(play, 520, (fast) => {
+      const { view: v, fx } = play;
+      const old = v.board.slice();
+      settle(play, 'slam');
+      for (const [from] of falls) v.board[from] = null;
+      for (const [from, to] of falls) v.board[to] = old[from];
+      if (fast) return;
+      const q = pace(play);
+      play.anims.clear();
+      if (!at) { for (const [, to] of falls) play.start('jelly', to, 380); sound.stomp(); return; }
+      for (const [from, to] of falls) {
+        const [dx, dy] = [G.colOf(from) - G.colOf(to), G.rowOf(from) - G.rowOf(to)];
+        if (dx || dy) play.start('shift', to, 190 + 42 * Math.abs(dx + dy), { dx, dy, wait: 60 });
+      }
+      const [x, y] = at;
+      palm.set({ pose: 32 }).to({ x, y }, 65 / q, 'in').to({ sq: 0.14 }, 55 / q, 'out').to({ sq: 0 }, 150 / q, 'out').to({ pose: 31 }, 90 / q);
+      leave(palm, 380 / q);
+      play.later(65 / q, () => {
+        move(play.node.wrap, [{ transform: 'none' }, { transform: `translate(${-ox * 17}px, ${-oy * 17}px)`, offset: 0.25 }, { transform: `translate(${ox * 5}px, ${oy * 5}px)`, offset: 0.6 }, { transform: 'none' }], { duration: 400, easing: 'ease-out' });
+        fx.ring(x, y, 14, play.css * 3, { width: 14, color: '#fff', life: 0.45 });
+        fx.stars(x, y, 10, { power: 1.5, size: 17, colors: ['#eef1f8', '#c9d0e0', '#fff'] });
+        fx.label(clamp(x - ox * 60, 70, innerWidth - 70), y - oy * 60, 'Slam!', { size: 34, colors: ['#fff', '#c9d6ff'], life: 0.8, rise: 18, tilt: -0.1 });
+        sound.stomp();
+        sound.thud();
+        buzz.go([40, 20, 30]);
+      });
+      play.later(330, () => { sound.land(); play.punch(4); });
+    });
+  },
+
+  /** The last bar is empty, and that was too fast for him: he shakes the cabinet until half of it is back. */
+  shake(play, { left, stones }) {
+    const { hand } = him(play);
+    let at = null;
+    const full = (part, slow) => { play.view.left = Math.round(left * part); play.paintBars(); if (slow) sound.rattle(2 + part * 4); };
+    shot(play, () => gone(hand), () => {});
+    shot(play, 620, (fast) => {
+      const { view: v } = play;
+      v.marks = v.moves = null;
+      play.paintSay();
+      play.paintNext();
+      if (fast) return;
+      const q = pace(play);
+      const s = handSize(play) * 1.15;
+      const box = play.node.board.getBoundingClientRect();
+      at = [box.left + box.width * 0.66, box.bottom - 10];
+      say(play, 'that was too fast.', 900);
+      if (calm()) return;
+      come(play, hand, ...at, 200 * UNIT * s, { s, pose: frames(q, [0, 21], [430, 22]), pin: GRAB }).to({ x: at[0], y: at[1] }, 580 / q, 'out');
+      sound.creak();
+    });
+    shot(play, 1080, (fast) => {
+      play.crumble(stones, fast);
+      if (fast) { full(1); return; }
+      const q = pace(play);
+      if (calm()) { play.must(500, () => full(1, true)); return; }
+      const [x, y] = at;
+      hand.set({ pose: 23 });
+      for (let k = 0; k < 6; k++) hand.to({ x: x + (k % 2 ? 9 : -9), y: y + (k % 2 ? 6 : -8) }, 80 / q, 'inout').to({ x, y }, 80 / q, 'inout');
+      move(play.root, Array.from({ length: 13 }, (_, k) => ({ transform: k === 0 || k === 12 ? 'none' : `translate(${k % 2 ? 7 : -7}px, ${k % 3 ? 4 : -5}px) rotate(${k % 2 ? 0.7 : -0.7}deg)` })), { duration: 960 / q, easing: 'linear' });
+      const [bx, by] = middle(play.node.bars.lastElementChild || play.node.bars);
+      [0.34, 0.67, 1].forEach((part, k) => {
+        play.fx.orb(x, y - 40, bx, by, { color: '#ff8a9e', size: 24, life: 0.3, wait: (60 + k * 290) / q });
+        play.must((360 + k * 290) / q, () => { full(part, true); play.fx.ring(bx, by, 8, 60, { color: '#ff9aa8', width: 8 }); buzz.go(24); });
+      });
+    });
+    shot(play, 200, (fast) => {
+      full(1);
+      if (fast) return;
+      say(play, 'that’s better.', 1100);
+      if (calm()) return;
+      const q = pace(play);
+      hand.set({ pose: frames(q, [0, 22], [110, 21]) });
+      leave(hand, 420 / q);
+    });
+  },
+
+  /** The remote: his thumb on REW, and the blocks of the last tray leave the board. The next tray is the same blocks. */
+  rew(play, { cells }) {
+    const { hand } = him(play);
+    const still = calm();
+    let at = null;
+    shot(play, () => gone(hand), () => {});
+    shot(play, still ? 0 : 560, (fast) => {
+      if (fast || still) return;
+      const box = play.node.board.getBoundingClientRect();
+      at = [box.right - play.css * 1.3, box.bottom + play.css * 0.2];
+      come(play, hand, ...at, 70 + 130 * UNIT * handSize(play), { pose: 5, pin: GRIP, a: -0.08, lift: 1, size: clamp(play.css * 0.95, 26, 46), carry: remoteArt(), press: false }).to({ x: at[0], y: at[1] }, 520 / pace(play), 'back');
+      sound.creak();
+    });
+    shot(play, still ? 520 : 1080, (fast) => {
+      const { board } = play.view;
+      const had = cells.map((i) => board[i]);
+      settle(play, 'rew');
+      for (const i of cells) board[i] = null;
+      play.paintSay();
+      if (fast) return;
+      const q = pace(play);
+      if (at) hand.set({ press: true }).to({ sq: 0.12 }, 80 / q, 'out').to({ sq: 0 }, 160 / q, 'out').to({ press: false }, 700 / q);
+      sound.beep(1);
+      vcr(play, '<< REW', 1000 / q);
+      const n = cells.length;
+      cells.forEach((i, k) => { if (had[k]) play.start('rewind', i, 460, { wait: 90 + ((n - 1 - k) * 480) / n, cell: had[k] }); }); // the last ones first
+      sound.reel();
+      buzz.go([10, 30, 10, 30, 10]);
+      once(play, 'rew', 'i hope you remember where you put them.');
+    });
+    shot(play, 60, (fast) => { if (fast) return; vcr(play, '> PLAY', 800 / pace(play), false); if (at) leave(hand, 440 / pace(play)); });
+  },
+
+  /** A crown of yours is back on the shelf: its line has popped, or the fight is over. */
+  home(play, { k, id, i }) {
+    shot(play, 300, (fast) => {
+      const { view: v, fx } = play;
+      v.away.delete(id);
+      const there = i >= 0 && play.map.on[i];
+      if (there && v.board[i]?.k === 'crown' && v.board[i].id === id) v.board[i] = null;
+      play.paintShelf();
+      const node = play.crownNode(k);
+      if (fast || !node || play.node.shelf.hidden) return;
+      const [tx, ty] = middle(node);
+      const [x, y] = there ? play.spot(i) : play.center();
+      move(node, [{ transform: 'scale(0)' }, { transform: 'none' }], { duration: 300, delay: 430, fill: 'backwards', easing: 'cubic-bezier(.3, 1.6, .5, 1)' });
+      fx.orb(x, y, tx, ty, { art: picture(`tiles/${id}`), size: 34, life: 0.46, done: () => { fx.stars(tx, ty, 8, { power: 1 }); sound.coin(); } });
+      sound.fly();
+    });
+  },
+
+  /** He takes hold of the Swap button, pulls it off and throws it over his shoulder: no swaps for this tray. */
+  bin(play) {
+    const { hand } = him(play);
+    const { bin } = play.node;
+    const still = calm();
+    let at = null;
+    shot(play, () => gone(hand), () => {});
+    shot(play, still ? 0 : 520, (fast) => {
+      if (fast || still) return;
+      const q = pace(play);
+      at = middle(bin);
+      come(play, hand, ...at, 160 * UNIT * handSize(play), { pose: frames(q, [0, 21], [360, 22]), pin: GRAB }).to({ x: at[0], y: at[1] + 6 }, 480 / q, 'out');
+      sound.creak();
+    });
+    shot(play, still ? 0 : 150, (fast) => { if (fast || !at) return; const q = pace(play); hand.set({ pose: 23 }).to({ sq: 0.1 }, 70 / q, 'out').to({ sq: 0 }, 70 / q, 'out'); sound.pick(); });
+    shot(play, still ? 200 : 460, (fast) => {
+      settle(play, 'bin');
+      play.view.binned = true;
+      play.paintBin();
+      play.paintSay();
+      if (fast) return;
+      once(play, 'bin', 'no swaps this time.');
+      sound.swat();
+      buzz.go(20);
+      if (!at) return;
+      const q = pace(play);
+      hand.set({ pose: 24 }).to({ x: at[0] + 26, y: at[1] + 36, a: 0.3 }, 130 / q, 'in');
+      leave(hand, 360 / q, { a: 0.5 });
+      // It is hidden already (.gone): only while it flies can it still be seen.
+      const on = { visibility: 'visible' };
+      play.thrown = move(bin, [{ ...on, transform: 'none' }, { ...on, transform: 'translate(10px, 26px) rotate(12deg)', offset: 0.18 }, { ...on, transform: 'translate(60px, -230px) rotate(200deg)', offset: 0.58 }, { ...on, transform: 'translate(110px, 260px) rotate(430deg)' }], { duration: 760 / q, easing: 'linear' });
+    });
+  },
+  /** The next tray: the button drops back in from above. */
+  unbin(play) {
+    shot(play, 0, (fast) => {
+      play.thrown?.cancel();
+      play.view.binned = false;
+      play.paintBin();
+      if (fast) return;
+      move(play.node.bin, [{ transform: 'translateY(-220px) rotate(-20deg)', opacity: 0 }, { opacity: 1, offset: 0.2 }, { transform: 'translateY(0) scale(1.1, .85)', offset: 0.72 }, { transform: 'none' }], { duration: 480, easing: 'ease-in' });
+      play.later(340, () => sound.land());
+    });
+  },
+
+  /** He didn't like that one: he takes a block of the tray away, and comes back with another. */
+  change(play, { slot, piece }) {
+    const { hand } = him(play);
+    const still = calm();
+    let [a, was] = [null, null];
+    const size = (p) => play.traySize(p) / play.dpr;
+    shot(play, () => gone(hand), () => {});
+    shot(play, still ? 0 : 430, (fast) => {
+      const old = play.view.tray[slot];
+      if (fast || still || !old) return;
+      const q = pace(play);
+      a = play.slotCenter(slot);
+      was = pieceArt(play, old);
+      come(play, hand, ...a, 3 * size(old) + 130 * UNIT * handSize(play), { pose: frames(q, [0, 1], [260, 2], [370, 3]), pin: GRIP, size: size(old), aim: was }).to({ x: a[0], y: a[1] }, 420 / q, 'back');
+      sound.creak();
+    });
+    shot(play, still ? 0 : 130, (fast) => {
+      settle(play, 'trade');
+      play.view.tray[slot] = null;
+      if (fast) return;
+      once(play, 'change', 'i didn’t like that one.');
+      if (!a) return;
+      const q = pace(play);
+      hand.set({ carry: was, pose: frames(q, [0, 4], [80, 5]) }).to({ sq: 0.1 }, 70 / q, 'out').to({ sq: 0, lift: 1 }, 60 / q, 'out');
+      sound.pick();
+    });
+    shot(play, still ? 0 : 340, (fast) => { if (!fast && a) hand.to({ ...hand.away }, 320 / pace(play), 'in'); });
+    shot(play, still ? 0 : 400, (fast) => { if (!fast && a) hand.set({ carry: pieceArt(play, piece), pose: 5, lift: 1, aim: null, size: size(piece) }).to({ x: a[0], y: a[1] }, 370 / pace(play), 'out'); });
+    shot(play, still ? 200 : 140, (fast) => {
+      play.view.tray[slot] = piece;
+      play.view.born[slot] = fast || a ? 0 : performance.now();
+      play.paintSay();
+      if (fast) return;
+      if (a) letsGo(play, hand, pace(play));
+      sound.place(3);
+    });
+  },
+
+  /** The board lies back, and its squares stand up. And flat again. */
+  deep(play, { on }) {
+    shot(play, on ? 760 : 320, (fast) => {
+      play.setThreed(on, fast);
+      if (fast) return;
+      play.fx.flash(0.3, on ? '#fff' : '#c8cde0');
+      if (!on) { sound.fuzz(); return; }
+      if (!play.map.proto) once(play, 'deep', 'the game needs an update.'); // there the bar's own shout says it
+      sound.crane();
+      buzz.go([20, 30, 40]);
+    });
+  },
+
+  /** He borrows a champion's moves, and its board: the channel changes. Or he is done with them. */
+  remap(play, { on, who }) {
+    const lent = who === HE ? '' : who;
+    if (lent) {
+      music.ready(lent); // its song starts once he has said so
+      shot(play, 900, (fast) => { if (!fast) say(play, `borrowing ${G.FIGHTS[lent].name.toLowerCase()}’s moves.`, 1500); });
+    }
+    shot(play, lent ? 760 : 480, (fast) => {
+      Object.assign(play.view, { who: lent, fog: null, marks: null, moves: null, frozen: { rows: [], cols: [] } });
+      play.remap(G.MAP[on]);
+      dress(play);
+      play.paintDoes();
+      play.paintNext();
+      setting(play);
+      if (fast) return;
+      play.fx.flash(0.45, '#c8cde0');
+      staticBurst(play, 520);
+      sound.fuzz();
+      buzz.go([20, 20, 20]);
+      const img = lent && picture(`bosses/${lent}`);
+      if (img) play.fx.pic(...play.center(), img, { height: Math.min(150, play.css * 3.6), life: 1.15, tilt: -0.1 });
+    });
+  },
+
+  /** The last bar is empty, and it looks like a win. "time for round 2.": the last two bars are full again. */
+  round2(play, { bar, left, stones }) {
+    shot(play, 2300, (fast) => {
+      const { fx } = play;
+      Object.assign(play.view, { marks: null, moves: null, bar: play.foe.phases.length, left: 0 });
+      play.paintBars();
+      play.paintSay();
+      music.sink(); // as if it were over
+      if (fast) return;
+      const q = pace(play);
+      play.scene = performance.now() + 4800 / q;
+      play.lamps = null;
+      dim(false);
+      play.party = performance.now() + 1800;
+      fx.boom(...play.center(), 'You did it!', { color: '#ffb31a', lite: '#fff6a8', size: Math.min(54, innerWidth / 8.8), life: 1.2 });
+      fx.confetti(90);
+      fx.flash(0.35);
+      play.punch(8);
+      sound.goal();
+      buzz.go([30, 40, 30]);
+      play.must(1000 / q, () => play.app.fake('win')); // `must`, not `later`: a skip has to call it off
+    });
+    shot(play, 1350, (fast) => { if (fast) closeFake(); else pullFake(play, 'time for round 2.', 650); });
+    shot(play, 900, (fast) => {
+      closeFake();
+      Object.assign(play.view, { bar, left });
+      play.lamps = { mode: 'grey' };
+      dim(true);
+      play.crumble(stones, fast);
+      play.paintHud();
+      music.play(HE); // from the top
+      if (fast) return;
+      say(play, 'time for round 2.', 1500);
+      sound.reel();
+      play.punch(4);
+    });
+  },
+  /** Too soon for his liking: it only looks like the end. */
+  fakeover(play, { hearts, stones }) {
+    shot(play, 1700, (fast) => {
+      music.sink();
+      if (fast) return;
+      play.scene = performance.now() + 3400 / pace(play);
+      play.app.fake('over');
+      sound.lose();
+    });
+    shot(play, 1350, (fast) => { if (fast) closeFake(); else pullFake(play, 'not yet.', 650); });
+    shot(play, 700, (fast) => {
+      closeFake();
+      play.view.hearts = hearts;
+      play.paintHearts();
+      play.crumble(stones, fast);
+      play.root.classList.remove('danger');
+      setting(play);
+      if (!fast) say(play, 'i decide when we stop playing.', 1800);
+    });
+  },
+
+  /** So close, and he has had enough: he opens the pause menu, takes "Save and" off "Save and quit", and presses what is left. */
+  quit(play, { left }) {
+    const { hand, palm, glass } = him(play);
+    const s = handSize(play);
+    const k = s * UNIT;
+    const quick = calm() ? 0 : 1;
+    const [dx, dy] = [(TIP[0] - PINCH[0]) * k, (TIP[1] - PINCH[1]) * k]; // from the pin to the finger that presses
+    const button = () => $('#sheet [data-do="quit"]');
+    let at = null;
+    shot(play, 0, (fast) => {
+      Object.assign(play.view, { left, marks: null, moves: null });
+      play.paintBars();
+      play.paintSay();
+      play.paintNext();
+      play.scene = performance.now() + 60000;
+      if (!fast) handsOff(true);
+    });
+    shot(play, 2800, (fast) => {
+      music.cut();
+      if (fast) return;
+      const q = pace(play);
+      const box = play.node.board.getBoundingClientRect();
+      // A finger wagging "no", the bulbs going out, the board knocked about.
+      const [x, y] = [box.right - play.css * 1.4, box.top + box.height * 0.62];
+      if (quick) {
+        come(play, palm, x, y, 220 * k, { pose: frames(q, ...Array.from({ length: 13 }, (_, n) => [n * 190, n % 2 ? 36 : 35])) }).to({ x, y }, 380 / q, 'back').to({ x: x + 4 }, 2000 / q);
+        leave(palm, 320 / q);
+      }
+      onBoard(play, glass).type('no.', (90 * quick) / q).wait(380 / q).erase(20 / q).type('no no no.', (60 * quick) / q).wait(420 / q).erase(20 / q).type('this isn’t fair.', (70 * quick) / q).wait(700 / q);
+      play.lamps = { mode: 'out', t0: performance.now(), per: 30 / q };
+      play.until = performance.now() + 2800 / q;
+      play.later(900 / q, () => { play.punch(6); sound.stomp(); });
+      play.later(1700 / q, () => { play.lamps = { mode: 'grey' }; play.punch(8); sound.stomp(); buzz.go([30, 30, 30]); play.wake(); });
+    });
+    const idea = ['i’ve got an idea.', 'how about i make it so you can never win.'];
+    shot(play, sayTime(idea, 80 * quick, 1000) + 860, (fast) => {
+      if (fast) { glass.stop(); return; }
+      const q = pace(play);
+      glass.erase(20 / q).type(idea[0], (80 * quick) / q).wait(1000 / q).erase(34 / q).type(idea[1], (80 * quick) / q).wait(1000 / q).fade(380 / q);
+    });
+    shot(play, () => glass.busy, () => {});
+    shot(play, 900, (fast) => { if (fast) return; sound.tap(); play.app.menu(); });
+    shot(play, 900, (fast) => {
+      if (fast || !button()) return;
+      at = middle(button());
+      if (quick) come(play, hand, at[0] - dx + 40, at[1] - dy + 30, 200 * k, { pose: 27, pin: PINCH }).to({ x: at[0] - dx + 40, y: at[1] - dy + 30 }, 760 / pace(play), 'out');
+      sound.creak();
+    });
+    // Backspace, a letter at a time: "Save and quit" becomes "quit".
+    const words = 'Save and quit';
+    const cut = words.length - 'quit'.length;
+    shot(play, 380 + cut * 110 * quick, (fast) => {
+      const span = button()?.querySelector('span');
+      if (!span) return;
+      if (fast) { span.textContent = 'quit'; return; }
+      const q = pace(play);
+      span.classList.add('typing');
+      for (let n = 1; n <= cut; n++) play.must((220 + n * 110 * quick) / q, () => { if (!span.isConnected) return; span.textContent = words.slice(n); sound.beep(-1); if (n === cut) span.classList.remove('typing'); });
+    });
+    shot(play, 700, (fast) => {
+      if (fast || !at) return;
+      const q = pace(play);
+      if (quick) hand.to({ x: at[0] - dx, y: at[1] - dy }, 200 / q, 'in').to({ sq: 0.12 }, 70 / q, 'out').to({ sq: 0 }, 160 / q, 'out');
+      play.must(230 / q, () => { button()?.classList.add('pressed'); sound.tap(); buzz.go(30); });
+    });
+    shot(play, 380, (fast) => { if (!fast && at && quick) leave(hand, 360 / pace(play)); });
+    shot(play, 0, () => handsOff(false)); // the board screen sees that the run is gone, and main.js takes it from there
+  },
+};
+
+// ---------------------------------------------------------------- his fists on the tray
+
+/** How far up a block is lifted that he holds, in canvas pixels. When he lets go it sinks back. */
+export function raise(play, now, k, height) {
+  const up = height * 0.1;
+  if (play.view.tray[k]?.held) return up * out(clamp((now - (play.view.born[k] || 0) - 200) / 240, 0, 1));
+  const f = play.fists?.find((x) => x.slot === k);
+  return f ? up * (1 - clamp((now - f.t0) / 260, 0, 1)) ** 2 : 0;
+}
+/** Somebody pulls at a block he holds. */
+export function tug(play, slot) { play.tugged = { slot, t0: performance.now() }; play.wake(); }
+
+/** A fist under each block he holds, and the ones that are letting go. */
+export function drawFists(play, g, now, slot, height) {
+  const { view: v } = play;
+  const tall = Math.min(height * 0.56, slot * 1.05);
+  const k = tall / 339;
+  const fist = (n, i, top, dx = 0) => { g.globalAlpha = 1; paintPose(g, n, slot * (i + 0.5) + dx, top + tall, k, 0, i % 2 === 0); };
+  const topOf = (p) => { const size = play.traySize(p); return Math.max(height * 0.47, height * 0.4 + (SHAPES[p.s].h * size) / 2 - size * 0.34); };
+  const { tugged } = play;
+  v.tray.forEach((p, i) => {
+    if (!p?.held) return;
+    const t = now - (v.born[i] || 0) - 130;
+    if (t <= 0) return;
+    const up = out(clamp(t / 260, 0, 1));
+    const pull = tugged?.slot === i ? Math.sin((now - tugged.t0) / 17) * 5 * play.dpr * Math.max(0, 1 - (now - tugged.t0) / 320) : 0;
+    fist(4, i, height + (topOf(p) - height) * up + Math.sin(now / 420 + i) * height * 0.008, pull);
+  });
+  if (tugged && now > tugged.t0 + 340) play.tugged = null;
+  play.fists = (play.fists || []).filter((f) => now < f.t0 + 380);
+  for (const f of play.fists) {
+    const p = (now - f.t0) / 380;
+    fist(p < 0.3 ? 7 : 8, f.slot, topOf(f.piece) + height * 0.75 * clamp((p - 0.2) / 0.8, 0, 1) ** 2);
+  }
+}
+/** He lets go of a block. */
+export function letGo(play, slot, piece) {
+  (play.fists ||= []).push({ slot, piece, t0: performance.now() });
+  play.wake();
+}
+
+// ================================================================ glitches, and screens that aren't true
+
+/** An old video recorder's letters in the corner of the board, and with `roll` its picture rolling with noise. */
 function vcr(play, text, ms, roll = true) {
   const box = play.node.board.getBoundingClientRect();
   const px = clamp(play.css * 0.1, 2, 4);
-  const dpr = play.fx.dpr;
-  play.fx.add({
-    life: ms / 1000,
+  const { dpr } = play.fx;
+  play.fly({
+    life: ms / 1000, front: true,
     draw(g, t) {
-      if (Math.floor(t * 4) % 2 === 0 || !roll) pixelText(g, text, box.left + 16 + (textWidth(text) * px) / 2, box.top + 18 + px * 4, px, { dpr });
+      if (Math.floor(t * 4) % 2 === 0 || !roll) pixelText(g, text, box.left + 18 + (textWidth(text) * px) / 2, box.top + 20 + px * 4, px, { dpr });
       if (!roll || calm()) return;
+      g.fillStyle = '#fff';
       for (let k = 0; k < 3; k++) {
         const y = box.bottom - ((t * 260 + (k * box.height) / 3) % box.height);
-        g.globalAlpha = 0.2;
-        g.fillStyle = '#fff';
-        g.fillRect(box.left, y, box.width, 2 + k);
-        g.globalAlpha = 0.07;
-        g.fillRect(box.left, y + 5, box.width, 12);
+        g.globalAlpha = 0.2; g.fillRect(box.left, y, box.width, 2 + k);
+        g.globalAlpha = 0.07; g.fillRect(box.left, y + 5, box.width, 12);
         g.globalAlpha = 0.5;
         for (let n = 0; n < 12; n++) g.fillRect(box.left + Math.random() * box.width, y + Math.random() * 14 - 4, rnd(2, 9), 1.5);
       }
     },
-  }, true);
-}
-
-/**
- * REW: his hand comes up with a remote and presses it. The tape runs backwards: the last tray's blocks go back into
- * your tray, the board and the score as they were. "i hope you remember where you put them."
- */
-export function rew(play, e) {
-  const { hand } = him(play);
-  const s = handSize(play);
-  const art = remoteArt();
-  const tall = 70 + 130 * UNIT * s;
-  let [at, arm] = [null, null];
-  play.step(700, (fast) => {
-    if (fast) return;
-    const q = pace(play);
-    const box = play.node.board.getBoundingClientRect();
-    at = [box.right - play.css * 1.3, box.bottom + play.css * 0.2];
-    arm = shoulder(at[0]);
-    hand.set({ ...below(at[0], at[1], arm, tall), ...arm, s, orbit: 0, pose: 5, pin: GRIP, a: -0.08, sq: 0, lift: 1, alpha: 1, wave: 0, size: clamp(play.css * 0.95, 26, 46), carry: art, aim: null, press: false })
-      .to({ x: at[0], y: at[1] }, 620 / q, 'back');
-    sound.creak();
-  });
-  play.step(1500, (fast) => {
-    const v = play.view;
-    const gone = [];
-    v.board.forEach((cell, i) => { if (cell && !e.board[i]) gone.push([i, cell]); });
-    const back = e.board.map((cell, i) => (cell && !v.board[i] ? i : -1)).filter((i) => i >= 0); // lines it had cleared
-    v.board = e.board.map((cell) => cell && { ...cell });
-    v.tray = [...e.tray];
-    v.combo = e.combo;
-    v.grace = e.grace;
-    play.count(e);
-    const now = performance.now();
-    v.born = e.tray.map((id, k) => (fast || id == null ? 0 : now + 760 + k * 120));
-    play.setScore(e.score, !fast);
-    play.paintHud();
-    play.idleCall();
-    if (fast) { hand.stop(); return; }
-    const q = pace(play);
-    hand.set({ press: true }).to({ sq: 0.12 }, 80 / q, 'out').to({ sq: 0 }, 160 / q, 'out').to({ press: false }, 1000 / q);
-    sound.beep(1);
-    vcr(play, '<< REW', 1400 / q);
-    // The last placed go first: each square lifts off the board, back to the tray.
-    gone.sort((x, y) => (y[1].t || 0) - (x[1].t || 0) || x[0] - y[0]);
-    gone.forEach(([i, cell], k) => play.start('rewind', i, 520, { wait: 90 + (k * 760) / Math.max(1, gone.length), cell }));
-    back.forEach((i, k) => play.start('grow', i, 420, { wait: 700 + (k * 300) / Math.max(1, back.length) }));
-    sound.reel();
-    buzz.go([10, 30, 10, 30, 10]);
-  });
-  play.step(520, (fast) => {
-    if (fast) { hand.stop(); return; }
-    const q = pace(play);
-    vcr(play, '▶ PLAY', 1000 / q, false);
-    const [x, y] = at || [innerWidth / 2, innerHeight];
-    hand.to({ ...below(x, y, arm || shoulder(x), tall) }, 460 / q, 'in', 'hide');
-  });
-  sayLines(play, ['i hope you remember where you put them.'], { hold: 1300 });
-}
-
-const BETTER = ['better.', 'there.', 'much better.'];
-/** "i think that block would go better here": he lifts one of your blocks off the board and sets it down elsewhere. */
-export function moveIt(play, e) {
-  const first = !play.moved;
-  play.moved = (play.moved || 0) + 1;
-  sayLines(play, [first ? 'i think that block would go better here.' : BETTER[(play.moved - 2) % BETTER.length]], { wait: false, hold: first ? 1300 : 600 });
-  errand(play, {
-    art: cellsArt(play, e.from, e.cells),
-    from: () => midOf(play, e.from),
-    to: () => midOf(play, e.to),
-    take: () => { for (const i of e.from) play.view.board[i] = null; },
-    put: (fast) => {
-      e.to.forEach((i, k) => {
-        play.view.board[i] = { ...e.cells[k] };
-        if (!fast) play.start('drop', i, 380);
-      });
-      if (fast) return;
-      sound.place(e.to.length);
-      buzz.go(12);
-    },
-  });
-}
-
-// ---------------------------------------------------------------- meeting 3: your crowns on the board
-
-/** He pinches one of your crowns off the shelf and presses it onto the board, as a square. */
-export function grabCrown(play, e) {
-  const { hand } = him(play);
-  const s = handSize(play);
-  const art = stickerArt(e.id);
-  const tall = 40 + 170 * UNIT * s;
-  let [a, b, arm] = [null, null, null];
-  if (!play.grabbed) sayLines(play, ['i’ll look after this one.'], { wait: false, hold: 1100 });
-  play.grabbed = true;
-  play.step(720, (fast) => {
-    if (fast) return;
-    const q = pace(play);
-    const node = play.tileNode(e.uid);
-    a = node ? middle(node) : [innerWidth / 2, 120];
-    arm = shoulder(a[0]);
-    hand.set({ ...below(a[0], a[1], arm, tall), ...arm, s, orbit: 0, pose: 26, pin: PINCH, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, size: clamp(play.css * 0.9, 26, 46), carry: null, aim: art })
-      .to({ x: a[0], y: a[1] }, 650 / q, 'out');
-    sound.creak();
-  });
-  play.step(240, (fast) => {
-    play.paintShelf(); // its place on the shelf is empty now
-    if (fast) return;
-    const q = pace(play);
-    hand.set({ carry: art, pose: frames(q, [0, 25], [140, 26]) }).to({ sq: 0.1 }, 80 / q, 'out').to({ sq: 0, lift: 1 }, 120 / q, 'out');
-    sound.pick();
-  });
-  play.step(620, (fast) => {
-    if (fast) return;
-    const q = pace(play);
-    b = play.spot(e.i);
-    hand.to({ x: b[0], y: b[1], size: play.css * 0.9 }, 560 / q, 'inout').to({ lift: 0 }, 60 / q, 'in');
-  });
-  play.step(240, (fast) => {
-    play.view.board[e.i] = { c: -1, g: null, k: 'crown', uid: e.uid, t: play.run.level.trayNo };
-    if (fast) { hand.stop(); return; }
-    play.start('drop', e.i, 380);
-    const q = pace(play);
-    const [x, y] = b || play.spot(e.i);
-    const k = s * UNIT;
-    const [dx, dy] = [(TIP[0] - PINCH[0]) * k, (TIP[1] - PINCH[1]) * k];
-    hand.set({ carry: null, pose: frames(q, [0, 27], [150, 8]) }).to({ x: x - dx, y: y - dy - 12, sq: 0.12 }, 70 / q, 'out').to({ sq: 0 }, 170 / q, 'out');
-    sound.land();
-    buzz.go(14);
-  });
-  play.step(420, (fast) => {
-    if (fast) { hand.stop(); return; }
-    const q = pace(play);
-    const [x, y] = b || [innerWidth / 2, innerHeight / 2];
-    hand.to({ ...below(x, y, arm || shoulder(x), tall) }, 420 / q, 'in', 'hide');
-  });
-}
-
-/** Its line is cleared: the crown flies home to its place on the shelf. */
-export function crownBack(play, e) {
-  play.step(560, (fast) => {
-    play.paintShelf();
-    const node = play.tileNode(e.uid);
-    if (fast || !node) return;
-    const [tx, ty] = middle(node);
-    const [x, y] = e.i >= 0 && play.map.on[e.i] ? play.spot(e.i) : play.center();
-    const img = stickerImage(e.id);
-    move(node, [{ transform: 'scale(0)' }, { transform: 'none' }], { duration: 300, delay: 430, fill: 'backwards', easing: 'cubic-bezier(.3, 1.6, .5, 1)' });
-    play.fx.orb(x, y, tx, ty, { art: img.naturalWidth ? img : null, size: 34, life: 0.46, done: () => { play.fx.stars(tx, ty, 8, { power: 1 }); sound.coin(); } });
-    sound.fly();
-  });
-}
-
-// ---------------------------------------------------------------- meeting 4: the Swap button, thrown away
-
-/** He takes hold of the Swap button, pulls it off and throws it over his shoulder: no swaps for this tray. */
-export function binned(play) {
-  const { hand } = him(play);
-  const bin = play.node.bin;
-  const s = handSize(play);
-  let [at, arm] = [null, null];
-  if (!play.binnedOnce) sayLines(play, ['no swaps this time.'], { wait: false, hold: 1000 });
-  play.binnedOnce = true;
-  play.step(640, (fast) => {
-    if (fast) return;
-    const q = pace(play);
-    at = middle(bin);
-    arm = shoulder(at[0]);
-    hand.set({ ...below(at[0], at[1], arm, 160 * UNIT * s), ...arm, s, orbit: 0, pose: frames(q, [0, 21], [420, 22]), pin: GRAB, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null })
-      .to({ x: at[0], y: at[1] + 6 }, 560 / q, 'out');
-    sound.creak();
-  });
-  play.step(170, (fast) => {
-    if (fast) return;
-    const q = pace(play);
-    hand.set({ pose: 23 }).to({ sq: 0.1 }, 80 / q, 'out').to({ sq: 0 }, 80 / q, 'out');
-    sound.pick();
-  });
-  play.step(600, (fast) => {
-    play.view.binned = true;
-    play.paintHud();
-    if (fast) { hand.stop(); return; }
-    const q = pace(play);
-    const [x, y] = at || middle(bin);
-    hand.set({ pose: 24 }).to({ x: x + 26, y: y + 36, a: 0.3 }, 150 / q, 'in').to({ ...below(x, y, arm || shoulder(x), 260), a: 0.5 }, 380 / q, 'in', 'hide');
-    // What flies is a copy: the button itself waits, hidden, for the next tray.
-    const box = bin.getBoundingClientRect();
-    const ghost = bin.cloneNode(true);
-    ghost.removeAttribute('id');
-    for (const kid of ghost.querySelectorAll('[id]')) kid.removeAttribute('id');
-    ghost.classList.remove('gone');
-    ghost.classList.add('thrown');
-    ghost.setAttribute('aria-hidden', 'true');
-    ghost.style.cssText = `position:fixed;left:${box.left}px;top:${box.top}px;width:${box.width}px;height:${box.height}px;margin:0;z-index:40;pointer-events:none`;
-    document.body.append(ghost);
-    move(ghost, [{ transform: 'none' }, { transform: 'translate(26px, 36px) rotate(14deg)', offset: 0.25 }, { transform: `translate(${-innerWidth * 0.35}px, ${innerHeight * 0.9}px) rotate(-220deg)` }], { duration: 700 / q, easing: 'cubic-bezier(.5, 0, .8, .6)', fill: 'forwards' }).onfinish = () => ghost.remove();
-    sound.swat();
-    buzz.go(20);
-  });
-}
-
-/** The next tray: the Swap button drops back in from above. */
-export function unbinned(play) {
-  play.step(0, (fast) => {
-    play.view.binned = false;
-    play.paintHud();
-    if (fast) return;
-    move(play.node.bin, [{ transform: `translateY(${-innerHeight * 0.6}px) rotate(-20deg)` }, { transform: 'translateY(0) scale(1.1, .85)', offset: 0.72 }, { transform: 'none' }], { duration: 560, easing: 'ease-in' });
-    setTimeout(() => sound.land(), 400);
-  });
-}
-
-// ---------------------------------------------------------------- meeting 5: Player 2
-
-/** Player 2 puts down a grey block of his own. Its squares take points off a clear. */
-export function player2(play, e) {
-  if (!play.p2) sayLines(play, ['PLAYER 2'], { per: 60, hold: 700 });
-  play.p2 = true;
-  errand(play, {
-    carried: true,
-    art: cellsArt(play, e.cells, e.cells.map(() => ({ c: -1, g: null, p2: true }))),
-    to: () => midOf(play, e.cells),
-    put: (fast) => {
-      for (const i of e.cells) {
-        play.view.board[i] = { c: -1, g: null, p2: true, t: play.run.level.trayNo };
-        if (!fast) play.start('drop', i, 380);
-      }
-      if (fast) return;
-      sound.place(e.cells.length);
-      buzz.go(12);
-    },
-  });
-}
-
-/** The mark on a Player 2 square: a little "2P", as an arcade shows it. Sizes in the canvas's own pixels. */
-export function markP2(g, x, y, w) {
-  pixelText(g, '2P', x, y + w * 0.02, Math.max(1, w / 16), { color: '#f2f4fb', alpha: 0.9, dpr: 1 });
-}
-
-// ---------------------------------------------------------------- meeting 6: his hand on your tray, and the shake
-
-/** His palm comes down on your tray: its blocks come one at a time, left to right. */
-export function hold(play) {
-  const { palm } = him(play);
-  play.step(800, (fast) => {
-    if (fast) { play.view.hold = play.run.level.hold; return; }
-    const q = pace(play);
-    const box = play.node.tray.getBoundingClientRect();
-    const [x, y] = [box.left + box.width * 0.68, box.top + box.height * 0.5];
-    const size = clamp(box.width / 330, 0.9, 1.4);
-    const arm = shoulder(x);
-    const away = below(x, y, arm, 300 * UNIT * size);
-    palm.set({ ...away, ...arm, s: size * 1.15, orbit: 0, pose: frames(q, [0, 9], [240, 11], [360, 13], [640, 14], [730, 15]), pin: PALM, a: 0.05, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null })
-      .to({ x, y: y + 24 }, 260 / q, 'out')
-      .to({ y, s: size }, 110 / q, 'in')
-      .to({ sq: 0.06 }, 60 / q, 'out')
-      .to({ sq: 0 }, 220 / q, 'out')
-      .to({ ...away }, 320 / q, 'in', 'hide');
-    setTimeout(() => {
-      if (play.root.hidden) return;
-      play.view.hold = play.run.level.hold;
-      sound.slap();
-      buzz.go(24);
-      play.wake();
-    }, 370 / q);
-  });
-}
-
-/** The block he leaves you doesn't fit anywhere: he lets go. */
-export function letGo(play) {
-  play.step(260, (fast) => {
-    play.view.hold = 0;
-    if (!fast) sound.back();
-  });
-  sayLines(play, ['fine.'], { wait: false, hold: 600 });
-}
-
-/** "that was too fast": a fist takes hold of the goal and shakes it until it is back at half. "that's better." */
-export function shake(play, e) {
-  const { hand } = him(play);
-  const s = handSize(play);
-  const bar = () => (play.root.classList.contains('broken') ? play.node.score : play.node.goalbar);
-  let [at, arm] = [null, null];
-  sayLines(play, ['that was too fast.'], { hold: 900 });
-  play.step(620, (fast) => {
-    if (fast) return;
-    const q = pace(play);
-    at = middle(bar());
-    arm = shoulder(at[0]);
-    hand.set({ ...below(at[0], at[1], arm, 160 * UNIT * s), ...arm, s, orbit: 0, pose: frames(q, [0, 21], [420, 22]), pin: GRAB, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null })
-      .to({ x: at[0], y: at[1] + 8 }, 580 / q, 'out');
-    sound.creak();
-  });
-  play.step(1500, (fast) => {
-    play.shownSecs = -1;
-    play.paintClock();
-    if (fast) { play.setScore(e.score); hand.stop(); return; }
-    const q = pace(play);
-    const node = bar();
-    const [x, y] = at || middle(node);
-    hand.set({ pose: 23 });
-    for (let k = 0; k < 6; k++) hand.to({ y: y - 22 }, 110 / q, 'inout').to({ y: y + 22 }, 110 / q, 'inout');
-    hand.to({ y }, 90 / q);
-    move(node, Array.from({ length: 14 }, (_, k) => ({ transform: k === 0 || k === 13 ? 'none' : `translateY(${k % 2 ? -20 : 20}px) rotate(${k % 2 ? -2 : 2}deg)` })), { duration: 1410 / q, easing: 'linear' });
-    setTimeout(() => { if (!play.root.hidden) play.setScore(e.score, true); }, 520 / q);
-    sound.rattle(4);
-    buzz.go([30, 30, 30, 30, 30, 30, 30]);
-  });
-  play.step(380, (fast) => {
-    if (fast) { hand.stop(); return; }
-    const q = pace(play);
-    const [x, y] = at || middle(bar());
-    hand.set({ pose: 22 }).to({ ...below(x, y, arm || shoulder(x), 200) }, 380 / q, 'in', 'hide');
-  });
-  sayLines(play, ['that’s better.'], { hold: 900 });
-}
-
-// ---------------------------------------------------------------- meeting 7: 3D, and a win that isn't one
-
-/** "the game needs an update": the board lies back, and its squares stand up off it. In his game, it comes and goes. */
-export function threeD(play, e) {
-  if (!e.on) {
-    play.step(320, (fast) => {
-      play.setThreed(false, fast);
-      if (fast) return;
-      sound.fuzz();
-      play.fx.flash(0.25, '#c8cde0');
-    });
-    return;
-  }
-  if (!play.updated) sayLines(play, ['the game needs an update.', 'updating...'], { per: 75, hold: 800 });
-  play.updated = true;
-  play.step(950, (fast) => {
-    play.setThreed(true, fast);
-    if (fast) return;
-    play.fx.flash(0.3, '#fff');
-    sound.crane();
-    buzz.go([20, 30, 40]);
-  });
-}
-
-/** A level-complete or run-over screen that isn't one: he puts it up, and pulls it down a moment later. */
-function fakeCover(play, kind) {
-  const { run } = play;
-  const win = kind === 'win';
-  const cover = openCover(win ? 'win fake' : 'runover fake', win
-    ? `${paintedHead('complete', 'Level complete!')}<p class="say">${fmt(run.level.goal)} of ${fmt(run.level.goal)}</p><div class="ends"><button class="candy go big" data-do="none"><span>Shop</span></button></div>`
-    : `${sparkles(20, 11)}${bigTitle([['Run', 'white'], ['over', 'gold']])}<div class="ro-hero">${mascot('sad')}</div><div class="ends"><button class="candy blue soft wide" data-do="none"><span>Main menu</span></button></div>`, { none: () => {} }, win ? 0.2 : 0.16);
-  if (!win) paintTitles(cover);
-  return cover;
-}
-
-/** The fake screen gives itself away: its letters churn into his words, it goes grey and his fist pulls it down. */
-function pullFake(play, words, ms) {
-  const cover = $('#cover');
-  if (!cover?.classList.contains('fake')) return;
-  const q = pace(play);
-  cover.classList.add('glitch');
-  for (const node of cover.querySelectorAll('.say, .ends span')) scramble(node, words, 520);
-  sound.fuzz();
-  buzz.go([20, 30, 20]);
-  setTimeout(() => {
-    if (!cover.classList.contains('fake')) return;
-    move(cover, [{ transform: 'none' }, { transform: 'translateY(-14px)', offset: 0.2 }, { transform: `translateY(${innerHeight}px) rotate(5deg)` }], { duration: 560 / q, easing: 'ease-in', fill: 'forwards' }).onfinish = () => {
-      if (cover.classList.contains('fake')) closeCover();
-      cover.getAnimations().forEach((a) => a.cancel());
-    };
-    sound.sweep();
-  }, ms / q);
-}
-
-const closeFake = () => { const c = $('#cover'); if (!c?.classList.contains('fake')) return; c.getAnimations().forEach((a) => a.cancel()); closeCover(); };
-
-/** The goal, or so it seems: lights, confetti, Level complete… "time for round 2." Back to 0, with the clock and the trays full. */
-export function fakeWin(play, e) {
-  play.step(2000, (fast) => {
-    music.sink(); // as if it were over
-    if (fast) return;
-    play.lamps = { mode: 'gold' };
-    dim(false);
-    play.fx.boom(...play.center(), 'Goal!', { color: '#ffb31a', lite: '#fff6a8', size: 72, life: 1.2 });
-    play.fx.confetti(90);
-    play.punch(8);
-    sound.goal();
-    buzz.go([30, 40, 30]);
-    setTimeout(() => { if (!play.root.hidden && play.run.phase === 'play') fakeCover(play, 'win'); }, 850 / pace(play));
-  });
-  play.step(1500, (fast) => {
-    play.lamps = { mode: 'grey' };
-    dim(true);
-    if (fast) { closeFake(); return; }
-    pullFake(play, 'time for round 2.', 650);
-  });
-  sayLines(play, ['time for round 2.'], { hold: 1000 });
-  play.step(500, (fast) => {
-    closeFake();
-    play.view.combo = 0;
-    play.idleCall();
-    play.count(e);
-    play.setScore(0, !fast);
-    play.paintHud();
-    tune(play); // round 2, from the top
-    if (!fast) { sound.reel(); bump(play.node.clock, 1.3, 400); bump(play.node.trays, 1.2, 400); }
-  });
-}
-
-/** Stuck too early in his game: Run over… "i decide when we stop playing." */
-export function fakeOver(play) {
-  play.step(1700, (fast) => {
-    music.sink();
-    if (fast) return;
-    fakeCover(play, 'over');
-    sound.lose();
-  });
-  play.step(1300, (fast) => {
-    if (fast) { closeFake(); return; }
-    pullFake(play, 'not yet.', 600);
-  });
-  sayLines(play, ['i decide when we stop playing.'], { hold: 1100 });
-  play.step(0, () => { closeFake(); tune(play, true); });
-}
-
-// ---------------------------------------------------------------- meeting 8: the slam, the tray swap, and the rage quit
-
-const SIDE = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] };
-/** He slams one side of the board with his fist, and every square slides away from it. */
-export function slam(play, e) {
-  const { hand } = him(play);
-  const s = handSize(play) * 1.1;
-  const [ox, oy] = SIDE[e.side];
-  let [at, arm] = [null, null];
-  play.step(560, (fast) => {
-    if (fast) return;
-    const q = pace(play);
-    const box = play.node.board.getBoundingClientRect();
-    at = [box.left + box.width * (0.5 + ox * 0.5) - ox * 6, box.top + box.height * (0.5 + oy * 0.5) - oy * 6];
-    arm = shoulder(at[0]);
-    hand.set({ ...below(at[0], at[1], arm, 160 * UNIT * s), ...arm, s, orbit: 0, pose: 31, pin: KNOCK, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null })
-      .to({ x: at[0] + ox * 46, y: at[1] + oy * 46 - 30 }, 480 / q, 'out');
-    sound.creak();
-  });
-  play.step(500, (fast) => {
-    const v = play.view;
-    const old = v.board.slice();
-    for (const [from] of e.moves) v.board[from] = null;
-    for (const [from, to] of e.moves) {
-      v.board[to] = old[from];
-      if (!fast) play.start('shift', to, 360, { dx: colOf(from) - colOf(to), dy: rowOf(from) - rowOf(to), wait: 40 });
-    }
-    if (fast) { hand.stop(); return; }
-    const q = pace(play);
-    const [x, y] = at || play.center();
-    hand.set({ pose: 32 }).to({ x, y }, 70 / q, 'in').to({ sq: 0.14 }, 60 / q, 'out').to({ sq: 0 }, 170 / q, 'out');
-    setTimeout(() => {
-      if (play.root.hidden) return;
-      move(play.node.wrap, [{ transform: 'none' }, { transform: `translate(${-ox * 16}px, ${-oy * 16}px)`, offset: 0.25 }, { transform: `translate(${ox * 4}px, ${oy * 4}px)`, offset: 0.6 }, { transform: 'none' }], { duration: 420, easing: 'ease-out' });
-      sound.stomp();
-      buzz.go([40, 20, 30]);
-    }, 70 / q);
-  });
-  play.step(400, (fast) => {
-    if (fast) { hand.stop(); return; }
-    const q = pace(play);
-    const [x, y] = at || play.center();
-    hand.set({ pose: 31 }).to({ ...below(x, y, arm || shoulder(x), 200) }, 400 / q, 'in', 'hide');
-  });
-}
-
-/** "i didn't like that one": he takes a block of the new tray away, and brings another one from the bag. */
-export function traySwap(play, e) {
-  const { hand } = him(play);
-  const s = handSize(play);
-  const [was, now] = [pieceArt(play, e.old), pieceArt(play, e.id)];
-  const size = () => play.traySize() / play.dpr;
-  const tall = (sz) => 3 * sz + 130 * UNIT * s;
-  let [a, arm] = [null, null];
-  play.step(600, (fast) => {
-    if (fast) return;
-    const q = pace(play);
-    a = play.slotCenter(e.slot);
-    arm = shoulder(a[0]);
-    hand.set({ ...below(a[0], a[1], arm, tall(size())), ...arm, s, orbit: 0, pose: frames(q, [0, 1], [330, 2], [500, 3]), pin: GRIP, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, size: size(), carry: null, aim: was })
-      .to({ x: a[0], y: a[1] }, 600 / q, 'back');
-    sound.creak();
-  });
-  play.step(170, (fast) => {
-    play.view.tray[e.slot] = null;
-    if (fast) return;
-    const q = pace(play);
-    hand.set({ carry: was, pose: frames(q, [0, 4], [90, 5]) }).to({ sq: 0.1 }, 90 / q, 'out').to({ sq: 0, lift: 1 }, 80 / q, 'out');
-    sound.pick();
-  });
-  sayLines(play, ['i didn’t like that one.'], { wait: false, hold: 1100 });
-  play.step(460, (fast) => {
-    if (fast) { hand.stop(); return; }
-    const q = pace(play);
-    const [x, y] = a || play.slotCenter(e.slot);
-    hand.to({ ...below(x, y, arm || shoulder(x), tall(size())) }, 440 / q, 'in');
-  });
-  play.step(540, (fast) => {
-    if (fast) { hand.stop(); return; }
-    const q = pace(play);
-    const [x, y] = a || play.slotCenter(e.slot);
-    hand.set({ carry: now, pose: 5, lift: 1, aim: null }).to({ x, y }, 500 / q, 'out');
-  });
-  play.step(220, (fast) => {
-    play.view.tray[e.slot] = e.id;
-    play.view.born[e.slot] = 0;
-    if (fast) { hand.stop(); return; }
-    const q = pace(play);
-    hand.set({ carry: null, pose: frames(q, [0, 7], [110, 8]) }).to({ sq: -0.04, lift: 0 }, 110 / q, 'out');
-    sound.place(3);
-  });
-  play.step(420, (fast) => {
-    if (fast) { hand.stop(); return; }
-    const q = pace(play);
-    const [x, y] = a || play.slotCenter(e.slot);
-    hand.to({ ...below(x, y, arm || shoulder(x), tall(size())) }, 400 / q, 'in', 'hide');
-  });
-}
-
-/** A clear sheet over the whole game while he has the controls: taps go nowhere. */
-function handsOff(on) {
-  let node = document.getElementById('handsoff');
-  if (!on) { node?.remove(); return; }
-  if (node) return;
-  node = document.createElement('div');
-  node.id = 'handsoff';
-  node.setAttribute('aria-hidden', 'true');
-  document.body.append(node);
-}
-
-/**
- * Almost beaten in the last meeting, he loses it: "no. no no no.", then an idea. He opens the pause menu, deletes
- * "Save and " from "Save and quit" and presses what is left. The run is gone; a new map is there instead.
- */
-export function rageQuit(play) {
-  const { hand, palm, glass } = him(play);
-  const s = handSize(play);
-  const quick = calm() ? 0 : 1;
-  play.step(0, (fast) => { if (!fast) handsOff(true); });
-  play.step(2800, (fast) => {
-    music.cut();
-    if (fast) return;
-    const q = pace(play);
-    // A finger wagging "no", the bulbs flickering, the board knocked about.
-    const box = play.node.board.getBoundingClientRect();
-    const [x, y] = [box.right - play.css * 1.4, box.top + box.height * 0.62];
-    const arm = shoulder(x);
-    const wag = [];
-    for (let k = 0; k < 13; k++) wag.push([k * 190, k % 2 ? 36 : 35]);
-    palm.set({ ...below(x, y, arm, 220 * UNIT * s), ...arm, s, orbit: 0, pose: frames(q, ...wag), pin: null, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null })
-      .to({ x, y }, 380 / q, 'back')
-      .to({ x: x + 4 }, 2000 / q)
-      .to({ ...below(x, y, arm, 220 * UNIT * s) }, 320 / q, 'in', 'hide');
-    onBoard(play, glass).type('no.', (90 * quick) / q).wait(380 / q).erase(20 / q).type('no no no.', (60 * quick) / q).wait(420 / q).erase(20 / q).type('this isn’t fair.', (70 * quick) / q).wait(700 / q);
-    play.lamps = { mode: 'out', t0: performance.now(), per: 30 / q };
-    play.until = performance.now() + 2800 / q;
-    setTimeout(() => { if (!play.root.hidden) { play.punch(6); sound.stomp(); } }, 900 / q);
-    setTimeout(() => { if (!play.root.hidden) { play.lamps = { mode: 'grey' }; play.punch(8); sound.stomp(); buzz.go([30, 30, 30]); } }, 1700 / q);
-  });
-  const idea = ['i’ve got an idea.', 'how about i make it so you can never win.'];
-  play.step(sayTime(idea, 80 * quick, 1000) + 400, (fast) => {
-    if (fast) { glass.stop(); return; }
-    const q = pace(play);
-    glass.erase(20 / q).type(idea[0], (80 * quick) / q).wait(1000 / q).erase(34 / q).type(idea[1], (80 * quick) / q).wait(1000 / q).fade(380 / q);
-  });
-  // The pause menu, opened his way.
-  play.step(900, (fast) => {
-    if (fast) return;
-    sound.tap();
-    pauseMenu(play.app);
-  });
-  let [at, arm] = [null, null];
-  const k = s * UNIT;
-  const press = () => [(TIP[0] - PINCH[0]) * k, (TIP[1] - PINCH[1]) * k];
-  play.step(900, (fast) => {
-    if (fast) return;
-    const q = pace(play);
-    const button = $('#sheet [data-do="quit"]');
-    if (!button) return;
-    at = middle(button);
-    arm = shoulder(at[0]);
-    const [dx, dy] = press();
-    hand.set({ ...below(at[0], at[1], arm, 200 * k), ...arm, s, orbit: 0, pose: 27, pin: PINCH, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null })
-      .to({ x: at[0] - dx + 40, y: at[1] - dy + 30 }, 760 / q, 'out');
-    sound.creak();
-  });
-  // Backspace, a letter at a time: "Save and quit" becomes "quit".
-  const words = 'Save and quit';
-  const cut = words.length - 'quit'.length;
-  play.step(380 + cut * 110 * quick, (fast) => {
-    const span = $('#sheet [data-do="quit"] span');
-    if (!span) return;
-    if (fast) { span.textContent = 'quit'; return; }
-    const q = pace(play);
-    span.classList.add('typing');
-    for (let n = 1; n <= cut; n++) {
-      setTimeout(() => {
-        if (!span.isConnected) return;
-        span.textContent = words.slice(n);
-        sound.beep(-1);
-        if (n === cut) span.classList.remove('typing');
-      }, (220 + n * 110 * quick) / q);
-    }
-  });
-  play.step(700, (fast) => {
-    if (fast) { hand.stop(); return; }
-    const q = pace(play);
-    const button = $('#sheet [data-do="quit"]');
-    const [x, y] = at || (button ? middle(button) : [innerWidth / 2, innerHeight / 2]);
-    const [dx, dy] = press();
-    hand.to({ x: x - dx, y: y - dy }, 200 / q, 'in').to({ sq: 0.12 }, 70 / q, 'out').to({ sq: 0 }, 160 / q, 'out');
-    setTimeout(() => {
-      if (!button?.isConnected) return;
-      button.classList.add('pressed');
-      sound.tap();
-      buzz.go(30);
-    }, 230 / q);
-  });
-  play.step(380, (fast) => {
-    if (fast) return;
-    const q = pace(play);
-    const [x, y] = at || [innerWidth / 2, innerHeight / 2];
-    hand.to({ ...below(x, y, arm || shoulder(x), 200 * k) }, 360 / q, 'in', 'hide');
-  });
-  play.step(0, () => {
-    handsOff(false);
-    play.app.quitted();
-  });
-}
-
-// ---------------------------------------------------------------- his own game: the Prototype
-
-/** In his game he knocks everything off the screen but the board, the blocks, the score, the time and the pause button. */
-const BREAKS = ['coins', 'goalbar', 'bossbar', 'sum', 'shelf', 'bin', 'bag'];
-function breakHud(play) {
-  const { hand } = him(play);
-  const s = handSize(play);
-  sayLines(play, ['you won’t need these.'], { hold: 700 });
-  let arm = null;
-  const live = (node) => node && !node.hidden && node.offsetWidth > 0;
-  play.step(420, (fast) => {
-    if (fast) return;
-    const q = pace(play);
-    const first = BREAKS.map((id) => document.getElementById(id)).find(live);
-    if (!first) return;
-    const [x, y] = middle(first);
-    arm = { rx: innerWidth * 0.6, ry: innerHeight + clamp(innerHeight * 0.32, 200, 420) };
-    hand.set({ ...below(x, y, arm, 160 * UNIT * s), ...arm, s, orbit: 0, pose: 31, pin: KNOCK, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null })
-      .to({ x, y: y + 26 }, 400 / q, 'out');
-    sound.creak();
-  });
-  for (const id of BREAKS) {
-    play.step(calm() ? 80 : 400, (fast) => {
-      const node = document.getElementById(id);
-      if (fast || !live(node)) return;
-      const q = pace(play);
-      const [x, y] = middle(node);
-      // A knock, and it cracks and falls off the screen.
-      hand.set({ pose: 31 }).to({ x, y: y + 26 }, 170 / q, 'inout').to({ pose: 32, y }, 50 / q, 'in').to({ y: y + 20, pose: 31 }, 140 / q, 'out');
-      setTimeout(() => {
-        if (play.root.hidden) return;
-        node.classList.add('cracked');
-        move(node, [{ transform: 'none' }, { transform: `translate(${rnd(-12, 12)}px, -8px) rotate(${rnd(-6, 6)}deg)`, offset: 0.15 }, { transform: `translate(${rnd(-60, 60)}px, ${innerHeight}px) rotate(${rnd(-50, 50)}deg)` }], { duration: 900, easing: 'cubic-bezier(.5, 0, .9, .5)', fill: 'forwards' });
-        play.fx.cubes(x, y, 22, 4, 6, 0.8);
-        sound.smash();
-        buzz.go(18);
-      }, 220 / q);
-    });
-  }
-  play.step(500, (fast) => {
-    if (!fast) {
-      const q = pace(play);
-      const x = innerWidth / 2;
-      hand.to({ ...below(x, innerHeight - 200, arm || shoulder(x), 200) }, 420 / q, 'in', 'hide');
-    } else hand.stop();
-    const f = play.run.level;
-    if (f.proto) f.proto.broke = true;
-    play.app.save();
-    for (const id of BREAKS) {
-      const node = document.getElementById(id);
-      node?.getAnimations().forEach((a) => a.cancel());
-      node?.classList.remove('cracked');
-    }
-    play.root.classList.add('broken');
-    play.layout();
-    play.paintHud();
-  });
-}
-
-/** His game changes boards: a burst of static, and the board that comes up is another map's. */
-export function remap(play) {
-  play.step(560, (fast) => {
-    play.map = E.mapOf(play.run);
-    play.view.board = play.run.level.board.map(() => null);
-    play.anims.clear();
-    play.view.print = null;
-    play.layout();
-    if (fast) return;
-    play.fx.flash(0.45, '#c8cde0');
-    staticBurst(play, 520);
-    sound.fuzz();
-    buzz.go([20, 20, 20]);
   });
 }
 
@@ -1946,8 +1637,8 @@ export function remap(play) {
 function staticBurst(play, ms) {
   if (calm()) return;
   const box = play.node.board.getBoundingClientRect();
-  play.fx.add({
-    life: ms / 1000,
+  play.fly({
+    life: ms / 1000, front: true,
     draw(g, t, p) {
       g.globalAlpha = 0.55 * (1 - p);
       for (let n = 0; n < 160; n++) {
@@ -1955,484 +1646,180 @@ function staticBurst(play, ms) {
         g.fillRect(box.left + Math.random() * box.width, box.top + Math.random() * box.height, rnd(3, 16), rnd(1.5, 4));
       }
     },
-  }, true);
-}
-
-/** He plays a champion's moves for a while, on its board, with its sky behind it, gone wrong. */
-export function steal(play, e) {
-  const def = CHAMP[e.champ];
-  music.ready(e.champ); // its song starts once he has said so
-  sayLines(play, [`borrowing ${def.name.toLowerCase()}’s moves.`], { per: 70, hold: 800 });
-  play.step(700, (fast) => {
-    document.body.classList.add('glitched');
-    C.enter(play);
-    if (fast) return;
-    const img = stickerImage(e.champ);
-    if (img.naturalWidth) play.fx.pic(...play.center(), img, { height: 120, life: 1.1, tilt: -0.1 });
-    play.fx.flash(0.35, '#d0d4e6');
-    sound.fuzz();
   });
 }
 
-/** The champion's moves are over: back to his own grey game. */
-export function unsteal(play) {
-  music.ready('demo');
-  play.step(300, (fast) => {
-    document.body.classList.remove('glitched');
-    C.enter(play);
-    if (fast) return;
-    sound.fuzz();
-    play.fx.flash(0.25, '#c8cde0');
+/** A screen of his that isn't true (screens.js, fake) gives itself away: its words churn into his, it goes grey, and he pulls it down. */
+function pullFake(play, words, ms) {
+  const cover = $('#cover');
+  if (!cover.classList.contains('fake')) return;
+  const q = pace(play);
+  cover.classList.add('glitch');
+  for (const node of $$('.why, .ends span', cover)) scramble(node, words, 520);
+  sound.fuzz();
+  buzz.go([20, 30, 20]);
+  play.must(ms / q, () => {
+    if (!cover.classList.contains('fake')) return;
+    move(cover, [{ transform: 'none' }, { transform: 'translateY(-14px)', offset: 0.2 }, { transform: `translateY(${innerHeight}px) rotate(5deg)` }], { duration: 520 / q, easing: 'ease-in', fill: 'forwards' });
+    sound.sweep();
+  });
+}
+function closeFake() {
+  const cover = $('#cover');
+  if (!cover.classList.contains('fake')) return;
+  for (const a of cover.getAnimations()) a.cancel();
+  closeCover();
+}
+
+/** In his own game he knocks off everything but the board, the blocks, the bars, the hearts and the way out. */
+const BREAKS = ['#shelf', '.top .knob', '#next', '#bin'];
+function breakHud(play) {
+  const { hand } = him(play);
+  const parts = BREAKS.map((q) => $(q, play.root));
+  const there = (node) => !!node && !node.hidden && node.offsetWidth > 0;
+  const still = calm();
+  sayLines(play, ['you won’t need these.'], 60, 600);
+  shot(play, still ? 0 : 380, (fast) => {
+    const first = parts.find(there);
+    if (fast || still || !first) return;
+    const [x, y] = middle(first);
+    come(play, hand, x, y, 160 * UNIT * handSize(play), { arm: { rx: innerWidth * 0.6, ry: innerHeight + clamp(innerHeight * 0.32, 200, 420) }, pose: 31, pin: KNOCK }).to({ x, y: y + 26 }, 360 / pace(play), 'out');
+    sound.creak();
+  });
+  for (const node of parts) shot(play, still ? 120 : 380, (fast) => {
+    if (fast || !there(node)) return;
+    const q = pace(play);
+    const [x, y] = middle(node);
+    if (!still) hand.set({ pose: 31 }).to({ x, y: y + 26 }, 160 / q, 'inout').to({ pose: 32, y }, 50 / q, 'in').to({ y: y + 20, pose: 31 }, 130 / q, 'out');
+    play.must((still ? 0 : 210) / q, () => {
+      node.classList.add('cracked');
+      move(node, [{ transform: 'none' }, { transform: `translate(${rnd(-12, 12)}px, -8px) rotate(${rnd(-6, 6)}deg)`, offset: 0.15 }, { transform: `translate(${rnd(-60, 60)}px, ${innerHeight}px) rotate(${rnd(-50, 50)}deg)` }], { duration: 850, easing: 'cubic-bezier(.5, 0, .9, .5)', fill: 'forwards' });
+      play.fx.cubes(x, y, 22, 4, 6, 0.8);
+      sound.smash();
+      buzz.go(18);
+    });
+  });
+  shot(play, 560, (fast) => { if (!fast && !still) leave(hand, 420 / pace(play)); });
+  shot(play, 0, () => {
+    for (const node of parts) { node.classList.remove('cracked'); for (const a of node.getAnimations()) a.cancel(); }
+    play.root.classList.add('broken');
+    play.layout();
+    play.paintHud();
   });
 }
 
-/** New rules in his game: a few of his tricks at once. */
-export function tricks(play) {
-  if ((play.run.level.proto?.act || 0) === 0) return;
-  sayLines(play, ['new rules.'], { per: 80, hold: 700 });
+// ================================================================ how it ends
+
+/** The last heart is gone: it is his turn. He sweeps the board clean. */
+export function wins(play) {
+  const { hand, palm, glass } = him(play);
+  const quick = calm() ? 0 : 1;
+  shot(play, 1250, (fast) => {
+    music.lose();
+    play.root.classList.remove('danger');
+    if (fast) return;
+    const q = pace(play);
+    const { lost } = story(); // he keeps count
+    onBoard(play, glass).type(lost > 1 ? `that’s ${lost} for me.` : play.foe.talk.wins, (95 * quick) / q).wait(1000 / q);
+    sound.lose();
+  });
+  shot(play, 1250, (fast) => {
+    const board = play.view.board.slice();
+    play.view.board.fill(null);
+    if (fast) return;
+    const q = pace(play);
+    palm.stop();
+    glass.fade(300 / q);
+    if (calm()) return;
+    // The arm swings across the board from a shoulder off the bottom right, the hand on its edge pushing everything
+    // off. Each square goes as the hand gets to it.
+    const box = play.node.board.getBoundingClientRect();
+    const arm = { rx: innerWidth + 40, ry: innerHeight + clamp(innerHeight * 0.5, 300, 520) };
+    const [mx, my] = [box.left + box.width / 2, box.top + box.height * 0.6];
+    const orbit = Math.hypot(mx - arm.rx, my - arm.ry);
+    const mid = Math.atan2(my - arm.ry, mx - arm.rx);
+    const span = (box.width / 2 + 170) / orbit;
+    const [from, until, ms] = [mid + span, mid - span * 1.1, 1100 / q];
+    hand.set({ ...arm, orbit, ang: from, s: handSize(play) * 1.1, pose: frames(q, [0, 17], [250, 18], [520, 19], [850, 20]), pin: SWEEP, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null }).to({ ang: until }, ms, 'inout', 'hide');
+    hand.going = false;
+    const reached = (x) => {
+      for (let t = 0; t < ms; t += 8) if (arm.rx + Math.cos(from + (until - from) * EASE.inout(t / ms)) * orbit <= x + 30) return t;
+      return ms;
+    };
+    board.forEach((cell, i) => { if (cell) play.start('sweep', i, 700, { wait: reached(play.spot(i)[0]), cell, spin: -rnd(0.4, 1.3) }); });
+    sound.sweep();
+    buzz.go([20, 40, 20]);
+  });
+}
+
+/** How long his goodbye takes, in ms. */
+export const BYE = 3700;
+/** The last bar is broken: the lights are gold again, his screen goes dark, and he waves. */
+export function beaten(play, e, fast, heartHome) {
+  const { palm, glass } = him(play);
+  const { fx, node } = play;
+  const { face } = node;
+  dim(false);
+  play.lamps = null;
+  play.setThreed(false, fast);
+  hush(play);
+  if (fast) { face.style.opacity = 0; return; }
+  music.win();
+  const [cx, cy] = play.center();
+  fx.boom(cx, cy, 'You did it!', { color: '#ffb31a', lite: '#fff6a8', size: Math.min(54, innerWidth / 8.8), life: 1.5 });
+  move(face, [...Array.from({ length: 10 }, (_, k) => ({ transform: `translate(${k % 2 ? 5 : -5}px, ${k % 3 ? 2 : -3}px) rotate(${k % 2 ? 7 : -7}deg)` })), { transform: 'none', filter: 'brightness(3)' }, { transform: 'scale(1.1, .05)', filter: 'brightness(8)' }, { transform: 'scale(.02, .04)', filter: 'brightness(8)', opacity: 1 }, { transform: 'scale(0)', opacity: 0 }], { duration: 1050, easing: 'linear', fill: 'forwards' });
+  play.later(880, () => sound.fuzz());
+  play.later(1000, () => {
+    const [x, y] = middle(face);
+    fx.stars(x, y, 16, { power: 1.3, size: 19, colors: ['#fff', '#cfe0ff', '#ffe14a'] });
+    fx.ring(x, y, 6, 90, { width: 10, color: '#dfe8ff' });
+    sound.bossPop();
+    buzz.go([30, 20, 40]);
+    if (e.healed) play.later(120, () => heartHome(play, [x, y], e.hearts));
+  });
+  const per = calm() ? 0 : 80;
+  const q = pace(play);
+  play.must(1500, () => {
+    onBoard(play, glass).type(play.foe.talk.bye, per / q).wait(950 / q).fade(300 / q);
+    play.scene = performance.now();
+    if (calm()) return;
+    const box = node.board.getBoundingClientRect();
+    const s = handSize(play);
+    // Placed by the wrist, so the palm is a little over the board's bottom edge.
+    const [x, y] = [box.left + box.width * 0.72, box.bottom + play.css * 0.7];
+    come(play, palm, x, y, 440 * UNIT * s, { s, pose: 29, a: 0.12 })
+      .to({ x, y, a: -0.06 }, 420 / q, 'back').to({ wave: 1, a: 0 }, 180 / q).to({ wave: 1 }, 850 / q).to({ wave: 0 }, 160 / q);
+    leave(palm, 420 / q, { a: 0.14 });
+  });
 }
 
 /** Beaten in his own game: he comes apart. The game goes after him (main.js, ending). */
-function undone(play) {
-  play.popped = true;
-  const s = story();
-  s.beaten = (s.beaten || 0) + 1;
-  saveMeta();
+export function undone(play, e) {
   const { palm, glass } = him(play);
-  play.step(2800, (fast) => {
+  shot(play, 2800, (fast) => {
+    Object.assign(play.view, { marks: null, moves: null, fog: null, frozen: { rows: [], cols: [] }, bar: play.foe.phases.length, left: 0, hearts: e.hearts });
+    play.crumble(e.stones, fast);
+    play.root.classList.remove('danger', 'angry');
+    play.paintHearts();
+    play.paintBars();
+    play.paintSay();
+    play.paintNext();
+    music.cut();
     if (fast) return;
+    play.scene = performance.now() + 2800;
     const q = pace(play);
-    document.documentElement.classList.add('melt');
-    const box = play.node.board.getBoundingClientRect();
-    const [x, y] = [box.left + box.width * 0.7, box.top + box.height * 0.6];
-    const arm = shoulder(x);
-    const flick = [];
-    for (let k = 0; k < 14; k++) flick.push([k * 170, k % 3 === 2 ? 38 : k % 2 ? 36 : 35]);
-    palm.set({ ...below(x, y, arm, 220 * UNIT * handSize(play)), ...arm, s: handSize(play), orbit: 0, pose: frames(q, ...flick), pin: null, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null })
-      .to({ x, y }, 300 / q, 'back')
-      .to({ alpha: 0.3 }, 300 / q).to({ alpha: 1 }, 200 / q).to({ alpha: 0.2 }, 400 / q).to({ alpha: 1 }, 200 / q).to({ alpha: 0 }, 900 / q, 'in', 'hide');
-    onBoard(play, glass).type('no.', 70 / q).wait(260 / q).erase(15 / q).type('no no no no', 40 / q).wait(200 / q).erase(15 / q).type('N O', 50 / q).wait(400 / q).erase(15 / q).type('this was my game.', 50 / q).wait(600 / q).fade(300 / q);
+    const quick = calm() ? 0 : 1;
+    if (quick) {
+      document.documentElement.classList.add('melt');
+      const box = play.node.board.getBoundingClientRect();
+      const [x, y] = [box.left + box.width * 0.7, box.top + box.height * 0.6];
+      come(play, palm, x, y, 220 * UNIT * handSize(play), { pose: frames(q, ...Array.from({ length: 14 }, (_, k) => [k * 170, k % 3 === 2 ? 31 : k % 2 ? 36 : 35])) })
+        .to({ x, y }, 300 / q, 'back').to({ alpha: 0.3 }, 300 / q).to({ alpha: 1 }, 200 / q).to({ alpha: 0.2 }, 400 / q).to({ alpha: 1 }, 200 / q).to({ alpha: 0 }, 900 / q, 'in', 'hide');
+    }
+    onBoard(play, glass).type('no.', (70 * quick) / q).wait(260 / q).erase(15 / q).type('no no no no', (40 * quick) / q).wait(200 / q).erase(15 / q).type('N O', (50 * quick) / q).wait(400 / q).erase(15 / q).type('this was my game.', (50 * quick) / q).wait(600 / q).fade(300 / q);
     play.lamps = { mode: 'out', t0: performance.now(), per: 20 / q };
     play.until = performance.now() + 2800 / q;
-    for (const ms of [300, 900, 1500, 2100, 2500]) setTimeout(() => { if (!play.root.hidden) { sound.fuzz(); play.punch(5); staticBurst(play, 260); } }, ms / q);
+    for (const ms of [300, 900, 1500, 2100, 2500]) play.later(ms / q, () => { sound.fuzz(); play.punch(5); staticBurst(play, 260); });
     buzz.go([40, 40, 60, 40, 80, 40, 120]);
   });
-}
-
-// ---------------------------------------------------------------- the end
-
-/**
- * The game itself glitches out: the screen tears into bands, goes dark, and the game starts again from its title,
- * the way it does when it is opened. Nothing is touched but what is on the screen. `then` runs in the dark.
- */
-export function crash(then) {
-  const root = document.documentElement;
-  const dark = document.createElement('div');
-  dark.id = 'reboot';
-  dark.setAttribute('aria-hidden', 'true');
-  const quick = calm();
-  handsOff(true);
-  root.classList.remove('melt');
-  root.classList.add('crash');
-  sound.fuzz();
-  buzz.go([60, 40, 60, 40, 120]);
-  const tears = quick ? 0 : 1700;
-  setTimeout(() => {
-    root.classList.remove('crash');
-    document.body.append(dark);
-    then();
-  }, tears);
-  setTimeout(() => {
-    dark.classList.add('gone');
-    setTimeout(() => { dark.remove(); handsOff(false); }, 700);
-  }, tears + (quick ? 300 : 1400));
-}
-
-/**
- * Back on the title, he admits it: his hand comes up, he types, and he gives the player a crown of his: Player Two.
- * `done` runs once he has gone, for the banners.
- */
-export function admit(title, done) {
-  const { hand, glass } = him(title);
-  const quick = calm() ? 0 : 1;
-  const lines = ['…okay.', 'you win.', 'you actually won.', 'i’m done messing with your game.', 'here. you earned this.'];
-  if (title.root.hidden) { done(); return; }
-  glass.place(innerWidth / 2, innerHeight * 0.42, clamp(innerWidth / 120, 2.4, 4), innerWidth * 0.84);
-  lines.forEach((line, k) => {
-    glass.type(line, 85 * quick).wait(1000);
-    if (k < lines.length - 1) glass.erase(34);
-  });
-  glass.fade(380);
-  const t = sayTime(lines, 85 * quick, 1000);
-  const art = stickerArt('playertwo');
-  const size = clamp(innerWidth / 300, 1.1, 1.6);
-  const [x, y] = [innerWidth / 2, innerHeight * 0.62];
-  const arm = shoulder(x);
-  setTimeout(() => {
-    if (title.root.hidden) return;
-    hand.set({ ...below(x, y, arm, 60 + 170 * UNIT * size), ...arm, s: size, orbit: 0, pose: 26, pin: PINCH, a: 0, sq: 0, lift: 1, alpha: 1, wave: 0, size: 90, carry: art, aim: art })
-      .to({ x, y }, 700, 'out')
-      .to({ y: y - 6 }, 500, 'inout').to({ y }, 500, 'inout');
-    sound.creak();
-  }, Math.max(0, t - 2600));
-  setTimeout(() => {
-    if (!title.root.hidden) {
-      hand.set({ carry: null, pose: frames(1, [0, 25], [150, 8]) }).to({ ...below(x, y, arm, 200) }, 520, 'in', 'hide');
-      title.fx.ring(x, y, 20, 140, { color: '#ffe14a', width: 12 });
-      title.fx.stars(x, y, 16, { power: 1.4, five: true });
-      sound.fanfare();
-    } else hand.stop();
-    done();
-  }, t + 400);
-}
-
-/** The title is his to play with only while it is in plain view: no sticker book, achievements, settings or anything else over it. */
-const titleFree = (title) => !title.root.hidden && !document.hidden && !coverOpen() && !sheetOpen() && !document.getElementById('handsoff');
-
-/**
- * After the end he only plays with the title's blocks: now and then his hand comes up, picks one off the top of the
- * pile and sets it down on another column. If anything opens over the title meanwhile, the hand is gone at once and
- * the block is where it was going.
- */
-export function titlePlay(title) {
-  clearTimeout(title.demoTimer);
-  if (!story().beaten || calm()) return;
-  const later = () => { title.demoTimer = setTimeout(() => titlePlay(title), rnd(7000, 12000)); };
-  title.demoTimer = setTimeout(() => {
-    if (title.root.hidden) return;
-    if (title.busy || !titleFree(title) || !title.blocks?.length || !title.size) { later(); return; }
-    const box = title.canvas.getBoundingClientRect();
-    const size = title.size / title.dpr;
-    const here = title.blocks.filter((b) => !b.gone && !b.held);
-    const cols = Math.max(0, ...here.map((o) => o.c)) + 1;
-    const tops = here.filter((b) => !here.some((o) => o.c === b.c && o.r < b.r));
-    const b = tops[Math.floor(rnd(0, tops.length))];
-    if (!b) { later(); return; }
-    const top = (c) => Math.min(title.rows, ...here.filter((o) => o.c === c && o !== b).map((o) => o.r));
-    const room = Array.from({ length: cols }, (_, c) => c).filter((c) => c !== b.c && top(c) > 0);
-    if (!room.length) { later(); return; }
-    const c2 = room[Math.floor(rnd(0, room.length))];
-    const r2 = top(c2) - 1;
-    const where = (c, r) => [box.left + (c + 0.5) * size, box.top + title.place({ c, r })[1] / title.dpr + size / 2];
-    const { hand } = him(title);
-    const art = blockArt(b.color, null, [[0, 0]], title.dpr);
-    const s = clamp(size / 32, 1, 1.6);
-    const [a, z] = [where(b.c, b.r), where(c2, r2)];
-    const arm = shoulder(a[0]);
-    const tall = size + 130 * UNIT * s;
-    hand.set({ ...below(a[0], a[1], arm, tall), ...arm, s, orbit: 0, pose: frames(1, [0, 1], [330, 2], [500, 3]), pin: GRIP, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, size, carry: null, aim: art })
-      .to({ x: a[0], y: a[1] }, 600, 'back');
-    const land = () => { Object.assign(b, { c: c2, r: r2, held: false, hop: performance.now() }); title.fx.wake(); };
-    // Something opened over the title: no hand over it, and the block goes straight to its new spot.
-    const quit = () => {
-      clearInterval(watch);
-      clearTimeout(grab);
-      clearTimeout(drop);
-      if (b.held) land();
-      hand.stop();
-    };
-    const watch = setInterval(() => { if (!titleFree(title)) quit(); }, 60);
-    const grab = setTimeout(() => {
-      b.held = true;
-      hand.set({ carry: art, pose: frames(1, [0, 4], [90, z[0] >= a[0] ? 5 : 6]) }).to({ sq: 0.1 }, 90, 'out').to({ sq: 0, lift: 1 }, 80, 'out')
-        .to({ x: z[0], y: z[1] }, 520, 'inout').to({ lift: 0, sq: 0.08, pose: 4 }, 110, 'in');
-      sound.pick();
-    }, 620);
-    const drop = setTimeout(() => {
-      land();
-      hand.set({ carry: null, pose: frames(1, [0, 7], [110, 8]) }).to({ sq: -0.04 }, 110, 'out').to({ sq: 0 }, 110, 'inout')
-        .to({ ...below(z[0], z[1], arm, tall) }, 470, 'in', 'hide');
-      sound.place(1);
-      setTimeout(() => clearInterval(watch), 720); // keep watching until the hand is out of sight
-    }, 620 + 900);
-    later();
-  }, rnd(2500, 5000));
-}
-
-/** A few words of his on the title screen, `wait` ms from now. */
-export function titleSay(title, lines, wait = 0) {
-  const { glass } = him(title);
-  const quick = calm() ? 0 : 1;
-  setTimeout(() => {
-    if (title.root.hidden) return;
-    glass.place(innerWidth / 2, innerHeight * 0.42, clamp(innerWidth / 120, 2.4, 4), innerWidth * 0.84);
-    lines.forEach((line, k) => {
-      glass.type(line, 85 * quick).wait(1100);
-      if (k < lines.length - 1) glass.erase(34);
-    });
-    glass.fade(380);
-  }, wait);
-}
-
-// ================================================================ the boss screen of his fight
-
-/**
- * The boss screen of his fight. The first time, the map's champion starts to speak and is cut off, with its music, and
- * a fist knocks on the glass twice, then opens. After that he needs no introduction: once the champion has landed, his
- * hand comes up. Either way it takes hold of the champion's sticker and pulls it away. Its name and moves scramble, and
- * only then can the level start.
- */
-export function takeover(app, cover) {
-  him(app.play); // his hand is fetched by the time it is needed
-  const king = $('.boss', cover);
-  $('[data-do="go"]', cover).classList.add('wait');
-  // It starts once the champion has landed: when its fall ends on the screen, which can be late on a slow phone. A hand
-  // that comes too early finds it still high above.
-  let begun = false;
-  const begin = () => {
-    if (begun || !king.isConnected || cover.hidden) return;
-    begun = true;
-    takeAway(app, cover);
-  };
-  if (!calm()) king.addEventListener('animationend', (e) => { if (e.target === king && e.animationName === 'drop') begin(); });
-  // Should it never land, it is put in its place: without this scene there is no button to go on.
-  setTimeout(() => { if (!begun) king.style.animation = 'none'; begin(); }, calm() ? 900 : 4000);
-}
-
-function takeAway(app, cover) {
-  const { hand } = him(app.play);
-  const again = story().met > 0;
-  const go = $('[data-do="go"]', cover);
-  const king = $('.boss', cover);
-  const bubble = $('.speech', cover);
-  // Everything waits on timers: none of it happens once this screen is gone.
-  const live = () => king.isConnected && !cover.hidden;
-  const later = (ms, fn) => setTimeout(() => { if (live()) fn(); }, ms);
-  const quick = calm();
-  let t = 130;
-  const words = CHAMP[app.run?.boss.id]?.cut || 'Bow before the Bl';
-  let scratched = false;
-  const scratch = () => { if (!scratched) { scratched = true; music.cut(); music.ready('demo'); } }; // and his own song is fetched
-  if (!again && bubble && !quick) {
-    // "Bow before the Bl—", and the words go back where they came from. So does the music.
-    bubble.textContent = '';
-    later(t, () => bubble.classList.add('on'));
-    for (let k = 1; k <= words.length; k++) later(t + 80 + k * 45, () => { bubble.textContent = words.slice(0, k); if (k % 4 === 1) sound.babble(1); });
-    t += 80 + words.length * 45 + 60;
-    later(t, () => { bubble.textContent = `${words}—`; scratch(); });
-    t += 560;
-    for (let k = words.length; k >= 0; k--) later(t + (words.length - k) * 28, () => { bubble.textContent = words.slice(0, k); });
-    t += words.length * 28 + 160;
-    later(t, () => bubble.classList.remove('on'));
-    t += 320;
-  } else {
-    bubble?.remove();
-    t = again ? 80 : 230;
-  }
-  // The hand is placed all along by where it will hold the champion: in its lower half.
-  const size = clamp(innerWidth / 300, 1.1, 1.6);
-  const k = UNIT * size;
-  const still = { s: size, orbit: 0, pin: GRAB, a: 0, sq: 0, lift: 0, alpha: 1, wave: 0, carry: null, aim: null };
-  const holdAt = () => { const [x, y] = seat(king); return [x, y + king.offsetHeight * 0.18]; };
-  if (!again) {
-    // His fist comes up from below in front of the champion and knocks on the glass twice: its knuckles are a little
-    // off where it holds things.
-    if (!quick) {
-      later(t - 460, () => {
-        const [x, y] = seat(king);
-        const arm = shoulder(x);
-        const [kx, ky] = [x - (KNOCK[0] - GRAB[0]) * k, y + 24 - (KNOCK[1] - GRAB[1]) * k];
-        const poses = [[0, 31], [460, 32], [540, 31], [840, 32], [920, 31], [1240, 21], [1640, 22], [1740, 23], [1960, 24]];
-        hand.set({ ...still, ...below(kx, ky, arm, 140 * k), ...arm, pose: poses })
-          .to({ x: kx, y: ky + 26 }, 420, 'out')
-          .to({ y: ky }, 40, 'in')
-          .to({ y: ky + 26 }, 240, 'out')
-          .to({ y: ky + 26 }, 100)
-          .to({ y: ky }, 40, 'in')
-          .to({ y: ky + 34 }, 320, 'out');
-        sound.creak();
-      });
-    }
-    for (const n of [0, 1]) {
-      later(t + n * 380, () => {
-        scratch();
-        sound.knock();
-        buzz.go(40);
-        if (quick) return;
-        move(cover, [{ transform: 'none' }, { transform: 'translate(2px, 3px) scale(1.006)' }, { transform: 'translate(-2px, -1px)' }, { transform: 'none' }], { duration: 180, easing: 'ease-out' });
-        const [x, y] = seat(king);
-        app.fx.ring(x, y + 30, 30, 170, { width: 6, color: 'rgba(225, 230, 245, .55)', life: 0.5 });
-      });
-    }
-    // Then it opens wide and reaches for the champion.
-    if (!quick) later(t + 760, () => { const [x, y] = holdAt(); hand.to({ x, y }, 520, 'inout'); });
-    t += quick ? 940 : 1280;
-  } else if (!quick) {
-    // An open hand comes straight up to the champion.
-    later(t, () => {
-      const [x, y] = holdAt();
-      const arm = shoulder(x);
-      hand.set({ ...still, ...below(x, y, arm, 170 * k), ...arm, pose: [[0, 21], [330, 22], [540, 23], [760, 24]] }).to({ x, y }, 520, 'out');
-      sound.creak();
-    });
-    t += 540;
-  }
-  if (!quick) {
-    // It takes hold, and pulls the champion down out of sight.
-    let off = [0, 0]; // how far it was from its place as it was taken: it bobs up and down
-    later(t, () => {
-      scratch();
-      hand.to({ sq: 0.1 }, 100, 'out').to({ sq: 0 }, 80, 'out');
-      sound.pick();
-      buzz.go(20);
-      const was = middle(king);
-      king.style.animation = 'none';
-      const now = middle(king);
-      off = [was[0] - now[0], was[1] - now[1]];
-      king.style.translate = `${off[0]}px ${off[1]}px`;
-      king.style.zIndex = '3'; // dragged down in front of his name and his tricks, still under the hand
-    });
-    later(t + 220, () => {
-      const [x, y] = holdAt();
-      hand.to(below(x, y, shoulder(x), king.offsetHeight * 0.6), 720, 'in', 'hide');
-      const tilt0 = hand.mem.tilt || 0;
-      // It goes where the hand is right now, not where the hand was last drawn: at this speed, that is a long way behind.
-      const follow = () => {
-        const at = hand.at();
-        if (!at || !live()) return;
-        king.style.translate = `${off[0] + at.x - x}px ${off[1] + at.y - y}px`;
-        king.style.rotate = `${((hand.mem.tilt || 0) - tilt0) * 57}deg`;
-        requestAnimationFrame(follow);
-      };
-      follow();
-    });
-    t += 980;
-  }
-  // His name and his tricks fall apart.
-  later(t, () => {
-    scratch();
-    king.style.visibility = 'hidden';
-    sound.fuzz();
-    buzz.go([20, 30, 20]);
-    scramble($('.bossname', cover), '???', 560);
-    scramble($('.tricks', cover), '???', 560);
-    scramble($('.lvlname', cover), 'Level ???', 560);
-    if (quick) return;
-    move(cover, [{ filter: 'none' }, { filter: 'grayscale(1) contrast(1.3)', offset: 0.15 }, { filter: 'grayscale(.6)', offset: 0.5 }, { filter: 'none' }], { duration: 520 });
-  });
-  t += 820;
-  later(t, () => {
-    go.classList.remove('wait');
-    if (!quick) move(go, [{ transform: 'scale(0)' }, { transform: 'none' }], { duration: 380 });
-  });
-}
-
-/** Letters that churn for a moment, then settle on `to`. */
-export function scramble(node, to, ms) {
-  if (!node) return;
-  const from = node.textContent;
-  const junk = '#%&?@*/<>=+';
-  const t0 = performance.now();
-  const step = () => {
-    if (!node.isConnected) return;
-    const p = (performance.now() - t0) / ms;
-    if (p >= 1 || calm()) { node.textContent = to; return; }
-    const length = Math.round(from.length + (to.length - from.length) * p);
-    node.textContent = Array.from({ length }, (_, k) => (Math.random() < p * 0.8 && to[k] ? to[k] : junk[Math.floor(Math.random() * junk.length)])).join('');
-    requestAnimationFrame(step);
-  };
-  step();
-}
-
-// ================================================================ the title screen
-
-/** After he is first beaten, his handprint stays on the title screen's glass, faintly. */
-export function titleMark(root) {
-  let mark = $('.smudge', root);
-  if (!story().won) { mark?.remove(); return; }
-  if (mark) return;
-  const dpr = Math.min(3, window.devicePixelRatio || 1);
-  const size = 150;
-  mark = document.createElement('canvas');
-  mark.className = 'smudge';
-  mark.setAttribute('aria-hidden', 'true');
-  mark.width = mark.height = Math.round(size * dpr);
-  root.append(mark);
-  // The print is made from the painted hand, so it waits for that picture.
-  handReady(13).then(() => {
-    const g = mark.getContext('2d');
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.clearRect(0, 0, size, size);
-    paintPrint(g, size / 2, size / 2, size * 0.76, -0.32, 1, 7);
-  });
-}
-
-// ================================================================ the sticker book
-
-/** The page torn out of the book once he has been beaten, with what happened, and a smudge. `force`: show it anyway. */
-export function tornPage(force = false) {
-  const s = story();
-  if (!s.won && !force) return '';
-  const when = s.first || today();
-  const where = MAP[s.map]?.name || 'Classic';
-  const last = levelName(LAST_STAGE, 2);
-  return `<h3>???</h3><div class="ripped" data-log="${where.toUpperCase()} · GOLD TOKEN · ${last} · ${when}"><canvas class="smear" aria-hidden="true"></canvas>
-    <p class="note">${last}. The lights went out. Two knocks. Someone else played.</p><p class="log" aria-label="${where}, Gold Token, ${last}, ${when}"></p></div>`;
-}
-
-/** Draws the page's smudge and its log line, once the page is on the screen. */
-export function fillPage(root) {
-  const page = $('.ripped', root);
-  if (!page) return;
-  // The log line in pixel letters, a size smaller where it would not fit across the page on a narrow phone.
-  const css = getComputedStyle(page);
-  const room = page.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
-  const step = 1 / Math.min(3, window.devicePixelRatio || 1);
-  let px = 1.6;
-  let line = pixelCanvas(page.dataset.log, px, '#4c5270');
-  while (parseFloat(line.style.width) > room && px - step >= step) {
-    px -= step;
-    line = pixelCanvas(page.dataset.log, px, '#4c5270');
-  }
-  $('.log', page).append(line);
-  const paper = new Image();
-  paper.src = 'img/scenery/tornpage.webp';
-  const draw = () => {
-    const smear = $('.smear', page);
-    const dpr = Math.min(3, window.devicePixelRatio || 1);
-    const [w, h] = [page.clientWidth, page.clientHeight];
-    smear.width = Math.round(w * dpr);
-    smear.height = Math.round(h * dpr);
-    const g = smear.getContext('2d');
-    g.scale(dpr, dpr);
-    if (paper.naturalWidth) {
-      paintPaper(g, paper, w, h, $('.note', page));
-      page.classList.add('painted');
-      g.globalCompositeOperation = 'source-atop'; // the fog only on the paper, not past its torn edges
-    }
-    paintPrint(g, w * 0.78, h * 0.42, Math.min(w, h) * 1.05, 0.4, 0.42, 3);
-  };
-  // The painted page once it, the letters and the palm have loaded; the plain one if the picture cannot be had.
-  Promise.all([paper.decode(), document.fonts?.ready, handReady(13)]).then(draw, draw);
-}
-
-// The torn page (img/scenery/tornpage.webp, 1400 × 326): its torn top and bottom keep their shape, and the
-// paper between them stretches to fit the words. The picture's own ruled lines are left out of the stretch and
-// drawn again, the same blue, under the lines of writing.
-const PAGE = { w: 1400, top: 58, bottom: 265, h: 326, paper: [47, 279], clean: [96, 104], edge: 14 };
-function paintPaper(g, img, w, h, note) {
-  const k = w / PAGE.w;
-  const [top, bottom] = [PAGE.top * k, (PAGE.h - PAGE.bottom) * k];
-  g.drawImage(img, 0, 0, PAGE.w, PAGE.top, 0, 0, w, top);
-  g.drawImage(img, 0, PAGE.clean[0], PAGE.w, PAGE.clean[1] - PAGE.clean[0], 0, top, w, h - top - bottom);
-  g.drawImage(img, 0, PAGE.bottom, PAGE.w, PAGE.h - PAGE.bottom, 0, h - bottom, w, bottom);
-  // A rule a little under each line of writing, and on down the page at the same spacing.
-  const style = getComputedStyle(note);
-  const step = parseFloat(style.lineHeight) || 23;
-  g.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-  const m = g.measureText('Hg');
-  const [up, down] = [m.fontBoundingBoxAscent ?? 15, m.fontBoundingBoxDescent ?? 4];
-  const first = note.offsetTop + (step - up - down) / 2 + up + 2.5;
-  const [from, to] = [PAGE.paper[0] * k + 5, h - (PAGE.h - PAGE.paper[1]) * k - 5];
-  g.fillStyle = 'rgba(132, 156, 222, .7)';
-  for (let y = first - Math.floor((first - from) / step) * step; y < to; y += step) g.fillRect(PAGE.edge * k, Math.round(y), w - 2 * PAGE.edge * k, 1);
-}
-
-/** Everything he left in the records, gone: for the test panel. */
-export function forget() {
-  delete meta.story; // his game and its ending go too
-  delete meta.feats?.knock;
-  delete meta.feats?.playerone;
-  meta.fresh = (meta.fresh || []).filter((id) => id !== 'knock' && id !== 'playerone');
-  saveMeta();
 }

@@ -121,7 +121,7 @@ export const sound = {
     if (kind === 'times') { kick(0.28); bell(note(step + 3), { v: 0.14 }); bell(note(step + 5), { wait: 0.055, v: 0.14, decay: 0.34 }); hiss({ f: 1800, to: 6400, q: 0.8, attack: 0.03, decay: 0.14, v: 0.06 }); } else if (kind === 'coin') this.coin();
     else if (kind === 'points') { bell(note(step), { v: 0.15 }); bloop(note(step, 261.6), { v: 0.1 }); } else { bell(note(step + 2), { v: 0.14 }); tone({ f: note(step + 2, 261.6), decay: 0.12, v: 0.06, type: 'square' }); }
   },
-  /** Points and Boost smash together. power: the share of the goal it was worth. */
+  /** Points land in the bar. power: the share of it they fill. */
   slam(power = 1) {
     const p = Math.min(1, power);
     kick(0.6 + p * 0.3); clap(0.24 + p * 0.2);
@@ -141,8 +141,6 @@ export const sound = {
   deal() { for (let i = 0; i < 3; i++) bloop(420 + i * 130, { wait: i * 0.07, v: 0.15 }); },
   swap() { hiss({ f: 900, to: 3600, q: 1, decay: 0.14, v: 0.16 }); bloop(540, { wait: 0.1, v: 0.18 }); },
   grow() { tone({ f: 300, to: 820, decay: 0.12, v: 0.12 }); bloop(900, { wait: 0.1, v: 0.1 }); },
-  /** A lid slamming shut on a block. */
-  chomp() { kick(0.5); tone({ f: 300, to: 90, decay: 0.12, v: 0.2, type: 'square' }); hiss({ f: 2400, q: 1.8, wait: 0.02, decay: 0.05, v: 0.3 }); },
   splat() { tone({ f: 420, to: 120, decay: 0.16, v: 0.24 }); hiss({ type: 'lowpass', f: 900, to: 240, decay: 0.14, v: 0.22 }); },
   deny() { tone({ f: 190, decay: 0.09, v: 0.12, type: 'square' }); tone({ f: 150, wait: 0.1, decay: 0.14, v: 0.12, type: 'square' }); },
   land() { kick(0.28); bloop(330, { v: 0.14 }); },
@@ -226,7 +224,7 @@ export const sound = {
   /** Little teeth. */
   chomp(n = 2) { for (let i = 0; i < n; i++) { hiss({ type: 'lowpass', f: 2400, to: 400, wait: i * 0.14, decay: 0.05, v: 0.3 }); tone({ f: 500, to: 260, wait: i * 0.14, decay: 0.06, v: 0.1, type: 'triangle' }); } },
   /** A little door slams. */
-  slam() { kick(0.5); hiss({ type: 'lowpass', f: 1400, to: 200, decay: 0.12, v: 0.35 }); tone({ f: 1900, wait: 0.06, decay: 0.05, v: 0.05, type: 'square' }); },
+  door() { kick(0.5); hiss({ type: 'lowpass', f: 1400, to: 200, decay: 0.12, v: 0.35 }); tone({ f: 1900, wait: 0.06, decay: 0.05, v: 0.05, type: 'square' }); },
   /** A heartbeat. */
   heart() { kick(0.32); kick(0.24, 0.16); },
   /** A car horn. */
@@ -245,6 +243,40 @@ export const sound = {
   reel(n = 12) { for (let i = 0; i < n; i++) hiss({ f: 3600, q: 5, wait: i * (0.04 + i * 0.004), decay: 0.015, v: 0.16 }); bell(1568, { wait: n * 0.06, v: 0.12 }); },
   /** Coins taken away. */
   cash() { [2093, 1760, 1568, 1318].forEach((f, i) => bell(f, { wait: i * 0.07, v: 0.08, decay: 0.12 })); },
+  // Marks, stones, hearts and bars.
+  /** Marks appear: watch out. */
+  mark() { for (const [wait, f] of [[0, 880], [0.13, 698]]) { tone({ f, wait, decay: 0.12, v: 0.09, type: 'square' }); bell(f, { wait, v: 0.07, decay: 0.14 }); } },
+  /** A mark is covered in time. */
+  cover() { bell(1318, { v: 0.12, decay: 0.12 }); bell(1760, { wait: 0.06, v: 0.14, decay: 0.3 }); },
+  /** Something big is thrown. */
+  throw() { hiss({ f: 500, to: 2600, q: 0.8, attack: 0.05, decay: 0.2, v: 0.2 }); tone({ f: 240, to: 520, glide: 0.18, decay: 0.2, v: 0.07, type: 'triangle' }); },
+  /** A stone lands. */
+  stone(k = 0) { kick(0.5); tone({ f: 128 - k * 6, to: 74, glide: 0.07, decay: 0.12, v: 0.24, type: 'triangle' }); hiss({ type: 'lowpass', f: 1500, to: 260, q: 0.6, decay: 0.12, v: 0.3 }); },
+  /** A tough stone cracks. */
+  crack() { hiss({ f: 3000, q: 2.4, decay: 0.03, v: 0.4 }); hiss({ f: 1700, q: 1.6, wait: 0.035, decay: 0.06, v: 0.3 }); tone({ f: 300, to: 140, decay: 0.07, v: 0.12, type: 'square' }); },
+  /** Stones go to pieces. */
+  shatter(n = 1) {
+    kick(0.45); hiss({ f: 1400, to: 380, q: 0.6, decay: 0.24, v: 0.34 });
+    for (let i = 0; i < 4 + Math.min(n, 6); i++) hiss({ f: 1200 + Math.random() * 2600, q: 3, wait: 0.03 + i * 0.032 + Math.random() * 0.02, decay: 0.028, v: 0.16 });
+  },
+  /** A stone bounces off a block. */
+  shield(k = 0) { tone({ f: 1046 + k * 120, decay: 0.24, v: 0.09, type: 'triangle' }); tone({ f: 1572 + k * 180, decay: 0.16, v: 0.06 }); hiss({ type: 'highpass', f: 4200, decay: 0.05, v: 0.2 }); },
+  /** Points hit a boss. */
+  punch(p = 0.3) { kick(0.6 + Math.min(0.3, p)); hiss({ f: 900 + p * 900, to: 260, q: 0.6, decay: 0.1 + p * 0.1, v: 0.36 }); tone({ f: 260 + p * 160, to: 90, glide: 0.08, decay: 0.12, v: 0.18, type: 'square' }); },
+  /** A bar breaks. */
+  bar() {
+    kick(0.8); clap(0.34); hiss({ type: 'highpass', f: 2600, decay: 0.32, v: 0.24 });
+    for (let i = 0; i < 9; i++) tone({ f: 1900 + Math.random() * 2600, wait: 0.02 + i * 0.03, decay: 0.09, v: 0.035, type: 'triangle' });
+    chord([0, 2, 4, 7], { wait: 0.16, v: 0.1, gap: 0.05, decay: 0.55, base: 392 });
+  },
+  /** A heart is lost. */
+  ouch() {
+    kick(0.95); hiss({ type: 'lowpass', f: 1500, to: 150, q: 0.5, decay: 0.5, v: 0.44 });
+    [[0, 392], [0.12, 330], [0.25, 262]].forEach(([wait, f]) => tone({ f, to: f * 0.94, wait: 0.12 + wait, decay: 0.22, v: 0.12, type: 'square' }));
+    for (let i = 0; i < 6; i++) hiss({ f: 2600 + Math.random() * 2400, q: 4, wait: 0.03 + i * 0.03, decay: 0.03, v: 0.13 });
+  },
+  /** A heart comes back. */
+  heal() { [0, 2, 4, 5, 7].forEach((n, i) => bell(note(n + 5), { wait: i * 0.07, v: 0.13, decay: 0.34 })); kick(0.35, 0.3); },
   /** A champion gets angry. */
   rage() { tone({ f: 120, to: 62, glide: 0.6, attack: 0.03, decay: 0.7, v: 0.16, type: 'sawtooth' }); hiss({ type: 'lowpass', f: 500, to: 2200, attack: 0.1, decay: 0.6, v: 0.25 }); kick(0.7); kick(0.5, 0.3); },
 };

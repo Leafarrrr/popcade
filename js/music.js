@@ -297,6 +297,12 @@ for (const theme of Object.values(THEMES)) {
   }
   if (theme.rageDrums) theme.rageDrums = Object.fromEntries(Object.entries(theme.rageDrums).map(([k, v]) => [k, [...v]]));
 }
+/** The bosses on the way to a champion have no song: the band plays for them, in a mood that suits each. */
+const BAND = {
+  king: ['taxman', 'judge'], rivet: ['blockhead', 'giant'], mouse: ['thief', 'peekaboo', 'snatcher'], sweetheart: ['leaky'],
+  stoplight: ['speedy', 'dizzy'], twins: ['double', 'frame'], mochi: ['sticky', 'slimeball', 'pooper'], bandit: ['bigshot', 'lock'],
+};
+for (const [theme, bosses] of Object.entries(BAND)) for (const id of bosses) THEMES[id] = THEMES[theme];
 /** For the tests: every theme's parts, read. */
 export const themes = THEMES;
 

@@ -1,4 +1,4 @@
-// Paints the blocks, the logo and other canvas art.
+// Paints the blocks, the stones and the board.
 import { SHAPES } from './shapes.js';
 
 export const INK = '#14184a';
@@ -12,29 +12,31 @@ export const PAINT = [
   { name: 'purple', hi: '#e9c2ff', lite: '#c784ff', base: '#a34ffc', dark: '#7727d6', deep: '#4e1396' },
 ];
 export const GREY = { name: 'grey', hi: '#eef1f8', lite: '#c9d0e0', base: '#a7b1c7', dark: '#7a86a1', deep: '#4b5570' };
-// The squares the champions put on the board, each in colors of its own. None of them scores.
+// The stones: the plain one is grey, and a tough one takes two hits. Some bosses bring stones of their own.
 const TONES = {
+  iron: { hi: '#c3cbe0', lite: '#8f9ab8', base: '#6b7694', dark: '#4a5471', deep: '#2a3150' },
   knight: { hi: '#ffffff', lite: '#e8eef9', base: '#bcc8de', dark: '#8794b3', deep: '#4f5a7a' },
-  cement: { hi: '#efece6', lite: '#d3cec4', base: '#ada79b', dark: '#878175', deep: '#57524a' },
+  girder: { hi: '#ffc6ab', lite: '#ff9469', base: '#f2592e', dark: '#c23a1a', deep: '#741d0c' },
   sugar: { hi: '#ffffff', lite: '#ffffff', base: '#f1f2fc', dark: '#c9cce6', deep: '#8e93bf' },
   candy: { hi: '#ffe3f0', lite: '#ffbadb', base: '#ff8cc1', dark: '#ec4f98', deep: '#a8216a' },
   cone: { hi: '#ffd9a6', lite: '#ffab52', base: '#ff7d1f', dark: '#e0560a', deep: '#8f3104' },
   fort: { hi: '#ffcfc6', lite: '#ff9389', base: '#ec564e', dark: '#b8302f', deep: '#6e1a22' },
   fur: { hi: '#fffdf6', lite: '#fff3df', base: '#f8e2c2', dark: '#e2bf92', deep: '#a8805a' },
   lead: { hi: '#ccd1dd', lite: '#969db1', base: '#70778c', dark: '#4c5266', deep: '#2b2f3e' },
-  concrete: { hi: '#e6e9ef', lite: '#c7ccd6', base: '#a5abb8', dark: '#7f8697', deep: '#4f5566' },
-  girder: { hi: '#ffc6ab', lite: '#ff9469', base: '#f2592e', dark: '#c23a1a', deep: '#741d0c' },
-  tear: { hi: '#ffffff', lite: '#dcf6ff', base: '#ace6ff', dark: '#6cc6f0', deep: '#2f8cc0' },
-  crumb: { hi: '#ffe9be', lite: '#f7c880', base: '#e2a354', dark: '#b97a30', deep: '#7a4a18' },
-  // A crown of yours he has set on the board.
+  gold: { hi: '#fffbd0', lite: '#ffe77a', base: '#ffc93c', dark: '#e39a16', deep: '#8f5606' },
+  bill: { hi: '#ffffff', lite: '#fcfdf4', base: '#eef3df', dark: '#c3cfa9', deep: '#6f7d57' },
+  // Not on the board: what flies off a Slimeball and off the cat.
+  slime: { hi: '#f0ffb0', lite: '#d8ff5c', base: '#a8e02e', dark: '#7cb812', deep: '#4c7a00' },
+  cat: { hi: '#fffdf6', lite: '#fff3df', base: '#f8e2c2', dark: '#e2bf92', deep: '#a8805a' },
+  // Not a stone: a square of a new floor. It counts for a line, it only has no color.
+  floor: { hi: '#e6e9ef', lite: '#c7ccd6', base: '#a5abb8', dark: '#7f8697', deep: '#4f5566' },
+  // Nor are these: a crown of yours that was put on the board, and a square of Player 2.
   gilt: { hi: '#fff8cc', lite: '#ffe47a', base: '#ffc83a', dark: '#e09514', deep: '#8f5606' },
+  rival: { hi: '#8f9ac4', lite: '#56608f', base: '#3b446f', dark: '#272f55', deep: '#10142f' },
 };
 export const paintOf = (c) => PAINT[c] || TONES[c] || GREY;
 
-/**
- * The painted pictures that canvases draw: the coin, and a few words and signs that fly over the board.
- * The board and the blocks are drawn in code. Until a picture is here, a drawn look stands in for it.
- */
+/** The painted pictures that canvases draw. Until one is here, a drawn look stands in for it. */
 export const PIC = {};
 const loadPic = ([name, file]) => new Promise((done) => {
   const img = new Image();
@@ -44,24 +46,36 @@ const loadPic = ([name, file]) => new Promise((done) => {
 });
 /** The start waits for the coin. The rest are not needed before the first move. */
 export const picsReady = loadPic(['coin', 'icons/coin']);
-picsReady.then(() => Promise.all(Object.entries({ trayplus: 'icons/trayplus', sweep: 'titles/sweep', combo: 'titles/combo' }).map(loadPic)));
+picsReady.then(() => Promise.all(Object.entries({ combo: 'titles/combo', sweep: 'titles/sweep' }).map(loadPic)));
 
-/**
- * The champions' painted props (img/props, sheets 63 and 64): guards, a cage, a cat asleep… And the parts of the
- * Trash Monster (sheet 75), so it can chew. They start loading after the coin, so they are there by the first fight.
- */
-const PROPS = 'ball boots cage car chute coffee cone door guard heart hook light march monstercan monsterfront monsterlid mouse nap oneway paw reel splatblue splatred stretch swipe sword valentine';
-const props = {};
-/** A prop's picture once it has loaded. Null until then, and the old drawing stands in for it. */
-export function prop(id) {
-  let img = props[id];
+const pictures = {};
+/** A painted picture once it has loaded. Null until then, and a drawn look stands in for it. */
+export function picture(file) {
+  let img = pictures[file];
   if (!img) {
-    img = props[id] = new Image();
-    img.src = `img/props/${id}.webp`;
+    img = pictures[file] = new Image();
+    img.src = `img/${file}.webp`;
   }
   return img.complete && img.naturalWidth ? img : null;
 }
-picsReady.then(() => { for (const id of PROPS.split(' ')) prop(id); });
+/** What bosses throw, drive and wear. */
+export const prop = (id) => picture(`props/${id}`);
+
+/**
+ * Draws the prop `id` `h` tall, its point (ax, ay), in fractions of the picture, on (x, y); `flip` mirrors it.
+ * False while the picture is still loading.
+ */
+export function paintProp(g, id, x, y, h, ax = 0.5, ay = 0.5, flip = false) {
+  const img = id.includes('/') ? picture(id) : prop(id);
+  if (!img) return false;
+  const w = (h * img.naturalWidth) / img.naturalHeight;
+  g.save();
+  g.translate(x, y);
+  if (flip) g.scale(-1, 1);
+  g.drawImage(img, -ax * w, -ay * h, w, h);
+  g.restore();
+  return true;
+}
 
 // iPhones that stopped at iOS 15 can't draw rounded boxes by themselves.
 CanvasRenderingContext2D.prototype.roundRect ??= function roundRect(x, y, w, h, radius) {
@@ -119,14 +133,17 @@ export function burst(g, x, y, rx, ry, n = 14, deep = 0.78, turn = 0) {
 // ---------------------------------------------------------------- one square of a block
 
 const DOTS = [[0.24, 0.3, 0.09], [0.7, 0.22, 0.06], [0.78, 0.62, 0.1], [0.36, 0.72, 0.07], [0.55, 0.46, 0.05], [0.2, 0.56, 0.05], [0.6, 0.82, 0.06]];
-const TWINKLES = [[0.3, 0.28, 0.2, '#fff'], [0.72, 0.36, 0.15, '#fff6b0'], [0.48, 0.62, 0.22, '#fff'], [0.22, 0.72, 0.12, '#ffd1f3'], [0.78, 0.74, 0.16, '#fff'], [0.54, 0.16, 0.1, '#d6fbff']];
 
-function paintSquare(g, s, { c, g: effect, k, hp, s: skin }) {
-  if (k === 'slime') { paintSlime(g, s); return; }
-  if (k === 'stone') { if (TONES[skin]) paintSkin(g, s, skin, hp); else paintStone(g, s, hp); return; }
-  if (TONES[k]) { paintDead(g, s, k); return; }
 
-  const p = paintOf(k === 'crown' ? 'gilt' : c);
+function paintSquare(g, s, cell) {
+  if (cell.k === 'stone') { paintStone(g, s, cell.hp, cell.s); return; }
+  if (cell.s === 'floor') paintFloor(g, s); else paintTile(g, s, cell.k === 'crown' ? 'gilt' : cell.k === 'p2' ? 'rival' : cell.c);
+  if (cell.k === 'p2') paintCut(g, s);
+  if (cell.g) paintGum(g, s, cell.g);
+}
+
+function paintTile(g, s, c) {
+  const p = paintOf(c);
   const pad = s * 0.022;
   const w = s - pad * 2;
   const lip = s * 0.075;
@@ -135,49 +152,32 @@ function paintSquare(g, s, { c, g: effect, k, hp, s: skin }) {
   const b = s * 0.15;
   const [x0, y0, x1, y1] = [pad, pad, pad + w, pad + h];
 
-  g.fillStyle = effect === 'rainbow' ? '#4e1396' : p.deep;
+  g.fillStyle = p.deep;
   box(g, pad, pad, w, w, r); g.fill();
 
   g.save();
   box(g, x0, y0, w, h, r); g.clip();
 
   // Beveled sides: light from above.
-  if (effect === 'rainbow') {
-    const band = g.createLinearGradient(x0, y0, x1, y1);
-    [...PAINT.map((q) => q.base), PAINT[0].base].forEach((col, i, all) => band.addColorStop(i / (all.length - 1), col));
-    g.fillStyle = band; g.fillRect(0, 0, s, s);
-    g.fillStyle = 'rgba(255,255,255,.55)'; poly(g, [[x0, y0], [x1, y0], [x1 - b, y0 + b], [x0 + b, y0 + b]]); g.fill();
-    g.fillStyle = 'rgba(255,255,255,.22)'; poly(g, [[x0, y0], [x0 + b, y0 + b], [x0 + b, y1 - b], [x0, y1]]); g.fill();
-    g.fillStyle = 'rgba(40,0,80,.14)'; poly(g, [[x1, y0], [x1, y1], [x1 - b, y1 - b], [x1 - b, y0 + b]]); g.fill();
-    g.fillStyle = 'rgba(40,0,80,.3)'; poly(g, [[x0, y1], [x0 + b, y1 - b], [x1 - b, y1 - b], [x1, y1]]); g.fill();
-  } else {
-    g.fillStyle = p.base; g.fillRect(0, 0, s, s);
-    g.fillStyle = p.hi; poly(g, [[x0, y0], [x1, y0], [x1 - b, y0 + b], [x0 + b, y0 + b]]); g.fill();
-    g.fillStyle = p.lite; poly(g, [[x0, y0], [x0 + b, y0 + b], [x0 + b, y1 - b], [x0, y1]]); g.fill();
-    g.globalAlpha = 0.6; g.fillStyle = p.dark; poly(g, [[x1, y0], [x1, y1], [x1 - b, y1 - b], [x1 - b, y0 + b]]); g.fill();
-    g.globalAlpha = 1; g.fillStyle = p.dark; poly(g, [[x0, y1], [x0 + b, y1 - b], [x1 - b, y1 - b], [x1, y1]]); g.fill();
-  }
+  g.fillStyle = p.base; g.fillRect(0, 0, s, s);
+  g.fillStyle = p.hi; poly(g, [[x0, y0], [x1, y0], [x1 - b, y0 + b], [x0 + b, y0 + b]]); g.fill();
+  g.fillStyle = p.lite; poly(g, [[x0, y0], [x0 + b, y0 + b], [x0 + b, y1 - b], [x0, y1]]); g.fill();
+  g.globalAlpha = 0.6; g.fillStyle = p.dark; poly(g, [[x1, y0], [x1, y1], [x1 - b, y1 - b], [x1 - b, y0 + b]]); g.fill();
+  g.globalAlpha = 1; g.fillStyle = p.dark; poly(g, [[x0, y1], [x0 + b, y1 - b], [x1 - b, y1 - b], [x1, y1]]); g.fill();
 
   // The flat top, with a soft shine across it.
   const [fx, fy, fw, fh] = [x0 + b, y0 + b, w - b * 2, h - b * 2];
   g.save();
   box(g, fx, fy, fw, fh, r * 0.5); g.clip();
-  if (effect !== 'rainbow') { g.fillStyle = fade(g, fy, fy + fh, p.lite, p.base); g.fillRect(fx, fy, fw, fh); }
-  if (effect) paintEffect(g, effect, p, fx, fy, fw, fh);
-  g.globalAlpha = effect === 'zap' || effect === 'lucky' ? 0.14 : 0.26;
+  g.fillStyle = fade(g, fy, fy + fh, p.lite, p.base); g.fillRect(fx, fy, fw, fh);
+  g.globalAlpha = 0.26;
   g.fillStyle = '#fff';
   g.beginPath(); g.moveTo(fx, fy); g.lineTo(fx + fw, fy); g.lineTo(fx + fw, fy + fh * 0.16);
   g.quadraticCurveTo(fx + fw * 0.45, fy + fh * 0.22, fx, fy + fh * 0.74); g.closePath(); g.fill();
   g.restore();
 
-  if (effect === 'glitter') for (const [x, y, z, col] of TWINKLES) { g.fillStyle = col; sparkle(g, x0 + x * w, y0 + y * h, z * s); }
-
-  // A shape for each color, for players who tell colors apart less easily. Effects with a picture of
-  // their own get a small one in the corner.
-  if (symbols && PAINT[c] && effect !== 'rainbow') {
-    const big = !effect || effect === 'glitter' || effect === 'jelly';
-    symbol(g, c, big ? fx + fw / 2 : fx + fw * 0.8, big ? fy + fh / 2 : fy + fh * 0.8, (big ? 0.27 : 0.15) * s, p.deep);
-  }
+  // A shape for each color, for players who tell colors apart less easily.
+  if (symbols && PAINT[c]) symbol(g, c, fx + fw / 2, fy + fh / 2, 0.27 * s, p.deep);
 
   // Wet highlight in the corner
   g.globalAlpha = 0.95;
@@ -185,6 +185,19 @@ function paintSquare(g, s, { c, g: effect, k, hp, s: skin }) {
   g.beginPath(); g.moveTo(x0 + s * 0.085, y0 + s * 0.25); g.quadraticCurveTo(x0 + s * 0.085, y0 + s * 0.085, x0 + s * 0.25, y0 + s * 0.085); g.stroke();
   g.beginPath(); g.moveTo(x0 + s * 0.37, y0 + s * 0.082); g.lineTo(x0 + s * 0.39, y0 + s * 0.082); g.stroke();
   g.restore();
+}
+
+const CUT = [
+  '.....#...##..##..#', '....##..#..#.##..#', '.....#..#..#....#.', '###..#..#..#...#..', '.....#..#..#..#...', '.....#..#..#.#..##', '....###..##..#..##',
+];
+/** What a square of Player 2 does to a pop, in the cabinet's letters: "-10%". */
+function paintCut(g, s) {
+  const px = s / 24.5;
+  const [x0, y0] = [s * 0.5 - px * 9, s * 0.46 - px * 3.5];
+  for (const [d, color] of [[0.8, '#10142f'], [0, '#ffb0ba']]) {
+    g.fillStyle = color;
+    CUT.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === '#') g.fillRect(x0 + (x + d) * px, y0 + (y + d) * px, px * 1.04, px * 1.04); }));
+  }
 }
 
 let symbols = false;
@@ -208,49 +221,20 @@ function symbol(g, c, x, y, r, edge) {
   g.strokeStyle = '#fff'; g.lineWidth = r * 0.3; g.stroke();
 }
 
-function paintEffect(g, effect, p, x, y, w, h) {
-  const cx = x + w / 2;
-  const cy = y + h / 2;
-  if (effect === 'gem') {
-    const rim = [[x, y], [cx, y], [x + w, y], [x + w, cy], [x + w, y + h], [cx, y + h], [x, y + h], [x, cy]];
-    const shade = [0.78, 0.5, 0.12, 0, 0.02, 0.1, 0.34, 0.62];
-    rim.forEach((a, i) => {
-      const q = rim[(i + 1) % 8];
-      poly(g, [a, q, [cx, cy]]);
-      g.fillStyle = i === 3 || i === 4 ? p.dark : p.base; g.fill();
-      g.globalAlpha = shade[i]; g.fillStyle = '#fff'; g.fill(); g.globalAlpha = 1;
-    });
-    const d = w * 0.27;
-    poly(g, [[cx, cy - d], [cx + d, cy], [cx, cy + d], [cx - d, cy]]);
-    g.fillStyle = p.hi; g.fill();
-    g.fillStyle = '#fff'; sparkle(g, x + w * 0.76, y + h * 0.22, w * 0.3);
-  } else if (effect === 'zap') {
-    g.fillStyle = fade(g, y, y + h, p.deep, p.dark); g.fillRect(x, y, w, h);
-    const pts = [[0.6, 0.02], [0.18, 0.58], [0.46, 0.58], [0.36, 0.98], [0.84, 0.38], [0.54, 0.38], [0.74, 0.02]].map(([a, b]) => [x + a * w, y + b * h]);
-    g.lineJoin = 'round';
-    poly(g, pts); g.strokeStyle = INK; g.lineWidth = w * 0.18; g.stroke();
-    g.fillStyle = fade(g, y, y + h, '#fffbd0', '#ffe03a'); g.fill();
-  } else if (effect === 'lucky') {
-    g.fillStyle = fade(g, y, y + h, p.dark, p.deep); g.fillRect(x, y, w, h);
-    g.beginPath(); g.arc(cx, cy + h * 0.03, w * 0.46, 0, 7); g.fillStyle = '#a85c00'; g.fill();
-    g.beginPath(); g.arc(cx, cy - h * 0.02, w * 0.45, 0, 7); g.fillStyle = fade(g, y, y + h, '#fff3a0', '#ffb800'); g.fill();
-    star(g, cx, cy, w * 0.32); g.lineJoin = 'round'; g.fillStyle = g.strokeStyle = '#e07b00'; g.lineWidth = w * 0.06; g.stroke(); g.fill();
-  } else if (effect === 'jelly') {
-    g.fillStyle = fade(g, y, y + h, 'rgba(255,255,255,.7)', 'rgba(255,255,255,.18)'); g.fillRect(x, y, w, h);
-    for (const [a, b, z] of DOTS) {
-      g.beginPath(); g.arc(x + a * w, y + b * h, z * w * 1.5, 0, 7);
-      g.fillStyle = 'rgba(255,255,255,.5)'; g.fill();
-      g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = w * 0.035; g.stroke();
-    }
-  }
-}
+export const heart = (g, x, y, r) => {
+  g.beginPath();
+  g.moveTo(x, y + r * 0.95);
+  g.bezierCurveTo(x - r * 1.35, y + r * 0.1, x - r * 0.95, y - r * 1.05, x, y - r * 0.38);
+  g.bezierCurveTo(x + r * 0.95, y - r * 1.05, x + r * 1.35, y + r * 0.1, x, y + r * 0.95);
+  g.closePath();
+};
 
 function eye(g, x, y, r) {
   g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
   g.fillStyle = INK; g.beginPath(); g.arc(x + r * 0.2, y + r * 0.22, r * 0.58, 0, 7); g.fill();
   g.fillStyle = '#fff'; g.beginPath(); g.arc(x + r * 0.02, y - r * 0.02, r * 0.2, 0, 7); g.fill();
 }
-
+/** One of Slimeball's little ones. */
 function paintSlime(g, s) {
   g.fillStyle = '#4c7a00'; box(g, s * 0.04, s * 0.1, s * 0.92, s * 0.87, s * 0.3); g.fill();
   g.fillStyle = fade(g, 0, s, '#d8ff5c', '#8ed11a'); box(g, s * 0.04, s * 0.05, s * 0.92, s * 0.84, s * 0.32); g.fill();
@@ -260,31 +244,18 @@ function paintSlime(g, s) {
   g.beginPath(); g.arc(s * 0.5, s * 0.6, s * 0.11, 0.2, Math.PI - 0.2); g.stroke();
 }
 
-function paintStone(g, s, hp) {
-  paintSquare(g, s, { c: -1 });
-  g.save();
-  box(g, s * 0.03, s * 0.03, s * 0.94, s * 0.87, s * 0.2); g.clip();
-  g.fillStyle = 'rgba(60,70,100,.28)';
-  for (const [x, y, z] of DOTS) { g.beginPath(); g.ellipse(x * s, y * s, z * s * 1.1, z * s * 0.8, 0.4, 0, 7); g.fill(); }
-  if (hp === 1) crack(g, s);
-  g.restore();
-}
-/** The crack a stone gets from its first clear. */
-function crack(g, s, color = '#333c57') {
-  g.strokeStyle = color; g.lineWidth = s * 0.055; g.lineJoin = 'round'; g.lineCap = 'round';
-  g.beginPath(); g.moveTo(s * 0.34, 0); g.lineTo(s * 0.48, s * 0.3); g.lineTo(s * 0.34, s * 0.52); g.lineTo(s * 0.62, s * 0.68); g.lineTo(s * 0.54, s); g.moveTo(s * 0.48, s * 0.3); g.lineTo(s * 0.74, s * 0.36); g.stroke();
-}
-
-export const heart = (g, x, y, r) => {
-  g.beginPath();
-  g.moveTo(x, y + r * 0.95);
-  g.bezierCurveTo(x - r * 1.35, y + r * 0.1, x - r * 0.95, y - r * 1.05, x, y - r * 0.38);
-  g.bezierCurveTo(x + r * 0.95, y - r * 1.05, x + r * 1.35, y + r * 0.1, x, y + r * 0.95);
-  g.closePath();
-};
-
-/** What sets each champion's stone apart, drawn over its colored square. */
+/** What sets each boss's stones apart, drawn over their colored squares. */
 const SKIN_ART = {
+  // Player Two's own: grey, with "2P" on it in the cabinet's letters.
+  p2(g, s) {
+    const px = s / 15.5;
+    const [x0, y0] = [s * 0.5 - px * 5.5, s * 0.455 - px * 3.5];
+    const rows = ['.###..####.', '#...#.#...#', '....#.#...#', '...#..####.', '..#...#....', '.#....#....', '#####.#....'];
+    for (const [d, color] of [[0.75, 'rgba(255,255,255,.7)'], [0, '#3b4159']]) {
+      g.fillStyle = color;
+      rows.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === '#') g.fillRect(x0 + x * px + d * px, y0 + y * px + d * px, px * 1.04, px * 1.04); }));
+    }
+  },
   // The King's knights: a visor, two rivets and a red plume.
   knight(g, s) {
     g.fillStyle = '#fb3b50';
@@ -295,13 +266,12 @@ const SKIN_ART = {
     g.fillStyle = '#ffffff';
     for (const x of [0.22, 0.78]) { g.beginPath(); g.arc(s * x, s * 0.66, s * 0.045, 0, 7); g.fill(); }
   },
-  // Rivet's cement: a trowel's swirl and a few pebbles.
-  cement(g, s) {
-    g.strokeStyle = 'rgba(90,84,72,.5)'; g.lineWidth = s * 0.05; g.lineCap = 'round';
-    g.beginPath(); g.arc(s * 0.5, s * 0.46, s * 0.22, 0.4, 4.6); g.stroke();
-    g.beginPath(); g.arc(s * 0.5, s * 0.46, s * 0.1, 3.4, 7.6); g.stroke();
-    g.fillStyle = 'rgba(90,84,72,.4)';
-    for (const [x, y, z] of [[0.2, 0.74, 0.04], [0.8, 0.24, 0.035], [0.74, 0.76, 0.045]]) { g.beginPath(); g.arc(s * x, s * y, s * z, 0, 7); g.fill(); }
+  // Rivet's girders: two flanges with bolts.
+  girder(g, s) {
+    g.fillStyle = 'rgba(116,29,12,.55)';
+    g.fillRect(0, s * 0.08, s, s * 0.12); g.fillRect(0, s * 0.68, s, s * 0.12);
+    g.fillStyle = '#ffd9c8';
+    for (const x of [0.2, 0.5, 0.8]) for (const y of [0.14, 0.74]) { g.beginPath(); g.arc(s * x, s * y, s * 0.04, 0, 7); g.fill(); }
   },
   // Sprinkles' sugar cubes: sparkling grains.
   sugar(g, s) {
@@ -349,52 +319,115 @@ const SKIN_ART = {
     g.fillStyle = '#8a91a6'; g.beginPath(); g.arc(s * 0.5, s * 0.44, s * 0.29, 0, 7); g.fill();
     star(g, s * 0.5, s * 0.45, s * 0.17); g.fillStyle = '#5c6378'; g.fill();
   },
+  // Big Shot's gold bars: the stamp of the mint, and a glint.
+  gold(g, s) {
+    g.strokeStyle = '#b87410'; g.lineWidth = s * 0.045; g.lineJoin = 'round';
+    box(g, s * 0.22, s * 0.24, s * 0.56, s * 0.42, s * 0.08); g.stroke();
+    star(g, s * 0.5, s * 0.46, s * 0.15); g.fillStyle = '#b87410'; g.fill();
+    g.fillStyle = '#ffffff'; sparkle(g, s * 0.76, s * 0.2, s * 0.13);
+  },
+  // Taxman's bills: a few lines nobody reads, and a red stamp.
+  bill(g, s) {
+    g.fillStyle = '#9fae83';
+    for (const [y, w] of [[0.2, 0.44], [0.34, 0.6], [0.48, 0.3]]) g.fillRect(s * 0.2, s * y, s * w, s * 0.055);
+    g.save(); g.translate(s * 0.64, s * 0.6); g.rotate(-0.3);
+    g.strokeStyle = g.fillStyle = '#e0283f'; g.lineWidth = s * 0.05;
+    g.beginPath(); g.arc(0, 0, s * 0.17, 0, 7); g.stroke();
+    g.font = `${s * 0.24}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('%', 0, s * 0.015);
+    g.restore();
+  },
 };
 
-/** A stone of a champion's own kind: a look of its own, and the same crack once it has been cleared. */
-function paintSkin(g, s, skin, hp) {
-  paintSquare(g, s, { c: skin });
+/** A square of a new floor: fresh concrete, with the ends of its steel. */
+function paintFloor(g, s) {
+  paintTile(g, s, 'floor');
   g.save();
   box(g, s * 0.03, s * 0.03, s * 0.94, s * 0.87, s * 0.2); g.clip();
-  SKIN_ART[skin]?.(g, s);
-  if (hp === 1) crack(g, s, skin === 'lead' || skin === 'fort' ? '#14184a' : '#333c57');
+  g.fillStyle = 'rgba(60,66,84,.3)';
+  for (const [x, y, z] of DOTS) { g.beginPath(); g.arc(x * s, y * s, z * s * 0.55, 0, 7); g.fill(); }
+  g.strokeStyle = '#9a5a2a'; g.lineWidth = s * 0.06; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(s * 0.3, s * 0.04); g.lineTo(s * 0.3, s * 0.2); g.moveTo(s * 0.7, s * 0.04); g.lineTo(s * 0.7, s * 0.2); g.stroke();
   g.restore();
 }
 
-/** The squares that score nothing and go when their line clears: concrete, girders, tears and crumbs. */
-const DEAD_ART = {
-  concrete(g, s) {
-    g.fillStyle = 'rgba(60,66,84,.3)';
-    for (const [x, y, z] of DOTS) { g.beginPath(); g.arc(x * s, y * s, z * s * 0.55, 0, 7); g.fill(); }
-    g.strokeStyle = '#9a5a2a'; g.lineWidth = s * 0.06; g.lineCap = 'round';
-    g.beginPath(); g.moveTo(s * 0.3, s * 0.04); g.lineTo(s * 0.3, s * 0.2); g.moveTo(s * 0.7, s * 0.04); g.lineTo(s * 0.7, s * 0.2); g.stroke();
-  },
-  girder(g, s) {
-    g.fillStyle = 'rgba(116,29,12,.55)';
-    g.fillRect(0, s * 0.08, s, s * 0.12); g.fillRect(0, s * 0.68, s, s * 0.12);
-    g.fillStyle = '#ffd9c8';
-    for (const x of [0.2, 0.5, 0.8]) for (const y of [0.14, 0.74]) { g.beginPath(); g.arc(s * x, s * y, s * 0.04, 0, 7); g.fill(); }
-  },
-  tear(g, s) {
-    g.beginPath(); g.moveTo(s * 0.5, s * 0.14);
-    g.bezierCurveTo(s * 0.62, s * 0.34, s * 0.76, s * 0.46, s * 0.76, s * 0.58);
-    g.arc(s * 0.5, s * 0.58, s * 0.26, 0, Math.PI);
-    g.bezierCurveTo(s * 0.24, s * 0.46, s * 0.38, s * 0.34, s * 0.5, s * 0.14);
-    g.fillStyle = '#ffffff'; g.fill();
-    g.strokeStyle = '#2f8cc0'; g.lineWidth = s * 0.04; g.stroke();
-    g.fillStyle = '#ace6ff'; g.beginPath(); g.arc(s * 0.44, s * 0.6, s * 0.08, 0, 7); g.fill();
-  },
-  crumb(g, s) {
-    g.fillStyle = '#6a3a14';
-    for (const [x, y, z] of [[0.3, 0.3, 0.07], [0.66, 0.24, 0.05], [0.56, 0.56, 0.08], [0.26, 0.68, 0.05], [0.76, 0.7, 0.06]]) { g.beginPath(); g.arc(s * x, s * y, s * z, 0, 7); g.fill(); }
-  },
-};
-function paintDead(g, s, k) {
-  paintSquare(g, s, { c: k });
+/** What sticks to a square: chewing gum, or one of Sweetheart's kisses. */
+export function paintGum(g, s, kind) {
+  g.save();
+  g.lineJoin = g.lineCap = 'round';
+  if (kind === 'kiss') {
+    const lips = () => {
+      g.beginPath();
+      g.moveTo(s * 0.13, s * 0.44);
+      g.bezierCurveTo(s * 0.24, s * 0.3, s * 0.36, s * 0.16, s * 0.5, s * 0.29);
+      g.bezierCurveTo(s * 0.64, s * 0.16, s * 0.76, s * 0.3, s * 0.87, s * 0.44);
+      g.bezierCurveTo(s * 0.74, s * 0.72, s * 0.26, s * 0.72, s * 0.13, s * 0.44);
+      g.closePath();
+    };
+    lips(); g.strokeStyle = '#ffffff'; g.lineWidth = s * 0.15; g.stroke();
+    lips(); g.fillStyle = '#e8125f'; g.fill();
+    g.fillStyle = '#7a0a37';
+    g.beginPath(); g.moveTo(s * 0.21, s * 0.44); g.quadraticCurveTo(s * 0.5, s * 0.36, s * 0.79, s * 0.44); g.quadraticCurveTo(s * 0.5, s * 0.55, s * 0.21, s * 0.44); g.fill();
+    g.strokeStyle = '#ff8fb8'; g.lineWidth = s * 0.05;
+    g.beginPath(); g.moveTo(s * 0.32, s * 0.3); g.lineTo(s * 0.4, s * 0.28); g.moveTo(s * 0.38, s * 0.6); g.lineTo(s * 0.56, s * 0.62); g.stroke();
+    g.restore();
+    return;
+  }
+  // A blob over the middle, with strings to the corners.
+  const blob = (grow) => {
+    g.beginPath();
+    const n = 10;
+    for (let k = 0; k <= n; k++) {
+      const a = (k / n) * Math.PI * 2;
+      const r = s * (k % 2 ? 0.27 : 0.4) + grow;
+      const [x, y] = [s * 0.5 + Math.cos(a) * r, s * 0.47 + Math.sin(a) * r * 0.94];
+      if (!k) { g.moveTo(x, y); continue; }
+      const b = ((k - 0.5) / n) * Math.PI * 2;
+      const q = s * 0.31 + grow;
+      g.quadraticCurveTo(s * 0.5 + Math.cos(b) * q, s * 0.47 + Math.sin(b) * q * 0.94, x, y);
+    }
+    g.closePath();
+  };
+  blob(s * 0.035); g.fillStyle = '#a3125f'; g.fill();
+  blob(0); g.fillStyle = fade(g, s * 0.1, s * 0.85, '#ffa3dc', '#ff52b4'); g.fill();
+  g.beginPath(); g.arc(s * 0.54, s * 0.44, s * 0.19, 0, 7); g.fillStyle = fade(g, s * 0.24, s * 0.64, '#ffd3ef', '#ff7cc9'); g.fill();
+  g.strokeStyle = 'rgba(163,18,95,.45)'; g.lineWidth = s * 0.03; g.stroke();
+  g.strokeStyle = '#ffffff'; g.lineWidth = s * 0.055;
+  g.beginPath(); g.arc(s * 0.54, s * 0.44, s * 0.12, 3.5, 4.5); g.stroke();
+  g.restore();
+}
+
+/**
+ * A stone: grey, or of its boss's own kind (`skin`). `hp` is only there for the ones that take more than one hit: a
+ * whole one has bolts or a gold rim, and a last hit away it is cracked.
+ */
+function paintStone(g, s, hp, skin) {
+  if (skin === 'slime') paintSlime(g, s); else paintTile(g, s, skin === 'cat' ? 'fur' : skin || (hp ? 'iron' : -1));
   g.save();
   box(g, s * 0.03, s * 0.03, s * 0.94, s * 0.87, s * 0.2); g.clip();
-  DEAD_ART[k](g, s);
+  if (skin) {
+    SKIN_ART[skin]?.(g, s);
+    if (hp > (skin === 'gold' ? 2 : 1)) { g.strokeStyle = skin === 'gold' ? '#ffffff' : '#ffc41c'; g.lineWidth = s * 0.075; box(g, s * 0.11, s * 0.1, s * 0.78, s * 0.72, s * 0.13); g.stroke(); }
+  } else {
+    g.fillStyle = hp ? 'rgba(20,26,58,.3)' : 'rgba(60,70,100,.28)';
+    for (const [x, y, z] of DOTS) { g.beginPath(); g.ellipse(x * s, y * s, z * s * 1.1, z * s * 0.8, 0.4, 0, 7); g.fill(); }
+    if (hp) {
+      for (const [x, y] of [[0.2, 0.19], [0.8, 0.19], [0.2, 0.72], [0.8, 0.72]]) {
+        g.fillStyle = '#2a3150'; g.beginPath(); g.arc(s * x, s * (y + 0.02), s * 0.09, 0, 7); g.fill();
+        g.fillStyle = '#dfe6f7'; g.beginPath(); g.arc(s * x, s * y, s * 0.075, 0, 7); g.fill();
+        g.fillStyle = '#ffffff'; g.beginPath(); g.arc(s * (x - 0.02), s * (y - 0.025), s * 0.028, 0, 7); g.fill();
+      }
+    }
+  }
+  if (hp === 1) crack(g, s);
   g.restore();
+}
+/** The crack a tough stone gets from its first hit. */
+function crack(g, s) {
+  g.lineJoin = g.lineCap = 'round';
+  for (const [color, wide] of [['rgba(255,255,255,.55)', 0.12], ['#14184a', 0.065]]) {
+    g.strokeStyle = color; g.lineWidth = s * wide;
+    g.beginPath(); g.moveTo(s * 0.34, 0); g.lineTo(s * 0.48, s * 0.3); g.lineTo(s * 0.34, s * 0.52); g.lineTo(s * 0.62, s * 0.68); g.lineTo(s * 0.54, s); g.moveTo(s * 0.48, s * 0.3); g.lineTo(s * 0.8, s * 0.36); g.moveTo(s * 0.34, s * 0.52); g.lineTo(s * 0.08, s * 0.6); g.stroke();
+  }
 }
 
 // ---------------------------------------------------------------- sprites
@@ -404,7 +437,7 @@ const cache = new Map();
 /** A ready-drawn square, `s` device pixels wide. */
 export function square(cell, s) {
   const size = Math.max(4, Math.round(s));
-  const key = `${cell.c}|${cell.g || ''}|${cell.k || ''}|${cell.hp || ''}|${cell.s || ''}|${size}|${symbols ? 1 : 0}`;
+  const key = `${cell.c}|${cell.k || ''}|${cell.hp || ''}|${cell.s || ''}|${cell.g || ''}|${size}|${symbols ? 1 : 0}`;
   let canvas = cache.get(key);
   if (!canvas) {
     canvas = document.createElement('canvas');
@@ -416,16 +449,49 @@ export function square(cell, s) {
   return canvas;
 }
 
+/** Anything else that is drawn once and used often. `draw` gets a canvas of `w` by `h` pixels. */
+export function drawn(key, w, h, draw) {
+  const name = `${key}|${Math.round(w)}|${Math.round(h)}`;
+  let canvas = cache.get(name);
+  if (canvas) return canvas;
+  canvas = document.createElement('canvas');
+  canvas.width = Math.round(w); canvas.height = Math.round(h);
+  draw(canvas.getContext('2d'), canvas.width, canvas.height);
+  cache.set(name, canvas);
+  return canvas;
+}
+
+/** The badge of a block that is big enough to crush stones: a hammer. `s` is its height in canvas pixels. */
+export function hammer(s) {
+  const size = Math.round(s);
+  let canvas = cache.get(`hammer|${size}`);
+  if (canvas) return canvas;
+  canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext('2d');
+  g.scale(size / 40, size / 40);
+  g.beginPath(); g.arc(20, 20, 18, 0, 7); g.fillStyle = INK; g.fill();
+  g.beginPath(); g.arc(20, 20, 15.5, 0, 7); g.fillStyle = '#ffc41c'; g.fill();
+  g.beginPath(); g.arc(20, 18, 13, 0, 7); g.fillStyle = '#ffe25a'; g.globalAlpha = 0.6; g.fill(); g.globalAlpha = 1;
+  g.translate(20, 21); g.rotate(0.62);
+  const part = (x, y, w, h, r, fill) => { box(g, x, y, w, h, r); g.fillStyle = INK; g.strokeStyle = INK; g.lineWidth = 4.4; g.lineJoin = 'round'; g.stroke(); g.fillStyle = fill; g.fill(); };
+  part(-2.2, -5, 4.4, 17, 2, '#b5773a');
+  part(-8.5, -12, 17, 8.5, 2.6, '#dfe6f7');
+  g.fillStyle = '#8794b3'; g.fillRect(-7, -6.4, 14, 2);
+  cache.set(`hammer|${size}`, canvas);
+  return canvas;
+}
+
 /** Draw a block with its top-left corner at (x, y), `cell` pixels per square. */
 export function drawBlock(g, piece, x, y, cell, sharp = 1) {
-  const sprite = square({ c: piece.color, g: piece.effect }, cell * sharp);
-  for (const [r, c] of SHAPES[piece.shape].cells) g.drawImage(sprite, x + c * cell, y + r * cell, cell, cell);
+  const sprite = square({ c: piece.c }, cell * sharp);
+  for (const [r, c] of SHAPES[piece.s].cells) g.drawImage(sprite, x + c * cell, y + r * cell, cell, cell);
 }
 
 /** A canvas element showing one block, for menus. `size` is its size in CSS pixels. */
 export function blockCanvas(piece, size, maxCells = 3) {
   const dpr = Math.min(3, window.devicePixelRatio || 1);
-  const shape = SHAPES[piece.shape];
+  const shape = SHAPES[piece.s];
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = Math.round(size * dpr);
   canvas.style.width = canvas.style.height = `${size}px`;
@@ -439,17 +505,15 @@ export function blockCanvas(piece, size, maxCells = 3) {
 // The cabinet around a board: its rim from top to bottom, then its front.
 const FRAMES = {
   blue: ['#9db4ff', '#5468f2', '#3443c9', '#6d83ff', '#4355e4', '#2c39b4'],
+  night: ['#b0a8ff', '#6a55ea', '#33209c', '#8672ff', '#5138cf', '#2a1882'],
+  red: ['#ffc0b4', '#ff6a68', '#c42445', '#ff8d80', '#ea4356', '#a81a3c'],
   teal: ['#a5f3ea', '#2fc4c4', '#0e7f94', '#63dcd4', '#1ba9b4', '#0a6d84'],
   pink: ['#ffd3ec', '#ff79bf', '#cc3788', '#ff9fd4', '#ec5aa6', '#b02a74'],
-  red: ['#ffc0b4', '#ff6a68', '#c42445', '#ff8d80', '#ea4356', '#a81a3c'],
-  night: ['#b0a8ff', '#6a55ea', '#33209c', '#8672ff', '#5138cf', '#2a1882'],
   orange: ['#ffdca0', '#ff9a3c', '#cf5a10', '#ffbb62', '#f5822a', '#b84a0c'],
   violet: ['#dcb8ff', '#a45cf5', '#6a2cc4', '#bd86ff', '#8a43e6', '#5a22a8'],
   green: ['#c4f7a4', '#55cf58', '#1a8a42', '#8be873', '#38b84c', '#12743a'],
-  sun: ['#fffac0', '#ffe04a', '#d9a40c', '#fff08a', '#ffd52e', '#d39a08'],
   gold: ['#ffe9b0', '#e8a83a', '#9c5a10', '#ffcf70', '#d98f22', '#8a4c0a'],
 };
-const isEye = (hole) => hole.w === 1;
 
 /**
  * The corners of one loop of a map's outline, moved `far` pixels away from the board.
@@ -467,58 +531,47 @@ function corners(loop, cell, pad, far) {
 }
 
 /**
- * Paints the empty board of a map, from the top left corner of the canvas. `pad` is the width of its
- * frame. `stars`: the star spaces, which crowns can add to. `middle`: spaces with a target, for a Dartboard.
+ * The way around a map's board, holes and all, as a path on a canvas: `far` away from its squares. Corners that stick out
+ * are `round`, the others `hollow`. These three count in 14ths of the frame, and with nothing given it is the outer edge.
  */
-export function paintCabinet(g, map, cell, pad, { stars = map.stars, middle = null } = {}) {
+export function cabinetPath(g, map, cell, pad, far = 14, round = 19, hollow = 5) {
+  const u = pad / 14;
+  g.beginPath();
+  for (const loop of map.loops) {
+    const points = corners(loop, cell, pad, far * u);
+    const last = points[points.length - 1];
+    g.moveTo((last.x + points[0].x) / 2, (last.y + points[0].y) / 2);
+    points.forEach((p, k) => { const to = points[(k + 1) % points.length]; g.arcTo(p.x, p.y, to.x, to.y, (p.out ? round : hollow) * u); });
+    g.closePath();
+  }
+}
+
+/** Paints the empty board of a map, from the top left corner of the canvas. `pad` is the width of its frame. */
+export function paintCabinet(g, map, cell, pad) {
   const u = pad / 14;
   const tall = map.h * cell + pad * 2;
   const rim = FRAMES[map.frame];
-  // Narrow holes are part of the cabinet: those are eyes.
-  const solid = map.loops.filter((_, n) => !n || !isEye(map.holes[n - 1]));
-  const layer = (loops, far, round, hollow, fill) => {
-    g.beginPath();
-    for (const loop of loops) {
-      const points = corners(loop, cell, pad, far * u);
-      const last = points[points.length - 1];
-      g.moveTo((last.x + points[0].x) / 2, (last.y + points[0].y) / 2);
-      points.forEach((p, k) => { const to = points[(k + 1) % points.length]; g.arcTo(p.x, p.y, to.x, to.y, (p.out ? round : hollow) * u); });
-      g.closePath();
-    }
-    g.fillStyle = fill;
-    g.fill();
-  };
-  layer(solid, 14, 19, 5, INK);
-  layer(solid, 11.5, 17, 7, fade(g, 0, tall, rim[0], rim[1], rim[2]));
+  const layer = (far, round, hollow, fill) => { cabinetPath(g, map, cell, pad, far, round, hollow); g.fillStyle = fill; g.fill(); };
+  layer(14, 19, 5, INK);
+  layer(11.5, 17, 7, fade(g, 0, tall, rim[0], rim[1], rim[2]));
   g.translate(0, 0.5 * u);
-  layer(solid, 9.5, 15, 8, fade(g, 0, tall, rim[3], rim[4], rim[5]));
+  layer(9.5, 15, 8, fade(g, 0, tall, rim[3], rim[4], rim[5]));
   g.translate(0, -0.5 * u);
-  layer(map.loops, 3, 9, 9, '#0e1342');
+  layer(3, 9, 9, '#0e1342');
 
   const gap = Math.max(1, Math.round(cell * 0.03));
   const s = cell - gap * 2;
   for (const i of map.cells) {
     const [r, c] = [Math.floor(i / 8), i % 8];
     const [x, y] = [pad + c * cell + gap, pad + r * cell + gap];
-    const bonus = stars.has(i);
-    g.fillStyle = bonus ? '#5c2d06' : '#121850'; box(g, x, y, s, s, cell * 0.19); g.fill();
-    g.fillStyle = bonus ? '#a85f10' : (c + r) % 2 ? '#232d7e' : '#202973'; box(g, x, y + s * 0.07, s, s * 0.93, cell * 0.19); g.fill();
-    if (bonus) { star(g, x + s / 2, y + s * 0.55, s * 0.34); g.lineJoin = 'round'; g.fillStyle = g.strokeStyle = '#ffd23a'; g.lineWidth = s * 0.08; g.stroke(); g.fill(); }
-    if (middle?.has(i)) target(g, x + s / 2, y + s * 0.53, s * (bonus ? 0.2 : 0.34), bonus ? 1 : 0.85);
+    g.fillStyle = '#121850'; box(g, x, y, s, s, cell * 0.19); g.fill();
+    g.fillStyle = (c + r) % 2 ? '#232d7e' : '#202973'; box(g, x, y + s * 0.07, s, s * 0.93, cell * 0.19); g.fill();
   }
-}
-
-/** A Dartboard's mark: red and white rings. */
-export function target(g, x, y, r, alpha = 1) {
-  g.globalAlpha = alpha;
-  [[1, '#14184a'], [0.86, '#fb3b50'], [0.6, '#fff'], [0.34, '#fb3b50']].forEach(([k, color]) => { g.fillStyle = color; g.beginPath(); g.arc(x, y, r * k, 0, 7); g.fill(); });
-  g.globalAlpha = 1;
 }
 
 /** Where the bulbs go: one for about every space, along every edge of the cabinet. */
 export function bulbSpots(map, cell, pad) {
-  return map.loops.flatMap((loop, n) => {
-    if (n && isEye(map.holes[n - 1])) return [];
+  return map.loops.flatMap((loop) => {
     const points = corners(loop, cell, pad, pad / 2);
     return points.flatMap((a, k) => {
       const b = points[(k + 1) % points.length];
@@ -528,21 +581,7 @@ export function bulbSpots(map, cell, pad) {
   });
 }
 
-/** The eyes of a board that has them. `look` is where they look: right and down, from -1 to 1. */
-export function paintEyes(g, map, cell, pad, look = [0.2, 0.4]) {
-  for (const hole of map.holes.filter(isEye)) {
-    const [x, y] = [pad + (hole.c + 0.5) * cell, pad + (hole.r + hole.h / 2) * cell];
-    const [rx, ry] = [cell * 0.36, hole.h * cell * 0.36];
-    const oval = (cx, cy, a, b, fill) => { g.fillStyle = fill; g.beginPath(); g.ellipse(cx, cy, a, b, 0, 0, 7); g.fill(); };
-    oval(x, y + cell * 0.03, rx + cell * 0.07, ry + cell * 0.08, INK);
-    oval(x, y, rx, ry, '#fff');
-    const [px, py] = [x + look[0] * rx * 0.42, y + look[1] * ry * 0.5];
-    oval(px, py, rx * 0.56, rx * 0.72, INK);
-    oval(px - rx * 0.18, py - rx * 0.28, rx * 0.2, rx * 0.22, '#fff');
-  }
-}
-
-/** A picture of a map with a few blocks on it, for its card. At most `wide` by `high` CSS pixels. */
+/** A map's board with its picture, as big as fits in `wide` by `high` pixels: for menus. */
 export function mapCanvas(map, wide, high) {
   const dpr = Math.min(3, window.devicePixelRatio || 1);
   const cell = Math.max(4, Math.floor(Math.min((wide * dpr) / (map.w + 0.64), (high * dpr) / (map.h + 0.64))));
@@ -554,13 +593,11 @@ export function mapCanvas(map, wide, high) {
   canvas.style.height = `${canvas.height / dpr}px`;
   const g = canvas.getContext('2d');
   paintCabinet(g, map, cell, pad);
-  paintEyes(g, map, cell, pad);
   for (const [i, c] of map.picture) g.drawImage(square({ c }, cell), pad + (i % 8) * cell, pad + Math.floor(i / 8) * cell, cell, cell);
   return canvas;
 }
 
 const LIT = { single: [[2], []], double: [[1, 3], []], cross: [[2], [2]], triple: [[1, 2, 3], []], quad: [[1, 3], [1, 3]], megapop: [[0, 2, 4], [1, 3]] };
-
 /** A little board with a pattern's lines lit up. */
 export function patternCanvas(id, size) {
   const dpr = Math.min(3, window.devicePixelRatio || 1);

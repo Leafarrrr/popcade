@@ -210,10 +210,10 @@ const MAP_ART = {
 export const mapBadge = (id) => svg('0 0 64 64', MAP_ART[id] || MAP_ART.classic, 'mapbadge');
 
 /**
- * A small picture of a board, with what the boss puts on it: stones, a frame that never clears.
- * Returns a canvas `size` CSS pixels on its longer side.
+ * A small picture of a board, with what lies on it when the fight begins: a color, or -1 for a stone, or null where
+ * nothing does. Returns a canvas `size` CSS pixels on its longer side.
  */
-export function boardPreview(map, quirks, seed, size) {
+export function boardPreview(map, begins, size) {
   const dpr = Math.min(3, window.devicePixelRatio || 1);
   const cell = Math.floor((size * dpr) / Math.max(map.w, map.h));
   const pad = Math.round(cell * 0.35);
@@ -226,25 +226,13 @@ export function boardPreview(map, quirks, seed, size) {
   g.fillStyle = '#2a3c86';
   g.beginPath(); g.roundRect(0, 0, canvas.width, canvas.height, cell * 0.6); g.fill();
   g.strokeStyle = '#5274de'; g.lineWidth = Math.max(1, dpr * 1.5); g.stroke();
-  // The same stones every time this stage is shown, picked from the seed.
-  let s = 0;
-  for (const ch of `${seed}`) s = (s * 31 + ch.charCodeAt(0)) >>> 0;
-  const r = () => { s = (s * 1103515245 + 12345) >>> 0; return s / 4294967296; };
-  const stones = new Set();
-  if (quirks.includes('blockhead')) {
-    const want = Math.round(map.cells.length / 8);
-    const pool = [...map.cells];
-    while (stones.size < want && pool.length) stones.add(pool.splice(Math.floor(r() * pool.length), 1)[0]);
-  }
-  const framed = quirks.includes('frame');
-  const stone = square({ c: -1, k: 'stone', hp: 2 }, cell - 2);
   for (const i of map.cells) {
     const [x, y] = [pad + (i % 8) * cell, pad + Math.floor(i / 8) * cell];
-    if (stones.has(i)) { g.drawImage(stone, x + 1, y + 1, cell - 2, cell - 2); continue; }
-    const edge = framed && map.edge.has(i);
-    g.fillStyle = edge ? '#c98a12' : '#3a4d9c';
+    const c = begins[i] ?? null;
+    if (c !== null) { g.drawImage(square(c < 0 ? { c, k: 'stone' } : { c }, cell - 1), x + 0.5, y + 0.5, cell - 1, cell - 1); continue; }
+    g.fillStyle = '#3a4d9c';
     g.beginPath(); g.roundRect(x + 1.5 * dpr, y + 1.5 * dpr, cell - 3 * dpr, cell - 3 * dpr, cell * 0.22); g.fill();
-    g.fillStyle = edge ? '#ffcf3a' : '#4b60b0';
+    g.fillStyle = '#4b60b0';
     g.beginPath(); g.roundRect(x + 1.5 * dpr, y + 1.5 * dpr, cell - 3 * dpr, (cell - 3 * dpr) * 0.55, cell * 0.22); g.fill();
   }
   return canvas;

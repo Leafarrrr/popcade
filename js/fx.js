@@ -17,6 +17,17 @@ export const motion = { less: false };
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 export const calm = () => motion.less || still.matches;
 
+/**
+ * How fast time runs for what is being set off right now. With a higher game speed, whatever has to be somewhere in
+ * time runs faster: what flies, and what waits for it. Sparks and words keep their own time.
+ */
+export const tempo = { q: 1 };
+export function paced(q, fn) {
+  const was = tempo.q;
+  tempo.q = q;
+  try { return fn(); } finally { tempo.q = was; }
+}
+
 // ---------------------------------------------------------------- ready-drawn pieces
 
 const store = new Map();
@@ -127,8 +138,9 @@ export class FX {
     requestAnimationFrame(this.frame);
   }
 
+  /** `q`: how fast its own time runs, if not as usual. */
   add(p, front = false) {
-    p.t0 = performance.now() + (p.wait || 0);
+    p.t0 = performance.now() + (p.wait || 0) / tempo.q;
     const list = front ? this.front : this.back;
     list.push(p);
     if (list.length > 460) list.splice(0, list.length - 460);
@@ -148,7 +160,7 @@ export class FX {
     if (this.used) g.clearRect(0, 0, this.canvas.width, this.canvas.height);
     this.used = false;
     const run = (list) => list.filter((p) => {
-      const t = (now - p.t0) / 1000;
+      const t = ((now - p.t0) / 1000) * (p.q || 1);
       if (t < 0) return true;
       if (t >= p.life) { p.end?.(); return false; }
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -175,8 +187,8 @@ export class FX {
 
   // -------------------------------------------------------------- effects
 
-  /** Tiny blocks thrown up and out. */
-  cubes(x, y, size, color, n, power = 1) {
+  /** Tiny blocks thrown up and out, after `wait` ms. */
+  cubes(x, y, size, color, n, power = 1, wait = 0) {
     for (let i = 0; i < n; i++) {
       const a = rnd(-Math.PI * 1.08, Math.PI * 0.08);
       const v = rnd(90, 330) * power;
@@ -185,7 +197,7 @@ export class FX {
       const spin = rnd(-11, 11);
       const art = square({ c: color }, 34);
       this.add({
-        life: rnd(0.5, 0.85),
+        life: rnd(0.5, 0.85), wait,
         draw(g, t, p) {
           const k = s * (p > 0.65 ? (1 - p) / 0.35 : 1);
           g.translate(x + vx * t, y + vy * t + 780 * t * t);
@@ -196,7 +208,7 @@ export class FX {
     }
   }
 
-  stars(x, y, n, { power = 1, size = 18, colors = ['#fff', '#ffe14a', '#8fe2ff', '#ff9ad2'], spread = 0, five = false, fall = 120 } = {}) {
+  stars(x, y, n, { power = 1, size = 18, colors = ['#fff', '#ffe14a', '#8fe2ff', '#ff9ad2'], spread = 0, five = false, fall = 120, wait = 0 } = {}) {
     for (let i = 0; i < n; i++) {
       const a = rnd(0, TAU);
       const v = rnd(60, 260) * power;
@@ -205,7 +217,7 @@ export class FX {
       const spin = rnd(-5, 5);
       const art = (five ? starlet : twinkle)(any(colors));
       this.add({
-        life: rnd(0.45, 0.95),
+        life: rnd(0.45, 0.95), wait,
         draw(g, t, p) {
           const go = (1 - Math.exp(-4 * t)) / 4;
           const k = s * (p < 0.2 ? p / 0.2 : 1 - ((p - 0.2) / 0.8) ** 2);
@@ -293,7 +305,7 @@ export class FX {
     const at = (q) => { const k = 1 - q; return [k * k * x + 2 * k * q * cx + q * q * tx, k * k * y + 2 * k * q * cy + q * q * ty]; };
     const img = art || glow(color);
     this.add({
-      life, wait, end: done,
+      life, wait, end: done, q: tempo.q,
       draw(g, t, p) {
         const q = p * p * (1.6 - 0.6 * p);
         for (let i = art ? 0 : 3; i >= 0; i--) {
@@ -307,9 +319,10 @@ export class FX {
   }
 
   /** Words that pop up, hang for a moment and fade. */
-  label(x, y, text, { size = 22, colors = ['#fff', '#fff'], life = 0.75, rise = 26, tilt = 0, wait = 0, edge = INK } = {}) {
+  label(x, y, text, { size = 22, colors = ['#fff', '#fff'], life = 0.75, rise = 26, tilt = 0, wait = 0, edge = INK, max = Infinity } = {}) {
     const art = lettering(text, Math.round(size * this.dpr), colors, edge);
-    const [w, h] = [art.width / this.dpr, art.height / this.dpr];
+    const fit = Math.min(1, max / (art.width / this.dpr));
+    const [w, h] = [(art.width / this.dpr) * fit, (art.height / this.dpr) * fit];
     const keep = clamp(x, w / 2 + 2, this.w - w / 2 - 2);
     this.add({
       life, wait,
@@ -336,7 +349,7 @@ export class FX {
     // A long line under the words shrinks to stay on the screen.
     const fit = small ? Math.min(1, (2 * Math.min(keep, this.w - keep) - 14) / (small.width / dpr)) : 1;
     const spin = rnd(0, 1);
-    this.add({
+    return this.add({
       life, wait,
       draw(g, t, p) {
         const gone = clamp((t - (life - 0.16)) / 0.16, 0, 1);
@@ -367,7 +380,7 @@ export class FX {
     const [w, h] = [art.width / this.dpr, art.height / this.dpr];
     const keep = clamp(x, w / 2 + 2, this.w - w / 2 - 2);
     this.add({
-      life: wait + fly, end: done,
+      life: wait + fly, end: done, q: tempo.q,
       draw(g, t) {
         const q = clamp((t - wait) / fly, 0, 1) ** 2.2;
         const k = spring(t / 0.36) * (1 - 0.6 * q);
@@ -375,6 +388,58 @@ export class FX {
         g.rotate(-0.05 * (1 - q) + 0.1 * Math.exp(-8 * t) * Math.sin(30 * t));
         g.scale(k, k);
         g.drawImage(art, -w / 2, -h / 2, w, h);
+      },
+    }, true);
+  }
+
+  /**
+   * A number that adds up before it flies off. `steps` are [ms, text, hot], the first of them at 0: with each one it
+   * jumps, and with a hot one, the combo, it jumps higher and glows.
+   */
+  tally(x, y, steps, tx, ty, { size = 44, hold = 0.34, fly = 0.2, wait = 0, colors = ['#fffbe0', '#ffe14a', '#ffb01c'], done = null } = {}) {
+    const { dpr } = this;
+    const all = steps.map(([ms, text, hot]) => ({ at: ms / 1000, hot, art: lettering(text, Math.round(size * dpr), hot ? ['#fff6b0', '#ffc41c', '#ff5a1a'] : colors) }));
+    const last = all[all.length - 1].at;
+    const wide = Math.max(...all.map(({ art }) => art.width)) / dpr;
+    const keep = clamp(x, wide / 2 + 2, this.w - wide / 2 - 2);
+    this.add({
+      life: last + hold + fly, wait, end: done, q: tempo.q,
+      draw(g, t) {
+        let step = all[0];
+        for (const s of all) if (t >= s.at) step = s;
+        const [w, h] = [step.art.width / dpr, step.art.height / dpr];
+        const q = clamp((t - last - hold) / fly, 0, 1) ** 2.2;
+        const jump = step.at ? 1 + (step.hot ? 0.45 : 0.2) * (1 - out(clamp((t - step.at) / 0.22, 0, 1))) : spring(t / 0.36);
+        const k = jump * (1 - 0.6 * q);
+        g.translate(keep + (tx - keep) * q, y + (ty - y) * q);
+        g.rotate(-0.05 * (1 - q) + 0.1 * Math.exp(-8 * t) * Math.sin(30 * t));
+        g.scale(k, k);
+        g.drawImage(step.art, -w / 2, -h / 2, w, h);
+      },
+    }, true);
+  }
+
+  /** A net thrown over a row or column: it springs open, holds for a moment and is gone. */
+  net(x, y, w, h, { life = 0.62, wait = 0 } = {}) {
+    const mesh = Math.min(w, h) / 2;
+    this.add({
+      life, wait,
+      draw(g, t, p) {
+        const k = 0.6 + 0.4 * spring(t / 0.3);
+        g.save();
+        g.globalAlpha = Math.min(1, p * 9) * (p > 0.72 ? (1 - p) / 0.28 : 1);
+        g.translate(x + w / 2, y + h / 2); g.scale(k, k); g.translate(-w / 2, -h / 2);
+        g.beginPath(); g.roundRect(-2, -2, w + 4, h + 4, 12); g.save(); g.clip();
+        g.fillStyle = 'rgba(79, 211, 92, .3)'; g.fillRect(-2, -2, w + 4, h + 4);
+        for (const [color, width] of [[INK, 6], ['#fff', 2.6]]) {
+          g.strokeStyle = color; g.lineWidth = width;
+          g.beginPath();
+          for (let s = -h; s < w + h; s += mesh) { g.moveTo(s, 0); g.lineTo(s + h, h); g.moveTo(s + h, 0); g.lineTo(s, h); }
+          g.stroke();
+        }
+        g.restore();
+        for (const [color, width] of [[INK, 8], ['#7eea74', 4]]) { g.strokeStyle = color; g.lineWidth = width; g.beginPath(); g.roundRect(-2, -2, w + 4, h + 4, 12); g.stroke(); }
+        g.restore();
       },
     }, true);
   }

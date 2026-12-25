@@ -1,7 +1,5 @@
-// What is kept on the phone: the run in progress, records, unlocks and settings.
-import { fromEight, openTo } from './content.js';
-import { easeFight, fitCrowns, fitRun, fitTrays, isValidSave } from './engine.js';
-import { MAP, MAPS } from './maps.js';
+// What is kept on the phone: the runs in progress, records, unlocks and settings.
+import { BOOSTER, CROWNS, FIGHTS, LAST, MAP, MAPS, POWER, mapOf, openTo, reachOf, stageAt } from './rules.js';
 
 const PREFIX = 'popcade.';
 const memory = {};   // holds what could not be saved, for example in a private window
@@ -22,21 +20,23 @@ function erase(key) {
 }
 
 const FRESH = {
-  tiles: [],                                   // every tile ever owned, for the sticker book
+  rules: 3,                                    // the rules these records are from: the ones of 3.0
+  tiles: [],                                   // every crown ever owned, for the sticker book
   bosses: [],                                  // every boss ever beaten, also for the book
-  best: { score: 0, clear: 0, stage: 0 },
+  best: { pop: 0, stage: 0 },                  // the biggest pop, and the stage reached
   runs: 0,
   wins: 0,
-  lines: 0,                                    // most lines cleared at once
+  lines: 0,                                    // most lines popped at once
   won: {},                                     // map -> the hardest token it was won with, which opens the next
   daily: {},                                   // date -> result
-  seen: {},                                    // hints already shown
+  known: {},                                   // hints that have been read
+  met: [],                                     // the bosses of the last runs, so that a new one brings others
   feats: {},                                   // achievement -> the date it was earned
   fresh: [],                                   // achievements not looked at yet
   freed: [],                                   // locked crowns opened, by a deed or by beating their boss (unlocks.js)
   tokens: 5,                                   // how many tokens every map has: 8 before 2.12, when `won` counted out of 8
-  count: {},                                   // totals across runs, such as lines cleared
-  // Volume and shake in percent, speed as how many times faster scoring plays.
+  count: {},                                   // totals across runs, such as lines popped
+  // Volume and shake in percent, speed as how many times faster everything plays.
   settings: { volume: 80, music: 70, shake: 100, speed: 1, calm: false, buzz: true, symbols: false },
 };
 export const SPEEDS = [1, 1.5, 2, 3];
@@ -59,10 +59,10 @@ if (token > 3 && Math.max(0, ...Object.values(meta.won)) < token - 1) meta.won.c
 // Green, Purple, Black and Gold, each as hard as it was. A win counts as the hardest of them at or below it, so no map
 // shuts a token it had open, and the token chosen last becomes the one the win before it opens now.
 if (stored && saved.tokens !== 5) {
+  const fromEight = (n) => [0, 1, 1, 2, 2, 3, 3, 4, 5][Math.max(0, Math.min(8, Math.floor(Number(n) || 0)))];
   for (const map of Object.keys(meta.won)) meta.won[map] = fromEight(meta.won[map]);
-  if (meta.last?.difficulty) meta.last.difficulty = nextOfEight(meta.last.difficulty);
+  if (meta.last?.difficulty) meta.last.difficulty = openTo(fromEight(meta.last.difficulty - 1));
   meta.tokens = 5;
-  write('meta', meta);
 }
 // Before 2.3 sound was on or off, and scoring normal or fast.
 {
@@ -74,38 +74,39 @@ if (stored && saved.tokens !== 5) {
   s.shake = Math.max(0, Math.min(100, Math.round(Number(s.shake) / 10) * 10 || 0));
   if (!SPEEDS.includes(s.speed)) s.speed = 1;
 }
+// 3.0 came with new rules: runs of 3 stages instead of 6, and points on another scale. Every map that was open, every
+// token, crown and achievement stays. A run from before can't go on, and only the biggest pop starts again.
+/** What somebody who has played before should hear once: 'run' when a run of theirs can't go on, or else 'new'. */
+export let returned = '';
+if (stored && saved.rules !== 3) {
+  if (meta.runs > 0) {
+    returned = ['run', 'daily'].some((slot) => { const run = read(slot); return run && run.v < 6; }) ? 'run' : 'new';
+    meta.returned = returned;
+  }
+  const { stage = 0, clear = 0 } = saved.best || {};
+  meta.best = { pop: 0, stage: stage >= 5 ? 3 : stage >= 4 ? 2 : stage ? 1 : 0, old: { stage, clear } };
+  meta.daily = {};
+  // These crowns were never locked before (the last two belong to bosses now), so they stay open for whoever has played.
+  if (meta.runs > 0) meta.freed = [...new Set([...meta.freed, 'steamroller', 'record', 'lunchbox', 'buzzer', 'teddy', 'bulldozer', 'claw'])];
+  meta.rules = 3;
+  for (const slot of ['run', 'daily', 'test']) if (read(slot)?.v < 6) erase(slot);
+  write('meta', meta);
+}
+returned = meta.returned || '';
 export const saveMeta = () => write('meta', meta);
-
-/** A token from the time of 8 tokens that opened after a win with the one before it: the token that win opens now. */
-function nextOfEight(n) { return openTo(fromEight(n - 1)); }
 
 /** The hardest token that can be played on this map. */
 export const topToken = (map) => openTo(meta.won[map]);
 
 // ---------------------------------------------------------------- runs. `slot` is 'run', 'daily' or 'test'.
 
+/** Is this a run of these rules, with nothing in it that isn't there any more? */
+const isRun = (run) => run?.v === 6 && !!MAP[run.map] && run.fights?.length > 0 && run.fights.every(({ id }) => FIGHTS[id])
+  && run.crowns.every(({ id }) => CROWNS[id]) && run.boosters.every((id) => BOOSTER[id]) && Object.keys(run.powers).every((id) => POWER[id]);
+
 export function loadRun(slot) {
   const run = read(slot);
-  // A run saved before 2.12 counts its token out of 8: it goes on with the hardest of the 5 at or below it. The
-  // token a won run opened is the one that win opens now.
-  if (run?.v === 3) {
-    run.difficulty = Math.max(1, fromEight(run.difficulty));
-    if (run.opened) run.opened = nextOfEight(run.opened);
-    run.v = 4;
-  }
-  // Before 2.15 the last fights had far bigger goals and less time.
-  if (run?.v === 4) {
-    easeFight(run);
-    run.v = 5;
-  }
-  if (!isValidSave(run)) return null;
-  // Bullseye and Smiley were taken out in 2.7.1. Both were 8 by 8, so a run on one goes on, on the Classic board.
-  if (!MAP[run.map]) run.map = 'classic';
-  // Before 2.13 runs were 7 stages long, and crowns that grow for good had no cap. Before 2.14 the last fight's trays
-  // never ran out.
-  const fits = [fitRun(run), fitTrays(run), fitCrowns(run)];
-  if (fits.some(Boolean)) write(slot, run);
-  return run;
+  return isRun(run) ? run : null;
 }
 export const saveRun = (slot, run) => write(slot, run);
 export const dropRun = (slot) => erase(slot);
@@ -116,38 +117,44 @@ export function eraseAll() {
 
 // ---------------------------------------------------------------- unlocks and records
 
-export function isOpen(map) {
-  const need = map.unlock;
-  if (!need) return true;
-  if (need.key === 'stage') return meta.best.stage >= need.at;
-  return meta[need.key] >= need.at;
-}
+/** What a map waits for: `most` lines at once, a `stage`, or a number of `wins`. */
+const REACHED = { most: () => meta.lines, stage: () => meta.best.stage, wins: () => meta.wins };
+export const isOpen = ({ unlock }) => !unlock || REACHED[unlock.key]() >= unlock.at;
 
 const remember = (list, id) => { if (!list.includes(id)) list.push(id); };
+/** The last fight of a run has been won. */
+export const hasWon = (run) => run.fight?.phase === 'won' && run.n + 1 >= run.fights.length;
 
 /** Updates records from the run. Returns the maps this opened. */
 export function record(run) {
   const before = MAPS.filter(isOpen);
-  for (const tile of run.tiles) remember(meta.tiles, tile.id);
-  // His game starts at its last fight, against him: it reaches no stage and beats no champion.
-  if (run.round === 2 && run.phase === 'cleared' && !run.proto) remember(meta.bosses, run.boss.id);
-  meta.best.score = Math.max(meta.best.score, run.stats.score);
-  meta.best.clear = Math.max(meta.best.clear, run.stats.best);
-  if (!run.proto) meta.best.stage = Math.max(meta.best.stage, run.stage);
-  meta.lines = Math.max(meta.lines, run.stats.mostLines);
-  if (run.won && !run.countedWin) {
-    run.countedWin = true;
-    meta.wins++;
-    const map = run.map || 'classic';            // a run from before there were maps has none
-    const top = topToken(map);
-    meta.won[map] = Math.max(meta.won[map] || 0, run.difficulty);
-    if (topToken(map) > top) run.opened = topToken(map);
+  const { proto } = mapOf(run);
+  const { id, as } = run.fights[run.n];
+  const beaten = run.fight?.phase === 'won';
+  for (const me of run.crowns) remember(meta.tiles, me.id);
+  // His game is one fight against him: it reaches no stage and beats no champion.
+  if (beaten && FIGHTS[id].boss && !proto && (as || id) !== LAST) remember(meta.bosses, as || id);
+  meta.best.pop = Math.max(meta.best.pop, run.stats.best);
+  if (!proto) meta.best.stage = Math.max(meta.best.stage, stageAt(run.fights[Math.min(run.n + (beaten ? 1 : 0), run.fights.length - 1)].at));
+  meta.lines = Math.max(meta.lines, run.stats.most);
+  if (hasWon(run) && !run.won) {
+    run.won = true;
+    if (!proto) {
+      meta.wins++;
+      const top = topToken(run.map);
+      meta.won[run.map] = Math.max(meta.won[run.map] || 0, run.token || 1);
+      if (topToken(run.map) > top) run.opened = topToken(run.map);
+    }
   }
   saveMeta();
   const opened = MAPS.filter((m) => isOpen(m) && !before.includes(m));
   // The end of the run shows what it opened.
   if (opened.length) run.unlocked = [...(run.unlocked || []), ...opened.map((m) => m.id)];
   return opened;
+}
+/** The bosses of a run that has just begun. The next one brings others. */
+export function meet(run) {
+  meta.met = [...run.fights.map(({ id, as }) => as || id).filter((id) => FIGHTS[id].boss), ...meta.met].slice(0, 12);
 }
 
 // ---------------------------------------------------------------- the daily run
@@ -160,11 +167,11 @@ export function today() {
 /** What a finished daily keeps: enough to draw its picture again later, to share (js/card.js). */
 export function dailyResult(run) {
   const { stats: s, before = {} } = run;
-  const { score, goal } = run.level || { score: s.score, goal: s.score };
+  const { id, as, at } = run.fights[run.n];
+  const { score, goal } = run.fight ? reachOf(run) : { score: 0, goal: 0 };
   return {
-    stage: run.stage, round: run.round, won: !!run.won, best: s.best,
-    map: run.map, score, goal, lines: s.lines, sweeps: s.sweeps || 0, clock: !!run.level?.clock,
-    record: s.best > 0 && before.clear > 0 && s.best > before.clear,
+    at, foe: as || id, won: !!run.won, best: s.best, map: run.map, score, goal, lines: s.lines, sweeps: s.sweeps,
+    record: s.best > 0 && before.pop > 0 && s.best > before.pop,
   };
 }
 

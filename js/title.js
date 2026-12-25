@@ -1,10 +1,11 @@
 // The title screen: the painted logo drops in, over a pile of blocks you can pop.
 import { PAINT, balloon, square } from './art.js';
-import * as D from './demo.js';
+
 import { calm, clamp, rnd } from './fx.js';
 import { icon } from './icons.js';
 import { titleState } from './screens.js';
 import { buzz, sound } from './sound.js';
+import { titlePlay } from './story.js';
 import { $, move } from './ui.js';
 
 // The painted logo starts loading with the game. If it never comes, the logo is drawn in balloon letters.
@@ -45,7 +46,6 @@ export class Title {
   enter(fresh = true) {
     this.paint(fresh);
     this.layout(fresh || !this.blocks.length);
-    D.titleMark(this.root);
     clearInterval(this.idle);
     this.idle = setInterval(() => {
       if (this.root.hidden) { clearInterval(this.idle); return; }
@@ -53,7 +53,7 @@ export class Title {
       const b = tops[Math.floor(rnd(0, tops.length))];
       if (b && !b.gone && !b.held) { b.hop = performance.now(); this.fx.wake(); }
     }, 750);
-    D.titlePlay(this); // after the end he plays with these blocks
+    titlePlay(this); // after the end he plays with these blocks
   }
 
   /** The buttons depend on what is saved. */
@@ -62,7 +62,7 @@ export class Title {
     const node = $('#start');
     const daily = `<button class="candy stack" data-do="daily"><img class="corner" src="img/icons/daily.webp" alt="" draggable="false"><span>Daily</span><small>${note}</small></button>`;
     node.innerHTML = (level
-      ? `<button class="candy go big stack main" data-do="resume"><span>Continue</span><small>Level ${level}</small></button><div class="duo"><button class="candy blue" data-do="play"><span>New run</span></button>${daily}</div>`
+      ? `<button class="candy go big stack main" data-do="resume"><span>Continue</span><small>${level}</small></button><div class="duo"><button class="candy blue" data-do="play"><span>New run</span></button>${daily}</div>`
       : `<button class="candy go big main" data-do="play"><span>Play</span></button>${daily}`)
       + (installed ? '' : `<button class="link install" data-do="install">${icon('phone')}Add to home screen</button>`);
     if (fresh) [...node.children].forEach((b, i) => move(b, [{ transform: 'scale(0)' }, { transform: 'none' }], { duration: 420, delay: 560 + i * 90, fill: 'backwards' }));
