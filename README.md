@@ -41,13 +41,26 @@ Every run starts with two choices, and then a crown to begin with:
 
 After every fight there is something new on the shelves:
 
-- **Two crowns.** They sit on your shelf and pay on every pop that suits them, all run long. Each belongs to a build, a way to play, and crowns of the same build work together. Pay a little to see two others, or a coin to hold one for the next shop.
+- **Two crowns.** They sit on your shelf and pay on every pop that suits them, all run long. Each belongs to a build, a way to play, and one of the two is there for the build you have most of. Pay a little to see two others, or a coin to hold one for the next shop.
 - **One Blockprint a stage.** It lasts the whole run, and you never see the same one twice in a run.
 - **Two packs.** Pick from a few cards: a crown, a booster, a chaos booster that may bite back, or a level-up for a pattern.
 
-Each boss along the way leaves a prize as well: one of three rare crowns.
+Each boss along the way leaves a prize as well, a pick from three rare crowns: Towers after the first one, and Monuments after the next.
 
 There are 69 crowns in six builds, from common Bricks to rare Monuments, plus 11 Blockprints, 21 boosters, 17 bosses and 8 champions. Some crowns stay locked until you do something that suits them, and every boss opens a crown of its own. The daily run is the same for everyone, map included, and you can share how you did as a picture. A run that is won can go on for as long as you last.
+
+### Builds and their tricks
+
+Two crowns of one build turn on its trick, and a third and a fourth make it better. Tap the badge beside your crowns to read what it does.
+
+| Build | Trick | With two crowns |
+| --- | --- | --- |
+| Streak | Bonus Blocks | Every 5th pop of a combo gives you a block of one square, to keep until you need it |
+| Big Pop | Lines Wait | A full line waits for your next two blocks, so another one can pop with it |
+| Smash | Stones Are Bombs | A stone you break blows up the squares beside it |
+| Brink | Steady Hands | While half of the board is full, your combo can't run out |
+| Paint | Your Color | You pick a color before each fight, and one block of every tray has it |
+| Juggle | Pockets | A pocket keeps one block for later |
 
 ### Big moments and achievements
 
@@ -76,6 +89,7 @@ Installed copies keep their own files, so **change `VERSION` in `sw.js` whenever
 | `js/rules.js` | The rules, with no drawing in them. A move returns a list of what happened, and the screen plays it back |
 | `js/bosses.js` | The levels, bosses and champions: what they do, their words and all their numbers |
 | `js/crowns.js`, `js/unlocks.js` | The crowns, what each one does, and what opens the locked ones |
+| `js/sets.js`, `js/builds.js` | The tricks of the builds: their words and numbers, and how they look on the screen |
 | `js/goods.js`, `js/market.js` | Boosters, Blockprints, patterns and packs, and how the shop works |
 | `js/maps.js`, `js/shapes.js` | The eight boards with their twists, the tokens, and the shapes of the blocks |
 | `js/play.js` | The board: dragging, and playing back what happened |

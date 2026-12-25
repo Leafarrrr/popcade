@@ -260,12 +260,45 @@ body[data-arena] #shelf > div { background: rgba(15, 20, 84, .62); }
 #shelf .tile.hot::before { opacity: 1; animation: none; }
 #shelf .tile.spent { filter: grayscale(.8) brightness(.62); }
 #shelf .badge { right: -6px; bottom: -5px; min-width: 20px; padding: 2px 5px 3px; border-radius: 8px; font-size: 13px; }
+/* A build whose trick is on: its crowns glow in its color, and its badge sits beside them, with a dot for each */
+.shelf .tile.inset { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4.5px var(--glow), 0 0 12px 5px var(--glow); }
+#shelf.badged { --beside: 76px; }
+.sets { position: relative; flex: none; align-self: center; display: grid; gap: 4px; width: 52px; height: min(36px, calc(var(--shelf) - 5px)); margin: 0 4px 0 0; padding: 0; border: 0; background: none; color: #fff; transition: transform .2s var(--bounce); }
+.sets::after { content: ""; position: absolute; inset: -5px -6px; } /* easier to press */
+.sets.on { transform: translateY(-2px) scale(1.1); }
+.bset { display: grid; justify-items: center; align-content: center; gap: 3px; min-height: 0; border-radius: 11px; background: linear-gradient(var(--a), var(--b)); box-shadow: 0 0 0 2.5px var(--ink), 0 3px 0 2.5px var(--ink), 0 0 0 4.5px rgba(255, 255, 255, .9), 0 0 14px 6px var(--glow); }
+.bset b { font: 400 11.5px/1 var(--display); letter-spacing: .03em; text-transform: uppercase; white-space: nowrap; -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; }
+.bset i { display: flex; gap: 3px; }
+.bset u { width: 8px; height: 8px; border-radius: 50%; background: rgba(20, 24, 74, .55); box-shadow: 0 0 0 1.5px var(--ink); }
+.bset u.on { background: #ffe14a; }
+.bset.dim { background: rgba(15, 20, 84, .62); box-shadow: inset 0 0 0 2px var(--a); }
+.bset.dim b { color: #d9e2ff; }
+.sets.two { gap: 7px; }
+.sets.two .bset { grid-auto-flow: column; justify-content: center; align-items: center; gap: 0 4px; border-radius: 7px; box-shadow: 0 0 0 2px var(--ink), 0 0 0 3.5px rgba(255, 255, 255, .9), 0 0 9px 4px var(--glow); }
+.sets.two b { font-size: 9px; letter-spacing: 0; -webkit-text-stroke-width: 2.4px; }
+.sets.two i { gap: 1.5px; flex-wrap: wrap; width: 9.5px; }
+.sets.two u { width: 4px; height: 4px; box-shadow: 0 0 0 .8px var(--ink); }
+/* What a trick does with 2, 3 and 4 crowns */
+.steps3 { display: grid; gap: 6px; margin-top: 9px; }
+.steps3 > div { display: grid; grid-template-columns: 26px 1fr; gap: 9px; align-items: center; font: 700 14.5px/1.22 var(--text); color: #fff; }
+.steps3 > .no { opacity: .5; }
+.steps3 s { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 9px; background: linear-gradient(#ffe765, #ffb81c); box-shadow: 0 0 0 2px var(--ink); font: 400 16px/1 var(--display); text-decoration: none; -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; }
+.steps3 > .no s { background: #5b66b8; }
+#told hr { height: 0; margin: 12px 0 11px; border: 0; border-top: 2px solid rgba(255, 255, 255, .2); }
+#told hr ~ .steps3 > div, #told .steps3:has(~ hr) > div { font-size: 13.5px; }
 /* What a crown does: a panel under it, over the board */
 #told { position: absolute; left: 4px; right: 4px; top: 2px; z-index: 6; padding: 12px 15px 13px; border-radius: 20px; background: var(--panel); box-shadow: 0 0 0 3px #fff, 0 6px 0 3px rgba(12, 14, 62, .6); animation: p-rise .25s var(--bounce); pointer-events: none; }
 #told h3 { margin-bottom: 7px; font-size: 21px; }
 #told .builds { justify-content: flex-start; margin: 0 0 7px; }
 #told p { font-size: 15.5px; line-height: 1.32; color: #e8edff; }
 #told small { display: block; margin-top: 5px; font-size: 13.5px; color: #b9c6ff; }
+/* Two tricks on a very small phone: all of it stays on the screen */
+.tiny #told:has(hr) { padding-block: 9px 10px; }
+.tiny #told:has(hr) h3 { margin-bottom: 4px; font-size: 18px; }
+.tiny #told:has(hr) .builds { margin-bottom: 4px; }
+.tiny #told:has(hr) .steps3 { gap: 4px; margin-top: 6px; }
+.tiny #told:has(hr) small { margin-top: 3px; }
+.tiny #told:has(hr) hr { margin: 8px 0 7px; }
 #told .use { pointer-events: auto; margin: 11px 0 5px 3px; min-width: 120px; font-size: 19px; }
 /* How many blocks of this tray are still to be placed */
 #say > .need { padding: 5px 13px 7px; font-size: 15px; background: rgba(15, 20, 84, .62); box-shadow: inset 0 2px 0 rgba(255, 255, 255, .14); }
@@ -287,6 +320,14 @@ body[data-arena] #shelf > div { background: rgba(15, 20, 84, .62); }
 .info small { display: block; margin-top: 4px; font-size: 12.5px; color: #b9c6ff; }
 .told small { font-size: 13.5px; line-height: 1.25; color: #b9c6ff; }
 small.fits { color: #a9f57a; }
+/* A ribbon on the card that is there for the player's build */
+.rib { position: absolute; z-index: 3; left: 50%; top: -20px; padding: 5px 9px 6px; border-radius: 9px; background: linear-gradient(#ffe765, #ffb81c); box-shadow: 0 0 0 2.5px var(--ink), 0 3px 0 2.5px var(--ink); font: 400 13px/1 var(--display); font-style: normal; color: #fff; text-transform: uppercase; white-space: nowrap; -webkit-text-stroke: 3.5px var(--ink); paint-order: stroke fill; transform: translateX(-50%) rotate(-3deg); pointer-events: none; }
+/* On a prize it lands once the card has turned over */
+.item .rib { transition: opacity .14s, scale .14s; }
+.item.on .rib { opacity: 0; scale: .8; } /* a card that is tapped comes up to the crowns, and the panel says what it does for the build */
+.fan:has(.rib) { margin-top: 20px; } /* a card that is tapped comes up, and its ribbon stays clear of the headline */
+.pick .rib { top: -14px; font-size: min(13px, 3.3vw); animation: rib .42s 1.35s var(--bounce) both; }
+@keyframes rib { from { transform: translateX(-50%) translateY(-26px) rotate(-22deg) scale(.2); opacity: 0; } }
 .info .candy { flex-direction: row; min-width: 96px; }
 .info .candy .coin { width: 24px; height: 24px; }
 .flying { position: fixed; z-index: 45; pointer-events: none; }
@@ -403,6 +444,7 @@ small.fits { color: #a9f57a; }
   .nav .knob { width: 48px; height: 48px; }
   .pack.huge, .torn { width: 150px; height: 216px; }
   .fan .pick { height: 146px; }
+  .fan:has(.rib) { margin-top: 17px; }
   .fan.many .pick { height: 116px; }
   .fan.many { row-gap: 8px; }
 }

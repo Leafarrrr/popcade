@@ -59,6 +59,8 @@ function* pressing(play) {
   if (f.board.some((cell) => cell?.k === 'p2')) yield ['his-grey', 'The dark squares are Player 2’s. They fill a line too, but each one takes <b>10%</b> off its pop!'];
   if (play.run.crowns.some((me) => !G.here(me))) yield ['his-crown', 'Your crown lies on the board, and there it does nothing. <b>Pop its line</b> to get it back!'];
   if (f.tray.some((p) => p?.tied)) yield ['tied', 'A block of your tray is tied up. Pop a line to free it, or swap it.'];
+  if (v.ripe) yield ['set-bigpop', `A full line, and it waits for <b>${plural(v.ripe.left, 'block')}</b>! Fill another one to pop both together. Or tap it to pop it now.`];
+  if (v.kept.some((p) => p.bonus)) yield ['set-streak', 'A <b>bonus block</b>! Keep it, and drag it onto the board whenever you like.'];
   if (v.frozen.rows.length + v.frozen.cols.length) yield ['frozen', foe.id === 'judge' ? 'Only the lines with blue arrows can pop. Full ones wait their turn.' : 'The marked lines can’t pop right now. Full ones wait, and pop later!'];
   if (f.board.some((cell) => cell?.g)) yield ['gum', `A square with ${play.gum === 'kiss' ? 'a kiss' : 'gum'} on it needs two pops: the first one cleans it.`];
   if (f.board.some(isStone)) yield ['stone', 'A stone stops its row and column. Pop a line right beside it to break it!'];
@@ -73,6 +75,13 @@ function* restful(play) {
   if (run.stats.blocks < 1) yield ['three', `Now you get <b>${plural(f.tray.length, 'block')}</b> at a time. Use them all, and new ones come.`];
   if (TWIST[map.id]) yield [`map-${map.id}`, TWIST[map.id]];
   if (run.stats.pops > 0) yield ['bar', foe.boss ? 'Pops empty his red bars. Break them all to win!' : 'Pops fill the yellow bar. Fill it up to win!'];
+  // The trick of a build, the first time it is on.
+  const [set] = G.setsOf(run);
+  if (set) yield ['set', `Your ${G.BUILDS[set.build].name} crowns have a <b>trick</b> together. Tap ${G.BUILDS[set.build].name.toUpperCase()} to see what it does!`];
+  const pockets = G.setOf(run, 'juggle', G.T.pockets);
+  if (G.pocketRoom(run)) yield ['set-juggle', `You have ${pockets > 1 ? `<b>${pockets} pockets</b>` : 'a <b>pocket</b>'} under your blocks. Drag a block into ${pockets > 1 ? 'one' : 'it'} to keep it for later!`];
+  if (stones && G.gradeOf(run, 'smash')) yield ['set-smash', `Your stones are <b>bombs</b>! Break one, and it blows up ${G.gradeOf(run, 'smash') > 1 ? 'all the squares around it' : 'the squares beside it'}.`];
+  if (v.combo && G.brim(run)) yield ['set-brink', 'Your board is so full that your combo <b>can’t run out</b> now!'];
   if (stones && f.tray.some((p) => p && G.hammer(run, p.s))) yield ['big', 'A block with a hammer can land on stones and crush them.'];
   if (stones && play.tough > 1) yield ['tough', 'Stones take <b>2 hits</b> in this run. The first one only cracks them.'];
   if (run.crowns.length && f.no > 1) yield ['crown', run.crowns.length > 1 ? 'Your <b>crowns</b> sit over the board. Tap one to see what it does!' : 'Your <b>crown</b> sits over the board. Tap it to see what it does!'];
@@ -88,9 +97,10 @@ export function coach(play) {
   if (L.on(play)) { L.coach(play); return; }
   const { run, fight: f, app: { known } } = play;
   if (f.phase === 'play' && G.stuck(run)) {
-    const [swaps, boosters] = [f.swaps > 0 && !f.binned && f.board.some((cell) => !cell), G.helpers(run).length > 0];
+    const [swaps, boosters, pocket] = [f.swaps > 0 && !f.binned && f.board.some((cell) => !cell), G.helpers(run).length > 0, G.pocketHelps(run)];
     play.node.bin.classList.toggle('need', swaps);
-    play.hint(swaps ? `Nothing fits! Tap <b>Swap</b>, then a block${boosters ? ', or use a booster' : ''}.` : 'Nothing fits! Use a <b>booster</b> <button class="link" data-do="giveup">or lose a heart</button>');
+    const keep = `Nothing fits! Drag ${f.need > 1 ? 'your blocks into your <b>pockets</b>' : 'a block into your <b>pocket</b>'}`;
+    play.hint(pocket ? `${keep}${swaps ? ', or tap <b>Swap</b>' : ''}.` : swaps ? `Nothing fits! Tap <b>Swap</b>, then a block${boosters ? ', or use a booster' : ''}.` : 'Nothing fits! Use a <b>booster</b> <button class="link" data-do="giveup">or lose a heart</button>');
     return;
   }
   const next = (list) => { for (const it of list) if (!known[it[0]]) return it; return null; };
@@ -134,7 +144,7 @@ const ABOUT = {
   combo({ run, view: v }) {
     const [next, top] = [G.timesOf(run, v.combo + 1), G.timesOf(run, 99)];
     return ['Combo', `Every pop in a row pays more. Your next one pays <b>${times(next)}</b>${next < top ? `, and it goes up to ${times(top)}` : ', and that is the most'}.`,
-      v.combo ? `${plural(v.lamps, 'block')} left to pop again, or it ends. The dots count them.` : `It starts with a pop. Then you have ${plural(G.lampsOf(run), 'block')} to pop again.`];
+      v.combo ? (G.brim(run) ? 'Your board is so full that it can’t run out right now.' : `${plural(v.lamps, 'block')} left to pop again, or it ends. The dots count them.`) : `It starts with a pop. Then you have ${plural(G.lampsOf(run), 'block')} to pop again.`];
   },
   bar({ foe, view: v }) {
     const left = `${fmt(v.left)} points to go`;

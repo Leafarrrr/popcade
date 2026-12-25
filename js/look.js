@@ -1,8 +1,9 @@
 // What crowns, boosters, Blockprints and packs look like: their painted pictures, the tags of their builds, their texts, and
 // the shelf with the slots beside it.
-import { BUILDS, CROWNS, N, RARITY, erupts, halfOf, here, lampsOf, matching, scoops, shelfOf, steps } from './crowns.js';
+import { BUILDS, CROWNS, N, RARITY, buildsOf, erupts, halfOf, here, lampsOf, matching, scoops, shelfOf, steps } from './crowns.js';
 import { BOOSTER, CHAOS_IDS, slotsOf } from './goods.js';
 import { phaseOf } from './rules.js';
+import { SET, SETS, gradeOf, manyOf, setsOf } from './sets.js';
 import { starPath } from './stickers.js';
 
 /** Each picture sits on its own color, picked to make it stand out. */
@@ -43,11 +44,62 @@ export const buildTag = (build) => `<i class="bt ${build}" style="--a:${BUILDS[b
 export const nameTag = (name) => `<b style="--n:${Math.max(...name.split(/[\s-]/).map((word) => word.length))}">${name}</b>`;
 /** How rare a crown is and which build it belongs to, as two tags. */
 export const tagsOf = (id) => `<span class="builds"><i class="bt rar t${CROWNS[id].rar}"><span class="long">Rarity: </span>${RARITY[CROWNS[id].rar].name}</i>${buildTag(CROWNS[id].build)}</span>`;
-/** Which of the player's crowns are of the same build as this one, in a line under what it does. */
-export function friends(run, id) {
+/** What a crown would do for the trick of its build, in a line under what it does. */
+export function brings(run, id) {
   const { build } = CROWNS[id];
-  const own = build === 'wild' ? [] : run.crowns.filter((me) => me.id !== id && CROWNS[me.id].build === build);
-  return own.length ? `<small class="fits">Same build as your ${CROWNS[own[0].id].name}${own.length > 1 ? ` and ${own.length - 1} more` : ''}.</small>` : '';
+  const many = build === 'wild' ? 0 : manyOf(run, build) + 1;
+  if (!many) return '';
+  const { name, says } = SETS[build];
+  const line = (text) => `<small class="fits" style="--b:${BUILDS[build].colors[0]}">${text}</small>`;
+  if (many < SET.from) return line(`Get ${SET.from} ${BUILDS[build].name} crowns for their trick: <b>${name}</b>`);
+  if (many === SET.from) return line(`Turns on your ${BUILDS[build].name} trick: <b>${name}!</b>`);
+  return line(many > SET.top ? `Your ${BUILDS[build].name} trick is as good as it gets already.` : `<b>${name}</b> gets better: ${plain(says[many - SET.from])}`);
+}
+
+// ---------------------------------------------------------------- builds
+
+/** The light around the crowns whose trick is on. */
+export const GLOW = { streak: '#ff9f2e', bigpop: '#ff5470', smash: '#ff9a4a', brink: '#a85cff', paint: '#ff5cb0', juggle: '#9bea4e' };
+const inColors = (build) => `--a:${BUILDS[build].colors[0]};--b:${BUILDS[build].colors[1]}`;
+/** The badge of the builds whose trick is on, with a dot for each of their crowns. Until there is one: the build that comes closest. */
+function badgeOf(run) {
+  const on = setsOf(run);
+  const list = on.length ? on.slice(0, 2) : buildsOf(run).slice(0, 1).map(([build]) => ({ build, many: manyOf(run, build), grade: 0 }));
+  if (!list.length) return '';
+  const dots = (many) => `<i>${Array.from({ length: SET.top }, (_, k) => `<u class="${k < many ? 'on' : ''}"></u>`).join('')}</i>`;
+  const one = ({ build, many, grade }) => `<span class="bset ${build} ${grade ? '' : 'dim'}" style="${inColors(build)};--glow:${GLOW[build]}"><b>${BUILDS[build].name}</b>${dots(many)}</span>`;
+  return `<button class="sets ${list.length > 1 ? 'two' : ''}" data-sets aria-label="${list.map(({ build, many }) => `${BUILDS[build].name}: ${many} of ${SET.top} crowns`).join(', ')}">${list.map(one).join('')}</button>`;
+}
+/** Crowns whose build has its trick on glow in its color. `badge`: the build has its badge beside them. */
+export function paintSets(node, run, badge = false) {
+  run.crowns.forEach((me, k) => {
+    const tile = node.querySelector(`[data-own="${k}"]`);
+    if (!tile) return;
+    const { build } = CROWNS[me.id];
+    const on = here(me) && gradeOf(run, build) > 0;
+    tile.classList.toggle('inset', on);
+    if (on) tile.style.setProperty('--glow', GLOW[build]);
+  });
+  if (!badge) return;
+  const html = badgeOf(run);
+  const old = node.querySelector('.sets');
+  if (old ? old.piece === html : !html) return;
+  old?.remove();
+  node.classList.toggle('badged', !!html);
+  if (!html) return;
+  node.insertAdjacentHTML('afterbegin', html);
+  node.firstElementChild.piece = html;
+}
+/** What a trick does with 2, 3 and 4 crowns. What the player hasn't got yet is pale. */
+export const stepsOf = (build, many) => `<div class="steps3">${SETS[build].says.map((text, k) => `<div class="${many >= SET.from + k ? '' : 'no'}"><s>${SET.from + k}</s><span>${words(text)}</span></div>`).join('')}</div>`;
+/** The panel behind the badge: every trick that is on, or the one that is nearest. */
+export function setPanel(run) {
+  const on = setsOf(run);
+  const list = on.length ? on : buildsOf(run).slice(0, 1).map(([build]) => ({ build, many: manyOf(run, build), grade: 0 }));
+  return list.map(({ build, many, grade }) => {
+    const { name } = BUILDS[build];
+    return `<h3 class="fat">${SETS[build].name}</h3><span class="builds"><i class="bt" style="${inColors(build)}">${name} trick</i></span>${stepsOf(build, many)}<small>${grade ? `You have ${many} ${name} crowns.` : `You have ${many || 'no'} ${name} crown. One more turns it on!`}</small>`;
+  }).join('<hr>');
 }
 
 /** The painted face of a boss or a champion. */

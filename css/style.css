@@ -253,8 +253,12 @@ img.art { display: block; object-fit: contain; -webkit-user-select: none; user-s
 .paper.tall { height: min(100%, 660px); }
 .paper.still { animation: none; }
 /* A daily's picture, before it is shared: its room is kept while it is drawn */
-.cardpic { --h: min(42vh, 330px); flex: none; display: flex; justify-content: center; height: var(--h); }
-.cardpic.big { --h: min(58vh, 470px); }
+.cardpic { --h: min(44vh, 400px); flex: none; display: flex; justify-content: center; height: var(--h); }
+.paper:not(:has(.lead:not(.hold))) .cardpic { --h: min(56vh, 470px); }
+.paper .hold { margin-block: -2px -3px; font-size: 13.5px; }
+.paper .candy:disabled { opacity: .6; }
+.dailypic { display: grid; place-items: center; margin-top: 4px; }
+.dailypic .icon { width: 92px; height: auto; animation: bob .7s ease-in-out infinite alternate; }
 .cardpic img { display: block; flex: none; width: calc(var(--h) * 9 / 16); height: var(--h); border-radius: 16px; box-shadow: 0 0 0 2.5px var(--ink), 0 5px 0 2.5px var(--ink); animation: paper .36s var(--bounce); -webkit-touch-callout: default; }
 .paper:has(.wall, .blocks, .pat, .tip) { justify-self: center; }
 @keyframes paper { from { transform: translateY(46px) scale(.82); opacity: 0; } }
@@ -367,6 +371,11 @@ p.big { font-size: 17.5px; text-align: center; text-wrap: balance; }
   .dots { margin-top: 8px; }
   .terms h3 { font-size: 18px; }
   .stats div { padding-block: 7px 8px; }
+  .paper .know { gap: 7px; margin: 0; }
+  .paper .know li { grid-template-columns: 66px 1fr; gap: 9px; min-height: 0; padding: 7px 11px 8px 7px; font-size: 14px; }
+  .paper .know .pic > svg { width: 36px; }
+  .paper .know .pic .tile { width: 44px; }
+  .paper:has(.know) { gap: 10px; }
 }
 @media (max-width: 340px) {
   .paper { padding-inline: 12px; }
@@ -400,6 +409,13 @@ p.big { font-size: 17.5px; text-align: center; text-wrap: balance; }
 .bt.helps { background: rgba(255, 255, 255, .14); color: #e3e9ff; font: 800 11.5px/1 var(--text); -webkit-text-stroke: 0; box-shadow: none; }
 .foot .builds { justify-content: flex-start; margin: 3px 0 4px; }
 .book h3 .bt { font-size: 16px; padding: 4px 10px 5px; border-radius: 9px; }
+.book h3 button { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 0; border: 0; background: none; font: 800 14px/1.1 var(--text); color: #fff; text-align: left; transition: transform .2s var(--bounce); }
+.book h3 button > span:last-child { border-bottom: 2px dotted rgba(255, 255, 255, .45); padding-bottom: 1px; }
+.book h3 .on { color: #ffe14a; }
+.foot:has(.steps3) { flex-direction: column; align-items: stretch; gap: 7px; }
+.foot:has(.steps3) p > b { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 9px; margin: 0; }
+.foot:has(.steps3) .kind { margin: 0; }
+.foot .steps3 { margin: 0; text-align: left; }
 /* A Periscope: the next tray's blocks, over the bag */
 /* The block a Cubby Hole is holding */
 p.held { display: flex; align-items: center; justify-content: center; gap: 10px; font: 800 15px/1.2 var(--text); }

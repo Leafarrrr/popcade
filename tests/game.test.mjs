@@ -43,6 +43,12 @@ await test('a run is kept and found again, and one that these rules don’t know
 await test('the daily is the same for everybody, with every crown but the two nobody has heard of', () => {
   const locked = G.LIST.filter((d) => d.hidden).map((d) => d.id); const make = () => G.newRun({ seed: 'daily-2026-12-25', map: 'donut', token: 1, locked }); assert.deepEqual(make(), make()); assert.deepEqual(locked, ['whiteglove', 'playertwo']);
 });
+await test('a daily that is sent opens as that daily, and nothing else does', async () => {
+  const S = await start(); const lost = (at) => ({ at, won: false }); const all = { at: '3-3', won: true };
+  for (const r of [lost('1-1'), lost('2-3'), lost('11-2'), all]) { const got = S.sentDaily(S.dailyLink('2026-12-25', r)); assert.deepEqual([got.date, got.won, S.further(r, got)], ['2026-12-25', r.won, 0]); if (!r.won) assert.equal(got.at, r.at); }
+  for (const no of ['', '?sw', '?daily=2026-12-25', '?daily=2026-12-25&to=<b>', '?daily=2026-12-25&to=2-4', '?daily=today&to=2-3', '?to=2-3']) assert.equal(S.sentDaily(no), null, no);
+  const order = [...['1-1', '1-3', '2-1', '2-3', '3-1', '3-3', '4-1'].map(lost), all]; order.forEach((a, i) => order.forEach((b, j) => assert.equal(S.further(a, b) + 0, Math.sign(i - j) + 0, `${i} against ${j}`)));
+});
 
 // ---------------------------------------------------------------- saves from before 3.0
 

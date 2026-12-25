@@ -38,7 +38,7 @@ export function boosterPanel(play, k) {
   picture(`boosters/${id}`); // ready to fly by the time it is used
   if (id === 'eraser') rubberArt();
   if (id === 'monster') for (const p of ['monstercan', 'monsterfront', 'monsterlid']) prop(p);
-  return `<h3 class="fat">${def.name}</h3><span class="builds">${boosterTag(id)}</span><p>${words(def.text)}</p>${can ? '' : `<small>${NOT_NOW[id] || 'Not right now.'}</small>`}<button class="candy ${can ? 'go' : 'off'} small use" data-use="${k}"><span>Use it</span></button>`;
+  return `<h3 class="fat">${def.name}</h3><span class="builds">${boosterTag(id)}</span><p>${words(def.text)}</p>${can ? '' : `<small>${id === 'sacrifice' && play.run.crowns.length ? 'You have every Tower that is open so far.' : NOT_NOW[id] || 'Not right now.'}</small>`}<button class="candy ${can ? 'go' : 'off'} small use" data-use="${k}"><span>Use it</span></button>`;
 }
 
 /** Uses it right away, or asks first where it should go. */

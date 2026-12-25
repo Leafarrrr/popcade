@@ -1,19 +1,19 @@
 // Every sheet and full-color screen outside the board and the shop.
 import { PAINT, blockCanvas, mapCanvas, patternCanvas, square } from './art.js';
-import { cardFile, cardText, link } from './card.js';
+import { cardFile, cardText, dayName, link } from './card.js';
 import { patternPays } from './cards.js';
 import { GAME_VERSION } from './content.js';
 import { FEAT, FEATS, FEAT_GROUPS, earned } from './feats.js';
 import { calm } from './fx.js';
 import { helpHtml, helpPictures } from './help.js';
 import { icon } from './icons.js';
-import { COIN, boosterArt, bossArt, chip, powerArt, tagsOf, tokenArt, words } from './look.js';
+import { COIN, boosterArt, bossArt, chip, powerArt, stepsOf, tagsOf, tokenArt, words } from './look.js';
 import { art, bigStar, boardPreview, cloud, hands, iconPic, island, mapBadge, mascot, note, padlock, paintTitles, paintedHead, pointer, sparkles, title, titlePic } from './looks.js';
 import * as music from './music.js';
 import * as G from './rules.js';
 import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
-import { SPEEDS, dailyResult, eraseAll, isOpen, loadRun, meta, saveMeta, today, topToken } from './store.js';
+import { SPEEDS, dailyLink, dailyResult, eraseAll, further, isOpen, loadRun, meta, saveMeta, today, topToken } from './store.js';
 import * as T from './story.js';
 import { $, $$, bump, closeCover, closeSheet, coverOpen, fmt, heartSvg, move, one, openCover, openSheet, plural, seat, times, toast } from './ui.js';
 import { isLocked, lockText } from './unlocks.js';
@@ -47,8 +47,8 @@ function confirm(title, text, yes, then, back = () => {}) {
   });
 }
 
-/** For somebody who has played before there were these rules: what is new, once. */
-export function returned(app) {
+/** For somebody who has played before there were these rules: what is new, once. `then`: what they see after it. */
+export function returned(app, then = () => {}) {
   const was = meta.returned;
   const done = () => { delete meta.returned; saveMeta(); };
   openSheet('New rules!', `<p class="lead">Popcade plays in a new way now.</p>
@@ -59,98 +59,113 @@ export function returned(app) {
     </ul>
     <p class="lead">Your maps, tokens and achievements are all still here.${was === 'run' ? ' Only the run you were in could not go on.' : ''}</p>
     <button class="candy go" data-do="steps"><span>Show me in 4 moves</span></button><button class="candy blue" data-do="ok"><span>I’ll find out</span></button>`, {
-    onDismiss: done,
-    actions: { ok: () => { closeSheet(); done(); }, steps: () => { closeSheet(); done(); app.teach(() => app.quit()); } },
+    onDismiss: () => { done(); then(); },
+    actions: { ok: () => { closeSheet(); done(); then(); }, steps: () => { closeSheet(); done(); app.teach(() => app.quit(then)); } },
   });
 }
+
+const gotTo = (who, { won, at }) => `${who} ${won ? 'beat every stage' : `got to level ${at}`}`;
 
 export function dailyDone(app, date, result) {
-  const share = dailyShare(date, result);
-  const paper = openSheet('Daily done', `<p class="lead">${result.won ? `You beat ${championOf(result.map).name}!` : `You got to level ${result.at}.`} Your biggest pop was <b>${fmt(result.best)}</b>.<br>A new one starts at midnight.</p>
-    <div class="cardpic"></div>
-    <button class="candy go" data-do="share">${icon('share')}<span>Share</span></button>`, { actions: { share } });
-  // The picture that gets shared, shown here as soon as it is drawn.
-  share.made().then((pic) => {
-    const box = $('.cardpic', paper);
-    if (pic && box?.isConnected) box.innerHTML = `<img src="${pic.url}" alt="Your daily, as a picture">`;
+  sendDaily(date, result)('Daily done', `${result.won ? `You beat ${championOf(result.map).name}!` : `${gotTo('You', result)}.`} Your biggest pop was <b>${fmt(result.best)}</b>.<br>A new one starts at midnight.`);
+}
+
+/** Somebody has opened a daily that was sent to them. `sent`: what its link says, { date, at, won } (store.js). */
+export function challenge(app, sent) {
+  const { date, done, going } = titleState();
+  const theirs = gotTo('They', sent);
+  if (sent.date === date && done) {
+    const won = further(done, sent);
+    sendDaily(date, done)('Daily done', `${gotTo('You', done)}. ${theirs}.<br><b>${won > 0 ? 'You win!' : won < 0 ? 'They win this time!' : 'It’s a draw!'}</b>`);
+    return;
+  }
+  const text = sent.date === date
+    ? `A friend sent you today’s Daily.<br><b>${theirs}.</b><br>Same map, same bosses. ${sent.won ? 'Can you do it too?' : 'Can you get further?'}`
+    : `A friend sent you the Daily of ${dayName(sent.date)}.<br><b>${theirs}.</b><br>Today’s is a different one. ${done ? 'You have played it already!' : 'Give it a go!'}`;
+  openSheet('Daily challenge', `<div class="dailypic">${iconPic('daily')}</div><p class="lead">${text}</p>
+    <button class="candy go" data-do="play"><span>${done ? 'See how it went' : going ? 'Keep playing' : 'Play the Daily'}</span></button>`, {
+    actions: { play: () => { closeSheet(); app.daily(); } },
   });
 }
 
 /**
- * The Share button of a finished daily: the end screen as a picture (js/card.js). It is drawn `wait` ms after the
- * button shows, so a tap can hand it to the share sheet at once: an iPhone only opens that straight from a tap.
+ * A finished daily that can be sent: its end screen as a picture (js/card.js), and words with a link that opens that
+ * daily. They go out one at a time, as an iPhone loses the picture when words come along, or sends nothing at all.
+ * The picture is drawn `wait` ms after its button shows, so that a tap can hand it over at once: a phone only opens
+ * its share sheet straight from a tap. `on`: the class of the cover it is for; once that is gone, it isn't drawn.
+ * Returns what shows the sheet: `(title, lead)`.
  */
-function dailyShare(date, result, wait = 0, on = '') {
-  let pic = null;
+function sendDaily(date, result, wait = 0, on = '') {
   let job = null;
-  const made = () => (job ||= cardFile(date, result).then((p) => (pic = p), () => null));
-  // Drawn ahead only while its screen is still up (`on`: the class of that cover).
+  const made = () => (job ||= cardFile(date, result).catch(() => null));
   const timer = setTimeout(() => { if (!on || (coverOpen() && $('#cover').classList.contains(on))) made(); }, wait);
-  const go = async () => {
+  const words = `${cardText(date, result)}\n${link()}${dailyLink(date, result)}`;
+  return (title = 'Send your Daily', lead = '') => {
     clearTimeout(timer);
-    const text = `${cardText(date, result)}\n${link()}`;
-    const ready = pic || await made();
-    if (ready && navigator.canShare?.({ files: [ready.file] })) {
-      try {
-        await navigator.share({ files: [ready.file], text });
-        return;
-      } catch (err) {
-        if (err.name === 'AbortError') return;
-      }
-    }
-    if (ready) showCard(ready, text);
-    else shareText(text);
+    showDaily(title, lead, made(), words);
   };
-  go.made = made;
-  return go;
 }
 
-/**
- * The picture, when the share sheet couldn't take it straight away: Share tries the share sheet again (it can
- * take the picture now that it is drawn, or else the words), and Save and Copy work everywhere else.
- */
-function showCard(pic, text) {
-  const save = () => {
-    const a = Object.assign(document.createElement('a'), { href: pic.url, download: pic.file.name });
-    document.body.append(a);
-    a.click();
-    a.remove();
+/** Can this phone's share sheet take a picture? */
+const takesPictures = () => !!navigator.canShare?.({ files: [new File(['-'], 'popcade.png', { type: 'image/png' })] });
+
+/** The sheet with a finished daily: its picture, and the buttons that send it. `made`: the picture, once it is drawn. */
+function showDaily(title, lead, made, words) {
+  const sends = takesPictures();
+  let pic = null;
+  let last = 0;
+  /** Opens the share sheet. False if it didn't open, so that there is something else to try. */
+  const send = async (what) => {
+    if (performance.now() - last < 700) return true; // the second tap of a double tap
+    last = performance.now();
+    try { await navigator.share(what); } catch (err) { return err.name === 'AbortError'; }
+    return true;
   };
-  const send = async () => {
-    const files = navigator.canShare?.({ files: [pic.file] }) ? [pic.file] : undefined;
-    try {
-      await navigator.share(files ? { files, text } : { text });
-    } catch (err) {
-      if (err.name !== 'AbortError') toast('Sharing did not work here.');
+  const actions = {
+    // Other phones put the words under the picture.
+    pic: async () => { if (!await send(isApple() ? { files: [pic.file] } : { files: [pic.file], text: words })) toast('That did not open. Hold the picture to save it.', 3600); },
+    link: async () => { if (!navigator.share || !await send({ text: words })) copyWords(words); },
+    save: () => { const a = Object.assign(document.createElement('a'), { href: pic.url, download: pic.file.name }); document.body.append(a); a.click(); a.remove(); },
+    copy: () => copyPicture(pic, words),
+  };
+  // The green ones need the picture.
+  const green = (id, name) => `<button class="candy go" data-do="${id}" disabled>${id === 'pic' ? icon('share') : ''}<span>${name}</span></button>`;
+  const blue = `<button class="candy blue" data-do="link">${navigator.share ? icon('share') : ''}<span>${navigator.share ? 'Link' : 'Copy link'}</span></button>`;
+  const duo = (...two) => `<div class="duo">${two.join('')}</div>`;
+  const hint = sends ? 'Send it to a friend, or hold the picture to save it.' : isApple() ? 'Hold the picture to save it.' : '';
+  const paper = openSheet(title, `${lead ? `<p class="lead">${lead}</p>` : ''}<div class="cardpic"></div>${hint ? `<p class="lead hold">${hint}</p>` : ''}
+    ${sends ? duo(green('pic', 'Picture'), blue) : isApple() ? duo(green('copy', 'Copy picture'), blue) : duo(green('save', 'Save picture'), green('copy', 'Copy picture')) + blue}`, { actions });
+  made.then((p) => {
+    const box = $('.cardpic', paper);
+    if (!box?.isConnected) return;
+    pic = p;
+    if (pic) {
+      box.innerHTML = `<img src="${pic.url}" alt="Your daily, as a picture">`;
+      for (const node of $$('[disabled]', paper)) node.disabled = false;
+      return;
     }
-  };
-  const both = `<div class="duo"><button class="candy ${navigator.share ? 'blue' : 'go'}" data-do="save"><span>Save picture</span></button><button class="candy blue" data-do="copy"><span>Copy picture</span></button></div>`;
-  openSheet('Share your Daily', `<div class="cardpic big"><img src="${pic.url}" alt="Your daily, as a picture"></div>
-    ${navigator.share ? `<button class="candy go" data-do="send">${icon('share')}<span>Share</span></button>` : ''}${both}`, {
-    actions: { save, send, copy: () => copyPicture(pic, text) },
+    // It couldn't be drawn. There is still the link.
+    for (const node of [box, $('.hold', paper), ...$$('[disabled]', paper)]) node?.remove();
+    const row = $('.duo', paper);
+    row.replaceWith(...row.children);
   });
 }
 
-async function copyPicture(pic, text) {
+async function copyWords(words) {
+  try {
+    await navigator.clipboard.writeText(words);
+    toast('Copied! Paste it anywhere.');
+  } catch {
+    toast('That did not work here.');
+  }
+}
+
+async function copyPicture(pic, words) {
   try {
     await navigator.clipboard.write([new ClipboardItem({ [pic.file.type]: pic.file })]);
     toast('Picture copied! Paste it anywhere.');
   } catch {
-    try {
-      await navigator.clipboard.writeText(text);
-      toast('Copied the words! Paste them anywhere.');
-    } catch {
-      toast('Copying did not work here.');
-    }
-  }
-}
-
-async function shareText(text) {
-  try {
-    if (navigator.share) await navigator.share({ text });
-    else { await navigator.clipboard.writeText(text); toast('Copied! Paste it anywhere.'); }
-  } catch (err) {
-    if (err.name !== 'AbortError') toast('Sharing did not work here.');
+    copyWords(words);
   }
 }
 
@@ -464,7 +479,7 @@ function summary(run, won) {
   const score = won ? goal : got.score; // "You win!" can be a lie
   const { id, at } = run.fights[run.n];
   const record = s.best > 0 && before.pop > 0 && s.best > before.pop;
-  const seed = run.daily ? run.daily.slice(5).replace('-', '/') : run.seed;
+  const seed = run.daily ? dayName(run.daily) : run.seed;
   const row = (i, pic, label, value, extra = '') => `<li style="--i:${i}">${art(pic)}<span>${label}</span>${value}${extra}</li>`;
   return `<section class="slab tally">${hands()}
     <p class="where">${mapBadge(map.id)}<span>${map.name}</span><i></i><span>${map.proto ? 'His game' : won ? `Stage ${G.stageOf(run)}` : `Level ${dashed(at)}`}</span></p>
@@ -518,7 +533,7 @@ const orbit = () => `<span class="orbit"><i class="ring"></i>${[0, 1, 2, 3].map(
 
 export function over(app) {
   const { run } = app;
-  const share = run.daily ? dailyShare(run.daily, meta.daily[run.daily] || dailyResult(run), 1400, 'runover') : () => {};
+  const send = run.daily ? sendDaily(run.daily, meta.daily[run.daily] || dailyResult(run), 1400, 'runover') : () => {};
   const cover = openCover('runover', `
     ${sparkles(20, 11)}
     ${title([['Run', 'white'], ['over', 'gold']])}
@@ -532,7 +547,7 @@ export function over(app) {
     again: () => app.quit(() => setup(app)),
     // The same run from its start: the same bosses, levels and cards.
     retry: () => app.start({ map: run.map, difficulty: run.token, seed: run.seed, seen: run.seen, first: run.first, test: run.test }),
-    share,
+    share: () => send(),
     copy: (node) => copy(node.dataset.seed),
   }, 0.16);
   paintTitles(cover);
@@ -542,7 +557,7 @@ export function over(app) {
 
 export function victory(app) {
   const { run } = app;
-  const share = run.daily ? dailyShare(run.daily, meta.daily[run.daily] || dailyResult(run), 1400, 'runover') : () => {};
+  const send = run.daily ? sendDaily(run.daily, meta.daily[run.daily] || dailyResult(run), 1400, 'runover') : () => {};
   const cover = openCover('runover victory', `
     ${sparkles(24, 5)}
     ${title([['You', 'white'], ['win!', 'gold']])}
@@ -555,7 +570,7 @@ export function victory(app) {
     finish: () => app.finish(),
     again: () => app.finish(() => setup(app)),
     more: () => app.endless(),
-    share,
+    share: () => send(),
     copy: (node) => copy(node.dataset.seed),
   }, 0.3);
   paintTitles(cover);
@@ -823,13 +838,14 @@ export function book() {
   };
   // The crowns by build, rarest last. The bosses' crowns have a shelf of their own.
   const shelves = [
-    ...Object.entries(G.BUILDS).map(([id, b]) => [b.name, G.LIST.filter((d) => !d.boss && d.build === id), b.colors]),
+    ...Object.entries(G.BUILDS).map(([id, b]) => [b.name, G.LIST.filter((d) => !d.boss && d.build === id), b.colors, G.SETS[id] && id]),
     ['Boss crowns', G.LIST.filter((d) => d.boss), ['#ffb3c0', '#d61f45']],
   ].filter(([, list]) => list.length);
   const paper = openSheet('Stickers', `<div class="scroll book">
-    ${shelves.map(([name, list, [a, b]]) => {
+    ${shelves.map(([name, list, [a, b], set]) => {
     const sorted = [...list].sort((x, y) => x.rar - y.rar);
-    return `<h3><span class="bt" style="--a:${a};--b:${b}">${name}</span><small>${list.filter((d) => meta.tiles.includes(d.id)).length} of ${list.length}</small></h3><div class="wall">${sorted.map(cell).join('')}</div>`;
+    const tag = `<span class="bt" style="--a:${a};--b:${b}">${name}</span>`;
+    return `<h3>${set ? `<button data-set="${set}" aria-label="The ${name} trick">${tag}<span>${G.SETS[set].name}</span></button>` : tag}<small>${list.filter((d) => meta.tiles.includes(d.id)).length} of ${list.length}</small></h3><div class="wall">${sorted.map(cell).join('')}</div>`;
   }).join('')}
     <h3>Bosses beaten<small>${beaten} of ${BOSSES.length}</small></h3><div class="wall four">${BOSSES.map((b) => (meta.bosses.includes(b.id) ? `<button data-boss="${b.id}" aria-label="${b.name}">${bossArt(b.id)}</button>` : blank)).join('')}</div>
     ${T.tornPage()}</div><div class="foot"></div>`, { cls: 'tall' });
@@ -837,7 +853,7 @@ export function book() {
 
   // What the chosen sticker does stands below, until something else is pressed.
   let chosen = null;
-  const foot = (html) => { $('.foot', paper).innerHTML = `<p${chosen ? '' : ' class="lead"'}>${html}</p>`; };
+  const foot = (html, more = '') => { $('.foot', paper).innerHTML = `<p${chosen ? '' : ' class="lead"'}>${html}</p>${more}`; };
   const choose = (node) => {
     chosen?.classList.remove('on');
     chosen = node === chosen ? null : node;
@@ -848,13 +864,14 @@ export function book() {
     chosen.classList.add('on');
     bump(chosen, 1.2);
     sound.tap();
-    const { tile, boss, lock } = chosen.dataset;
+    const { tile, boss, lock, set } = chosen.dataset;
+    if (set) { foot(`<b>${G.SETS[set].name}<span class="kind">With 2, 3 or 4 ${G.BUILDS[set].name} crowns</span></b>`, stepsOf(set, G.SET.top)); return; }
     if (boss) { const b = G.FIGHTS[boss]; foot(`<b>${b.name}<span class="kind">${b.last ? 'Champion' : 'Boss'}</span></b>${b.text}`); return; }
     const d = G.CROWNS[tile || lock];
     if (lock && d.hidden) foot(`<b>???<span class="kind">Locked</span></b><span class="deed"><span>${words(lockText(lock))}</span></span>`);
     else foot(`<b>${d.name}${lock ? '<span class="kind">Locked</span>' : ''}</b>${tagsOf(d.id)}${words(d.text())}${lock ? `<span class="deed">${padlock()}<span>${words(lockText(lock))}</span></span>` : ''}`);
   };
-  paper.addEventListener('click', (e) => { if (!e.target.closest('.foot')) choose(e.target.closest('.wall button')); });
+  paper.addEventListener('click', (e) => { if (!e.target.closest('.foot')) choose(e.target.closest('.wall button, h3 button')); });
   choose(null);
 }
 

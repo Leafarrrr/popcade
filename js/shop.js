@@ -2,12 +2,13 @@
 // crowns and boosters on the shelf. What happens in it is up to market.js.
 import { patternCanvas } from './art.js';
 import { FIGHTS } from './bosses.js';
-import { CROWNS, stateOf } from './crowns.js';
+import { BUILDS, CROWNS, stateOf } from './crowns.js';
 import { calm, coinArt, rnd } from './fx.js';
 import { BOOSTER, PACK_SIZE, PATTERN, POWER, packName, packText, powerText } from './goods.js';
-import { CHEVRON, COIN, PIP, ROUND, boosterArt, boosterTag, buildTag, colorsOf, fillShelf, friends, nameTag, packArt, refill, sparkles, sticker, tag, tagsOf, words } from './look.js';
+import { CHEVRON, COIN, GLOW, PIP, ROUND, boosterArt, boosterTag, buildTag, colorsOf, brings, fillShelf, nameTag, paintSets, packArt, refill, sparkles, sticker, tag, tagsOf, words } from './look.js';
 import * as M from './market.js';
 import { patternText } from './cards.js';
+import { SET, SETS, manyOf } from './sets.js';
 import { PAINT } from './art.js';
 import { buzz, sound } from './sound.js';
 import { $, $$, bump, fmt, icon, middle, move, plural, toast, wire } from './ui.js';
@@ -131,6 +132,7 @@ export class Shop {
     n.ahead.classList.toggle('tough', !!foe.boss);
     n.ahead.setAttribute('aria-label', `Pause. Next is ${foe.name}, ${next.at}`);
     fillShelf(n.shelf, run, '', true);
+    paintSets(n.shelf, run);
 
     const cost = M.rerollPrice(run);
     n.offers.dataset.n = shop.offers.length;
@@ -141,6 +143,14 @@ export class Shop {
     $('.reroll .candy', n.offers).classList.toggle('off', run.coins < cost);
     // Patterns are drawn on canvases, which go in once the card is there.
     shop.offers.forEach((o, k) => { const node = n.offers.children[k]; if (o.kind === 'pattern' && fresh.includes(node)) $('.art', node).append(patternCanvas(o.id, 70)); });
+    // The one for the player's build has a ribbon. It comes and goes by itself, since another crown can make another build the best one.
+    const best = M.mainOf(run);
+    shop.offers.forEach((o, k) => {
+      const card = $('.card', n.offers.children[k]);
+      const mine = o.kind === 'crown' && !o.sold && CROWNS[o.id].build === best;
+      const old = $('.rib', card);
+      if (!mine) old?.remove(); else if (!old) card.insertAdjacentHTML('beforeend', '<i class="rib">For your build</i>');
+    });
 
     const price = ticket ? M.powerPrice(run) : 0;
     // A new one comes after each boss, but there is no shop after the last fight.
@@ -220,7 +230,7 @@ export class Shop {
       if (!o || (o.sold && this.picked === what)) return null;
       if (o.kind === 'pattern') return { name: PATTERN[o.id].name, kind: `Pattern: level ${run.patterns[o.id]} to ${run.patterns[o.id] + 1}`, cls: 'pk-patterns', text: patternText(o.id), price: o.price };
       if (o.kind === 'booster') return { name: BOOSTER[o.id].name, kind: 'Booster: one use', cls: 'pk-boosters', text: BOOSTER[o.id].text, price: o.price };
-      return { name: CROWNS[o.id].name, tags: tagsOf(o.id), text: CROWNS[o.id].text(), fits: friends(run, o.id), price: o.price };
+      return { name: CROWNS[o.id].name, tags: tagsOf(o.id), text: CROWNS[o.id].text(), fits: brings(run, o.id), price: o.price };
     }
     if (kind === 'power') return run.ticket && { name: POWER[run.ticket.id].name, kind: 'Blockprint: lasts the whole run', cls: 'power', text: powerText(run, run.ticket.id), price: M.powerPrice(run) };
     if (kind === 'pack') { const p = run.shop.packs[arg]; const { take } = PACK_SIZE[p.size]; return { name: packName(p.id, p.size), kind: take > 1 ? `Opens right away · pick ${take}` : 'Opens right away', cls: `pk-${p.id}`, text: packText(run, p.id, p.size), price: p.price }; }
@@ -350,6 +360,25 @@ export class Shop {
     buzz.go(22);
     this.paint();
     move($$(which, this.node.shelf).pop(), [{ transform: 'scale(1.3, .7)' }, { transform: 'scale(.9, 1.14)', offset: 0.4 }, { transform: 'none' }], { duration: 340 });
+    if (which === '[data-own]') this.soon(calm() ? 0 : 340, () => this.trick());
+  }
+  /** Did the crown that just came turn on the trick of its build, or make it better? That is worth a sign, and it says what is new. */
+  trick() {
+    const { run, fx } = this;
+    const { build } = CROWNS[run.crowns[run.crowns.length - 1]?.id] || {};
+    const many = SETS[build] ? manyOf(run, build) : 0;
+    if (many < SET.from || many > SET.top) return;
+    const [[lite], color] = [BUILDS[build].colors, GLOW[build]];
+    const { name, says } = SETS[build];
+    const [x, y] = [innerWidth / 2, innerHeight * 0.44];
+    fx.flash(0.25, lite);
+    fx.ring(x, y, 30, 230, { width: 20, life: 0.5, color: lite });
+    fx.boom(x, y, `${name}!`, { sub: `Your ${BUILDS[build].name} trick ${many === SET.from ? 'is on' : 'got better'}`, color, lite, size: Math.min(44, innerWidth / (name.length * 0.66)), life: 2 });
+    fx.stars(x, y, 24, { power: 2.2, size: 22, five: true, colors: [lite, '#fff', '#ffe14a'] });
+    run.crowns.forEach((me, k) => { if (CROWNS[me.id].build === build) move($(`[data-own="${k}"]`, this.node.shelf), [{ transform: 'none' }, { transform: 'translateY(-12px) scale(1.22) rotate(-6deg)', offset: 0.4 }, { transform: 'none' }], { duration: 420, delay: k * 80 }); });
+    sound.allClear();
+    buzz.go([20, 30, 50]);
+    this.say(`<span>${words(says[many - SET.from])}</span>`, 5200);
   }
 
   /** The Blockprint is bought: it fills the screen, bursts, and counts from now on. */

@@ -3,6 +3,7 @@
 // The rules finish a move at once and return events. This file keeps its own copy of what is on screen (`view`) and
 // walks it through those events, so the rules never wait for an animation, and an animation can always be skipped.
 import * as G from './rules.js';
+import * as B from './builds.js';
 import * as D from './demo.js';
 import * as F from './foes.js';
 import * as H from './hints.js';
@@ -13,7 +14,7 @@ import * as M from './marks.js';
 import * as T from './tricks.js';
 import { INK, PAINT, PIC, bulbSpots, cabinetPath, hammer, paintCabinet, paintOf, square, squareCanvas } from './art.js';
 import { calm, clamp, out, paced, rnd, spring, tempo } from './fx.js';
-import { fillShelf, signOf, tagsOf, words } from './look.js';
+import { fillShelf, paintSets, setPanel, signOf, tagsOf, words } from './look.js';
 import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
 import { $, $$, bump, fmt, heartSvg, middle, move, plural, times } from './ui.js';
@@ -84,14 +85,14 @@ function warning(what, when, kinds, moves, many) {
 const paintOn = (cell) => (cell.k === 'crown' ? 'gilt' : cell.k === 'p2' ? 'rival' : cell.s || cell.c);
 /** How far under the middle of a sign its number goes. A sign is as big as the phone allows, however small the squares are. */
 const below = (size, sub = '') => size * (sub ? 1.36 : 1.08) + 16;
-const blank = (map) => ({ who: '', away: new Set(), binned: false, board: new Array(map.on.length).fill(null), tray: [null, null, null], born: [0, 0, 0], need: 0, combo: 0, lamps: 0, bar: 0, left: 0, hearts: 3, swaps: 0, marks: null, moves: null, frozen: { rows: [], cols: [] }, double: false, midas: false, prize: 0, wait: 1, fog: null });
+const blank = (map) => ({ who: '', away: new Set(), binned: false, board: new Array(map.on.length).fill(null), tray: [null, null, null], born: [0, 0, 0], kept: [], ripe: null, need: 0, combo: 0, lamps: 0, bar: 0, left: 0, hearts: 3, swaps: 0, marks: null, moves: null, frozen: { rows: [], cols: [] }, double: false, midas: false, prize: 0, wait: 1, fog: null });
 
 export class Play {
   constructor(app) {
     this.app = app;
     this.fx = app.fx;
     this.root = $('#play');
-    this.node = Object.fromEntries(['place', 'hearts', 'who', 'face', 'name', 'does', 'combo', 'talk', 'bars', 'shelf', 'told', 'till', 'wrap', 'alarm', 'board', 'say', 'rack', 'tray', 'notice', 'bin', 'swaps', 'next'].map((id) => [id, $(`#${id}`)]));
+    this.node = Object.fromEntries(['place', 'hearts', 'who', 'face', 'name', 'does', 'combo', 'talk', 'bars', 'shelf', 'told', 'till', 'wrap', 'alarm', 'board', 'hues', 'say', 'rack', 'tray', 'notice', 'low', 'bin', 'swaps', 'side', 'next'].map((id) => [id, $(`#${id}`)]));
     this.g = this.node.board.getContext('2d');
     this.tg = this.node.tray.getContext('2d');
     this.plate = document.createElement('canvas');
@@ -115,6 +116,13 @@ export class Play {
 
     this.node.tray.addEventListener('pointerdown', (e) => this.grab(e));
     this.node.wrap.addEventListener('pointerdown', (e) => this.point(e));
+    // Beside the tray: a block of the player's own is dragged like any other, and an empty place says what it is for.
+    this.node.side.addEventListener('pointerdown', (e) => {
+      const k = e.target.closest('[data-kept]')?.dataset.kept;
+      if (k != null) this.grab(e, G.KEPT + Number(k));
+    });
+    this.node.side.addEventListener('click', (e) => { const place = e.target.closest('button:not([data-kept])'); if (place && !this.drag) B.tapPlace(this, place); });
+    this.node.hues.addEventListener('click', (e) => { const c = e.target.closest('[data-hue]')?.dataset.hue; if (c != null) B.pickColor(this, Number(c)); });
     window.addEventListener('pointermove', (e) => this.move(e), { passive: true });
     window.addEventListener('pointerup', (e) => this.drop(e));
     window.addEventListener('pointercancel', (e) => this.drop(e, true));
@@ -122,7 +130,7 @@ export class Play {
     // A crown or a booster says what it does, until anything else is touched. A booster's panel has a button to use it.
     // The hearts, the bar and all the rest around the board say what they are about.
     this.asked = '';
-    window.addEventListener('pointerdown', (e) => { if (this.asked && !e.target.closest?.('#shelf, [data-ask], #told .use')) this.ask(''); }, true);
+    window.addEventListener('pointerdown', (e) => { if (this.asked && !e.target.closest?.('#shelf, [data-ask], #told .use')) { this.ask(''); this.shut = e; } }, true);
     this.root.addEventListener('click', (e) => {
       const key = e.target.closest('[data-ask]')?.dataset.ask;
       if (!key || this.drag || L.on(this)) return;
@@ -131,12 +139,12 @@ export class Play {
       this.ask(key);
     });
     this.node.shelf.addEventListener('click', (e) => {
-      const { own, booster } = e.target.closest('[data-own], [data-booster]')?.dataset || {};
+      const { own, booster, sets } = e.target.closest('[data-own], [data-booster], [data-sets]')?.dataset || {};
       sound.unlock();
-      if (own == null && booster == null) { this.ask(''); return; }
+      if (own == null && booster == null && sets == null) { this.ask(''); return; }
       sound.tap();
       this.setAim(null);
-      this.ask(own != null ? `own${own}` : `boo${booster}`);
+      this.ask(sets != null ? 'sets' : own != null ? `own${own}` : `boo${booster}`);
     });
     this.node.told.addEventListener('click', (e) => {
       const k = e.target.closest('[data-use]')?.dataset.use;
@@ -174,6 +182,8 @@ export class Play {
   }
   /** Where a crown lies on the shelf: -1 when the player doesn't have it. */
   own(id) { return this.run.crowns.findIndex((me) => me.id === id); }
+  /** The strip of bulbs around the board. */
+  get frameWide() { return FRAME; }
   /** The slots of the tray: three, and up to six with the crowns for it. */
   get slots() { return Math.max(3, this.view.tray.length); }
   /** Can this block go anywhere on the board as it looks now? */
@@ -217,7 +227,8 @@ export class Play {
     node.bars.innerHTML = foe.phases.map(() => `<div class="seg"><i class="trail"></i><i class="fill"></i><i class="peek"></i>${foe.boss ? '' : '<span></span>'}</div>`).join('');
     this.root.hidden = false;
     this.fitted = '';
-    this.shelfKey = '';
+    this.shelfKey = this.sideKey = '';
+    this.calmed = false;
     this.paintShelf();
     this.layout();
     this.pending = events;
@@ -257,6 +268,7 @@ export class Play {
     this.hurt = null;
     this.setAim(null);
     this.ask('');
+    B.closeColor(this);
     clearTimeout(this.tillTimer);
     this.node.till.hidden = true;
     this.root.classList.remove('angry', 'danger');
@@ -299,6 +311,9 @@ export class Play {
     v.marks = f.marks?.map((m) => ({ ...m, t0: v.marks?.find((x) => x.i === m.i && x.way === m.way)?.t0 || 0 })) || null;
     this.what = G.comingOf(this.run)?.what || '';
     v.moves = (f.marks && f.moves?.map((m) => ({ ...m }))) || null; // copies: the rules cross one off before the screen has shown it
+    v.kept = (f.kept || []).map((p) => ({ ...p }));
+    v.ripe = f.ripe ? { ...G.ripeOf(f), left: f.ripe } : null;
+    if (!f.asks) B.closeColor(this);
     for (const [i, a] of this.anims) if (a.cell && v.board[i]) this.anims.delete(i); // what went is gone, and something else lies there
     if (D.isHim(this)) D.sync(this);
     this.paintHud();
@@ -435,6 +450,7 @@ export class Play {
     this.paintDanger();
     this.paintSay();
     this.paintShelf();
+    B.paintSide(this);
   }
 
   /** The Swap button: somebody can throw it away for a tray, and shakes it before he does. */
@@ -465,6 +481,7 @@ export class Play {
     const key = [...crowns.map((me) => me.id), '|', ...boosters].join();
     if (this.keepShelf) return; // a crown is about to be traded: until then the old one is there
     if (this.shelfKey !== key) { this.shelfKey = key; fillShelf(shelf, this.run); }
+    paintSets(shelf, this.run, true);
     if (was !== shelf.hidden && this.fitted) this.refit();
     crowns.forEach((me, k) => { this.sign(k, signOf(this.run, me)); this.crownNode(k)?.classList.toggle('grabbed', this.view.away.has(me.id)); });
     const help = this.fight?.phase === 'play' && G.stuck(this.run) ? G.helpers(this.run) : [];
@@ -493,10 +510,11 @@ export class Play {
     const [, kind, k] = key.match(/^(own|boo)(\d+)$/) || [];
     const mine = kind && this.run?.[kind === 'own' ? 'crowns' : 'boosters'][k];
     let html = '';
-    if (key !== this.asked) html = !kind ? H.about(this, key) : !mine ? '' : kind === 'boo' ? K.boosterPanel(this, Number(k)) : this.crownPanel(mine);
+    if (key !== this.asked) html = key === 'sets' ? setPanel(this.run) : !kind ? H.about(this, key) : !mine ? '' : kind === 'boo' ? K.boosterPanel(this, Number(k)) : this.crownPanel(mine);
     this.asked = html ? key : '';
     told.hidden = !html;
     for (const node of $$('.tile', shelf)) node.classList.toggle('on', !!html && !!kind && node.dataset[kind === 'own' ? 'own' : 'booster'] === k);
+    $('.sets', shelf)?.classList.toggle('on', !!html && key === 'sets');
     if (!html) return;
     told.innerHTML = html;
     if (kind) bump($('.tile.on', shelf), 1.16);
@@ -553,6 +571,7 @@ export class Play {
     if (row.children.length !== all) row.innerHTML = '<i></i>'.repeat(all);
     combo.classList.toggle('none', !n && !this.view.double && !this.view.midas && G.timesOf(this.run, 1) <= 1);
     combo.dataset.next = this.view.midas ? 'coins' : this.view.double ? 'x2' : '';
+    combo.classList.toggle('steady', n > 0 && this.fight.phase === 'play' && G.brim(this.run));
     $('b', combo).textContent = times(G.timesOf(this.run, n + 1));
     [...row.children].forEach((lamp, i) => lamp.classList.toggle('on', i < lamps));
   }
@@ -664,8 +683,8 @@ export class Play {
     }
     if (this.live(now)) return true;
     // Only the bulbs and the marks are moving: that takes no 60 pictures a second.
-    const { combo, marks, frozen, tray, board } = this.view;
-    const busy = marks || frozen.rows.length + frozen.cols.length > 0 || tray.some((p) => p?.hid || p?.tied || p?.held) || board.some((cell) => cell?.s === 'cat' || cell?.k === 'crown');
+    const { combo, marks, frozen, tray, board, ripe } = this.view;
+    const busy = marks || ripe || frozen.rows.length + frozen.cols.length > 0 || tray.some((p) => p?.hid || p?.tied || p?.held) || board.some((cell) => cell?.s === 'cat' || cell?.k === 'crown');
     if (!this.blink && (combo || busy)) this.blink = setTimeout(() => { this.blink = 0; this.wake(); }, busy ? 50 : this.pace());
     return false;
   }
@@ -755,7 +774,7 @@ export class Play {
         over = what.k ? 0 : 1;
         shine = 0.34 * q * q;
       }
-      if (ghost?.bombed.has(i)) { const q = 0.5 + 0.5 * Math.sin(now / 70 + i); sx = sy = 1 + 0.1 * q; shine = 0.45 * q; } // a Color Bomb would take this one along
+      if (ghost?.bombed.has(i) || ghost?.blown.has(i)) { const q = 0.5 + 0.5 * Math.sin(now / 70 + i); sx = sy = 1 + 0.1 * q; shine = 0.45 * q; } // a Color Bomb would take this one along
       if (shaky.has(i)) { dx += Math.sin(now / 19 + i) * 0.045; dy += Math.cos(now / 23 + i * 2) * 0.03; } // this stone is about to go
       if (a) {
         const p = (now - a.t0) / a.dur;
@@ -856,6 +875,7 @@ export class Play {
       M.drawFrozen(this, g, now);
       M.drawMarks(this, g, now, ghost);
       if (!this.landing) M.drawMoves(this, g, now);
+      B.drawRipe(this, g, now);
       K.drawAim(this, g, now);
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -941,11 +961,12 @@ export class Play {
       const speed = (at.x - (d.lastX ?? at.x)) / dt;
       d.seen = now; d.lastX = at.x;
       d.tilt = (d.tilt || 0) + (clamp(speed * 0.00042, -0.24, 0.24) - (d.tilt || 0)) * Math.min(1, dt * 13);
+      d.slip = (d.slip || 0) + ((d.over ? 1 : 0) - (d.slip || 0)) * Math.min(1, dt * 20);
       draw(d.piece, at.x, at.y, at.size, d.tilt);
     } else if (b) {
       const p = clamp((now - b.t0) / b.ms, 0, 1);
       const k = b.land || b.bin ? p * p : spring(p);
-      if (p >= 1) { this.back = null; this.fx.held = null; this.wake(); return; }
+      if (p >= 1) { this.back = null; this.fx.held = null; if (b.slot >= G.KEPT) B.paintSide(this); this.wake(); return; }
       draw(b.piece, b.x + (b.tx - b.x) * k, b.y + (b.ty - b.y) * k, Math.max(2, b.size + (b.tsize - b.size) * k), (b.tilt || 0) * (1 - p) + (b.bin ? p * 3 : 0), 1 - p);
     } else this.fx.held = null;
   }
@@ -957,22 +978,32 @@ export class Play {
     const d = this.drag;
     const p = done ? 1 : clamp((now - d.t0) / 260, 0, 1);
     const k = spring(p);
-    const small = this.traySize(d.piece) / this.dpr;
+    const small = d.small ?? this.traySize(d.piece) / this.dpr;
     const lift = d.touch ? (LIFT + (SHAPES[d.piece.s].h * this.css) / 2 + Math.max(0, d.startY - d.y) * REACH) * out(clamp(p * 2, 0, 1)) : 0;
-    return { x: d.x, y: d.y - lift, size: small + (this.css - small) * k };
+    const at = { x: d.x, y: d.y - lift, size: small + (this.css - small) * k };
+    if (done || !d.pocket || !d.slip) return at;
+    // Over a pocket it slips in, to show how that looks.
+    return { x: at.x + (d.pocket.x - at.x) * d.slip, y: at.y + (d.pocket.y - at.y) * d.slip, size: at.size + (d.pocket.size - at.size) * d.slip };
   }
+  /** Where a block belongs that isn't on the board: its slot in the tray, or its place beside it. How big it is there comes last. */
+  home(slot, piece) { return slot >= G.KEPT ? B.nest(this, slot, piece) : [...this.slotCenter(slot), this.traySize(piece) / this.dpr]; }
 
   // ============================================================ dragging
 
-  grab(e) {
+  /** A finger on a block of the tray, or on one beside it: then its `slot` is known. */
+  grab(e, slot = null) {
     sound.unlock();
     if (this.drag || !this.run || e.button > 0) return;
     const box = this.node.tray.getBoundingClientRect();
-    const i = clamp(Math.floor(((e.clientX - box.left) / box.width) * this.slots), 0, this.slots - 1);
-    const [piece, seen] = [this.fight.tray[i], this.view.tray[i]];
+    const i = slot ?? clamp(Math.floor(((e.clientX - box.left) / box.width) * this.slots), 0, this.slots - 1);
+    const beside = i >= G.KEPT;
+    const [piece, seen] = [G.blockAt(this.fight, i), beside ? this.view.kept[i - G.KEPT] : this.view.tray[i]];
     if (this.fight.phase !== 'play' || !piece || !seen || seen.s !== piece.s || seen.c !== piece.c || this.map !== G.mapOf(this.run)) { this.hurry(); return; } // still being shown: a touch hurries it on
     e.preventDefault();
-    if (this.aim) { if (this.aim.tray) this.choose(i); else sound.deny(); return; }
+    const pocket = this.aim?.pocket ? this.aim : null; // a tap puts the block into it, but whoever drags the block wants it on the board
+    if (pocket) this.setAim(null);
+    if (this.aim) { if (this.aim.tray && !beside) this.choose(i); else sound.deny(); return; }
+    if (this.fight.asks && !this.node.hues.hidden) { sound.deny(); bump(this.node.hues.firstElementChild, 1.06, 300); return; } // the color comes first
     if (piece.hid || piece.tied || piece.held) {
       // He has a hand on this one. A swap still works.
       sound.deny();
@@ -982,7 +1013,12 @@ export class Play {
       return;
     }
     this.back = null;
-    this.drag = { slot: i, piece, x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, t0: performance.now(), touch: e.pointerType !== 'mouse', pointer: e.pointerId, moved: 0, ghost: null };
+    this.drag = { slot: i, piece, x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, t0: performance.now(), touch: e.pointerType !== 'mouse', pointer: e.pointerId, moved: 0, ghost: null, stash: beside ? null : pocket };
+    if (beside) {
+      this.drag.small = this.home(i, piece)[2];
+      try { this.node.side.setPointerCapture(e.pointerId); } catch { /* the finger is gone already */ } // its place may be drawn anew while it is in hand
+      B.paintSide(this);
+    }
     this.seq.speed = Math.max(2.6, this.speed || 1);
     sound.pick();
     buzz.go(8);
@@ -994,6 +1030,7 @@ export class Play {
     sound.unlock();
     if (this.scene && this.seq.busy) { this.hurry(); return; }
     L.missed(this, true); // a tap on the gap is not how it works
+    if (e.button > 0 || B.tapLine(this, e)) return;
     if (!this.aim?.can || this.aim.tray || e.button > 0) return;
     e.preventDefault();
     this.aim.finger = e.pointerId;
@@ -1022,10 +1059,12 @@ export class Play {
     const d = this.drag;
     const old = d.ghost;
     d.ghost = null;
+    const over = B.pocketOver(this);
+    if (over?.node !== d.over?.node) B.hover(this, over);
     const shape = SHAPES[d.piece.s];
     const { board } = this.fight;
     const big = G.hammer(this.run, d.piece.s);
-    if (d.moved > 6) {
+    if (d.moved > 6 && !over) {
       const at = this.held(performance.now(), true);
       const [bx, by] = this.toBoard(at.x, at.y);
       const x = (bx - FRAME) / this.css - shape.w / 2;
@@ -1041,8 +1080,8 @@ export class Play {
       if (best) {
         if (old && old.r === best.r && old.c === best.c) { d.ghost = old; return; }
         const p = G.preview(this.run, d.slot, best.r, best.c);
-        d.ghost = { ...p, r: best.r, c: best.c, lines: new Set(p.lines), bombed: new Set(p.bombed), n: p.rows.length + p.cols.length };
-        if (d.ghost.n) { buzz.go(7); sound.tease(d.ghost.n); }
+        d.ghost = { ...p, r: best.r, c: best.c, lines: new Set(p.lines), bombed: new Set(p.bombed), blown: new Set(p.blown), n: p.rows.length + p.cols.length };
+        if (d.ghost.n || (p.waits && !this.view.ripe)) { buzz.go(7); sound.tease(d.ghost.n || 1); }
       }
     }
     const { ghost } = d;
@@ -1061,7 +1100,8 @@ export class Play {
     if (!d || e.pointerId !== d.pointer) return;
     sound.unlock();
     const at = this.held();
-    const { slot, piece, ghost, tilt } = d;
+    const { slot, piece, ghost, tilt, over } = d;
+    if (over) B.hover(this, null);
     this.drag = null;
     this.seq.speed = this.speed || 1;
     this.peek(0);
@@ -1075,15 +1115,22 @@ export class Play {
       this.act(() => G.place(this.run, slot, ghost.r, ghost.c));
       return;
     }
-    const tap = d.moved < 9;
-    const [tx, ty] = this.slotCenter(slot);
-    if (tap && !cancelled && G.maySpin(this.run, slot) && SHAPES[piece.s].turned !== piece.s && this.act(() => G.turn(this.run, slot))) {
-      // A Fidget Spinner: it goes back turned a quarter.
-      const turned = this.fight.tray[slot];
-      go({ piece: turned, tx, ty, tsize: this.traySize(turned) / this.dpr, ms: 320, tilt: (tilt || 0) - Math.PI / 2 });
+    if (!cancelled && over && this.act(() => G.stash(this.run, slot, over.to))) {
+      this.app.seen('set-juggle');
+      go({ tx: over.x, ty: over.y, tsize: over.size, ms: 90, land: true });
       return;
     }
-    go({ tx, ty, tsize: this.traySize(piece) / this.dpr, ms: tap ? 260 : 380 });
+    const tap = d.moved < 9;
+    if (tap && !cancelled && d.stash?.go(slot, at)) return;
+    const [tx, ty, tsize] = this.home(slot, piece);
+    if (tap && !cancelled && G.maySpin(this.run, slot) && SHAPES[piece.s].turned !== piece.s && this.act(() => G.turn(this.run, slot))) {
+      // A Fidget Spinner: it goes back turned a quarter.
+      const turned = G.blockAt(this.fight, slot);
+      go({ piece: turned, tx, ty, tsize: this.home(slot, turned)[2], ms: 320, tilt: (tilt || 0) - Math.PI / 2 });
+      return;
+    }
+    go({ tx, ty, tsize, ms: tap ? 260 : 380 });
+    if (tap && slot >= G.KEPT) this.hint('It’s yours to keep. Drag it onto the board <b>whenever you like</b>!', 2600);
     if (!tap) sound.back();
     if (L.on(this)) L.missed(this, tap); else if (tap && !this.app.known.drag) this.hint('Press the block, hold it, and <b>drag it up</b> onto the board.');
   }
@@ -1156,7 +1203,7 @@ export class Play {
   }
 
   play(events) {
-    events.forEach((e, n) => { const next = events[n + 1]; if (this[`on_${e.t}`]) this[`on_${e.t}`](e, next); else (T.ON[e.t] || K.ON[e.t] || D.ON[e.t])?.(this, e, next); });
+    events.forEach((e, n) => { const next = events[n + 1]; if (this[`on_${e.t}`]) this[`on_${e.t}`](e, next); else (B.ON[e.t] || T.ON[e.t] || K.ON[e.t] || D.ON[e.t])?.(this, e, next); });
     this.seq.push(0, () => this.sync());
     this.wake();
   }
@@ -1176,7 +1223,7 @@ export class Play {
   settled() {
     this.wake();
     const { phase } = this.fight;
-    if (phase === 'play') { H.coach(this); return; }
+    if (phase === 'play') { if (this.fight.asks) B.askColor(this); else H.coach(this); return; }
     if (this.over || this.root.hidden) return;
     this.over = true;
     if (phase === 'won') this.app.won(); else if (phase === 'quit') this.app.quitted(); else this.app.lost();
@@ -1357,7 +1404,12 @@ export class Play {
   }
 
   on_place(e, next) {
-    this.step(62, () => { this.view.tray[e.slot] = null; this.view.need--; this.paintSay(); });
+    this.crush = e.crushed; // a pop that comes with it may blow up more than its own stones
+    this.step(62, () => {
+      const { view: v } = this;
+      if (e.slot >= G.KEPT) { if (this.back) this.back.slot = -1; v.kept.splice(e.slot - G.KEPT, 1); B.paintSide(this); } else { v.tray[e.slot] = null; v.need--; }
+      this.paintSay();
+    });
     this.step(next?.t === 'pop' ? 80 : 40, (fast) => {
       const { view: v, fx, css } = this;
       const had = e.crushed.map((i) => v.board[i]);
@@ -1377,8 +1429,8 @@ export class Play {
       if (e.crushed.length) {
         e.crushed.forEach((i, k) => this.rubble(i, had[k]));
         const [x, y] = this.spot(e.crushed[0]);
-        // A line that pops with it has words of its own.
-        if (next?.t !== 'pop') fx.label(x, y - css * 0.6, 'Crush!', { size: 27, colors: ['#fff', '#ffc41c'], life: 0.9, rise: 26, tilt: -0.08 });
+        // A line that pops with it has words of its own, and so has a stone that blows up.
+        if (!['pop', 'blast'].includes(next?.t)) fx.label(x, y - css * 0.6, 'Crush!', { size: 27, colors: ['#fff', '#ffc41c'], life: 0.9, rise: 26, tilt: -0.08 });
         sound.shatter(e.crushed.length + 2);
         this.punch(3 + e.crushed.length * 1.5);
         buzz.go([16, 20, 26]);
@@ -1402,15 +1454,18 @@ export class Play {
 
   on_pop(e) {
     const { n } = e;
-    this.step((n >= 3 ? 690 : 600) + this.adding(e), (fast) => {
+    const crushed = this.crush || [];
+    this.crush = null;
+    this.step((n >= 3 ? 690 : 600) + this.adding(e) + (e.blown?.length ? 120 : 0), (fast) => {
       const { view: v, css, fx } = this;
       const had = v.combo;
       v.combo = e.combo;
       v.lamps = G.lampsOf(this.run);
       v.double = v.midas = false;
+      v.ripe = null; // a line that waited goes along
       // A square with gum on it stays: only the gum goes.
       const stay = new Set(e.freed);
-      const gone = new Map([...e.cells, ...e.bombed, ...e.broke].filter((i) => !stay.has(i)).map((i) => [i, v.board[i]]));
+      const gone = new Map([...e.cells, ...e.bombed, ...e.broke, ...e.blown].filter((i) => !stay.has(i)).map((i) => [i, v.board[i]]));
       const saves = (v.marks || []).filter((m) => e.saved.includes(m.i) && G.PARTS[m.way] === 'pop' && !m.off);
       for (const i of gone.keys()) v.board[i] = null;
       for (const i of e.freed) if (v.board[i]) v.board[i] = { ...v.board[i], g: undefined };
@@ -1475,6 +1530,7 @@ export class Play {
         this.start('pop', i, 200, { cell: gone.get(i), wait });
         this.rubble(i, gone.get(i), wait + 20);
       }
+      if (e.blown.length) B.blast(this, [...e.broke, ...crushed], e.blown, (i) => gone.get(i), (i) => (e.broke.includes(i) ? near(i) + 70 : 30), { word: n < 3 });
       for (const i of e.cracked) this.start('shudder', i, 420, { wait: near(i) + 60 });
       if (e.broke.length) this.later(120, () => { sound.shatter(e.broke.length); this.punch(2 + e.broke.length); });
       else if (e.cracked.length) this.later(120, () => sound.crack());
@@ -1660,7 +1716,7 @@ export class Play {
   /** A Fidget Spinner turns a block of the tray. The way back to its slot is drawn by `drop`. */
   on_turn(e) {
     this.step(0, (fast) => {
-      this.view.tray[e.slot] = e.piece;
+      if (e.slot >= G.KEPT) this.view.kept[e.slot - G.KEPT] = e.piece; else this.view.tray[e.slot] = e.piece;
       if (fast) return;
       sound.flip(0);
       buzz.go(8);
