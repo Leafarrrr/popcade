@@ -15,7 +15,7 @@ import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
 import { saveMeta } from './store.js';
 import { handsOff, late, scramble, story } from './story.js';
-import { $, $$, closeCover, middle, move } from './ui.js';
+import { $, $$, closeCover, coverOpen, middle, move, sheetOpen } from './ui.js';
 
 const HE = G.LAST;
 /** Is this his fight? */
@@ -94,7 +94,8 @@ class Actor {
 
 /** Words he types on the glass, a letter at a time, each with a beep. */
 class Glass {
-  constructor(fx) { Object.assign(this, { fx, ops: [], end: 0, effect: null, heard: 0 }); }
+  /** With `voice`, a function, its words have an edge, are on top of everything, and are only as clear (0 to 1) as that says. */
+  constructor(fx, voice = null) { Object.assign(this, { fx, voice, ops: [], end: 0, effect: null, heard: 0, clear: 1 }); }
 
   /** Where the words go: their middle (or where they begin, to the 'left'), the size of a letter pixel, and how wide they can be, in CSS pixels. */
   place(x, y, px, room, align = 'center') { Object.assign(this, { x, y, px, room, align }); return this; }
@@ -112,7 +113,7 @@ class Glass {
     const t0 = Math.max(performance.now(), this.end);
     this.ops.push({ kind, t0, t1: t0 + ms, from: this.last, to, px: this.px });
     this.end = t0 + ms;
-    if (!this.effect || !this.fx.front.includes(this.effect)) this.effect = this.fx.add({ life: 1e6, draw: (g) => this.paint(g) }, true);
+    if (!this.effect || !this.fx.front.includes(this.effect)) this.effect = this.fx.add({ life: 1e6, top: !!this.voice, draw: (g) => this.paint(g) }, true);
     return this;
   }
 
@@ -122,6 +123,16 @@ class Glass {
     this.effect = null;
   }
 
+  /** A sign came up while he was talking: he stops. If nobody could read it yet, he says it again once the sign is gone. */
+  cut(now) {
+    const { sign } = this.fx;
+    if (!sign || sign.t0 <= this.from || now < sign.t0) return false;
+    const again = now < this.read ? this.again : null;
+    this.stop();
+    again?.();
+    return true;
+  }
+
   paint(g) {
     const now = performance.now();
     let op = null;
@@ -129,18 +140,25 @@ class Glass {
     if (!op) return;
     const last = this.ops[this.ops.length - 1];
     if (now >= this.end && (last.kind === 'fade' || last.kind === 'erase')) { this.stop(); return; }
+    if (this.voice) {
+      if (this.cut(now) || (op.kind === 'wait' && !op.from)) return; // or it isn't his turn to speak yet
+      const clear = this.voice();
+      this.clear = clear && this.clear + (clear - this.clear) * 0.22;
+      if (!clear) return;
+    }
     const p = clamp((now - op.t0) / Math.max(1, op.t1 - op.t0), 0, 1);
-    let [text, full, alpha] = [op.from, op.from, 1];
+    let [text, full, alpha] = [op.from, op.from, this.voice ? this.clear : 1];
     if (op.kind === 'type') [text, full] = [op.to.slice(0, Math.ceil(p * op.to.length)), op.to];
     else if (op.kind === 'erase') text = op.from.slice(0, Math.floor((1 - p) * op.from.length));
-    else if (op.kind === 'fade') alpha = 1 - p;
+    else if (op.kind === 'fade') alpha *= 1 - p;
     if (text.length !== this.heard) {
       if (text.length > this.heard && text[text.length - 1] !== ' ') sound.beep(text.length);
       else if (text.length < this.heard) sound.beep(-1);
       this.heard = text.length;
     }
+
     const busy = (op.kind === 'type' || op.kind === 'erase') && p < 1;
-    pixelText(g, text, this.x, this.y, op.px, { full, alpha, room: this.room, align: this.align, dpr: this.fx.dpr, cursor: op.kind !== 'fade' && (busy || Math.floor(now / 420) % 2 === 0) });
+    pixelText(g, text, this.x, this.y, op.px, { full, alpha, room: this.room, align: this.align, dpr: this.fx.dpr, edge: !!this.voice, cursor: op.kind !== 'fade' && (busy || Math.floor(now / 420) % 2 === 0) });
   }
 }
 
@@ -387,7 +405,7 @@ export function him(play) {
       one.paintIt = (g, st, now) => drawHand(g, st, now, play.fx.dpr, one.mem);
       return one;
     };
-    c = { veil: new Actor(play.fx, paintVeil, false), guest: new Actor(play.fx, paintGuest), hand: hand(), palm: hand(), glass: new Glass(play.fx), row: new Glass(play.fx) };
+    c = { veil: new Actor(play.fx, paintVeil, false), guest: new Actor(play.fx, paintGuest), hand: hand(), palm: hand(), glass: new Glass(play.fx), voice: new Glass(play.fx, () => heard(play)) };
     cast.set(play, c);
   }
   return c;
@@ -411,10 +429,10 @@ export function fetch(guest = '') {
 export function quiet(play) {
   const c = cast.get(play);
   if (c) for (const one of Object.values(c)) one.stop();
-  Object.assign(play, { lamps: null, guest: null, scene: 0, until: 0, fists: [], tugged: null, dressed: '' });
-  const { who, face } = play.node;
-  who.classList.remove('typing');
-  face.classList.remove('his', 'wrong');
+  play.glass?.remove();
+  Object.assign(play, { lamps: null, guest: null, scene: 0, until: 0, fists: [], tugged: null, dressed: '', turn: 0, eye: null, glass: null, cracks: 0, taken: 0 });
+  const { face } = play.node;
+  face.classList.remove('his', 'wrong', 'turn');
   $('.tube', face)?.remove();
   play.thrown?.cancel();
   play.setThreed(false, true);
@@ -469,33 +487,35 @@ export function hurry(play) {
 
 /** The glass over the board: words go in its middle. */
 function onBoard(play, glass) {
+  hush(play);
   const box = play.node.board.getBoundingClientRect();
   return glass.place(box.left + box.width / 2, box.top + box.height / 2, clamp(play.css * 0.085, 2, 4.4), box.width * 0.84);
 }
 /** How long it takes to type, wait and wipe these lines, `per` ms to a letter. */
 export const sayTime = (lines, per, hold) => lines.reduce((t, line, k) => t + line.length * per + hold + (k < lines.length - 1 ? line.length * 34 : 0), 0);
 
-// ---------------------------------------------------------------- the place where a boss would be
-
-/** He says something: it is typed where his name is, a letter at a time. No bubble, and no capitals. */
+/**
+ * He says something: it is typed over the board, a letter at a time. No bubble, and no capitals. The game goes on
+ * meanwhile. A sign that is up goes first, and with a block in hand the board can be seen through his words.
+ */
 export function say(play, line, ms = 1300) {
-  const { row } = him(play);
+  const { voice, glass } = him(play);
+  const { sign } = play.fx;
   hush(play);
-  const { who, name, combo } = play.node;
-  const [box, left] = [who.getBoundingClientRect(), name.getBoundingClientRect().left];
-  const wide = combo.getBoundingClientRect().left - left - 8; // the combo stays where it is
+  const box = play.node.board.getBoundingClientRect();
   if (!box.width) return;
-  const per = calm() ? 0 : 44;
-  const px = fitText(line, wide, box.height + 6, 2.6, 1.2);
-  who.classList.add('typing');
-  row.place(left + 2, box.top + box.height / 2, px, wide, 'left').type(line, per).wait(ms).fade(200);
-  play.talking = setTimeout(() => hush(play), line.length * per + ms + 220);
+  const now = performance.now();
+  const px = fitText(line, box.width * 0.88, play.css * 2, clamp(play.css * 0.085, 2, 4.4), 1.6);
+  voice.place(box.left + box.width / 2, box.top + box.height / 2, px, box.width * 0.9);
+  const wait = Math.max(glass.busy, sign ? sign.t0 + (sign.life * 1000) / (sign.q || 1) - now - 120 : 0);
+  if (wait > 0) voice.wait(Math.min(wait, 1500));
+  voice.type(line, calm() ? 0 : 46);
+  Object.assign(voice, { from: now, read: voice.end + Math.min(ms, 700), again: () => say(play, line, ms) });
+  voice.wait(ms).fade(260);
 }
-export function hush(play) {
-  clearTimeout(play.talking);
-  cast.get(play)?.row.stop();
-  play.node.who.classList.remove('typing');
-}
+export function hush(play) { cast.get(play)?.voice.stop(); }
+/** How clear his words are: they aren't there while something else is open, and only just while a block is in hand. */
+const heard = (play) => (sheetOpen() || coverOpen() || !play.node.told.hidden ? 0 : play.drag ? 0.2 : 1);
 /** One of the lines he says once in a fight. */
 function once(play, key, line) {
   if (!line || play.spoke.has(key)) return;
@@ -519,13 +539,15 @@ function sayLines(play, lines, per = 70, hold = 800) {
   });
 }
 
+// ---------------------------------------------------------------- the place where a boss would be
+
 /**
  * What fills the row over his bars: an empty screen, and no name. While someone else stands there it is theirs: a
  * champion he takes the fight from, or one whose moves he borrows.
  */
 export function dress(play) {
   const { face, name } = play.node;
-  const { guest } = play; // a champion, '' for nobody at all, or null: it is his
+  const { guest } = play; // a champion, '' for nobody at all, or null: it is his. Then his own tray is on his screen
   const lent = guest == null ? play.view.who : '';
   const who = G.FIGHTS[guest || lent];
   const his = guest == null && !lent;
@@ -533,11 +555,44 @@ export function dress(play) {
   face.classList.toggle('his', his);
   face.classList.toggle('wrong', !!lent);
   $('.tube', face)?.remove();
-  if (his) { face.append(tube('ask')); tubes(face); }
+  if (his) { face.append(tube('ask')); tubes(face); showHis(play); }
   if (who) $('img', face).src = `img/bosses/${who.id}.webp`;
   name.textContent = who ? who.name : his ? G.FIGHTS[HE].name : '';
   name.classList.toggle('long', name.textContent.length > 13);
   face.style.opacity = guest === '' || play.out ? 0 : ''; // nobody there yet, or the King is out on the board
+}
+/** What each of his blocks is made of. */
+const MINE = { c: -1, k: 'his' };
+/** His own tray, on his screen: the big block is the one he plays after yours, and the small ones come after that. */
+export function showHis(play, fresh = false) {
+  const tv = $('.tube', play.node.face);
+  if (!tv) return;
+  const { his, knock } = play.view;
+  const key = `${(his || []).join()}|${!!knock}`;
+  if (tv.dataset.his === key) return;
+  tv.dataset.his = key;
+  tv.classList.toggle('plays', !!his);
+  $('.own', tv)?.remove();
+  $('.ko', tv)?.remove();
+  if (!his) return;
+  if (knock) { const c = pixelCanvas('x_x', 6, '#f2f5ff'); c.className = 'ko'; c.removeAttribute('style'); tv.append(c); return; }
+  const S = 240;
+  const c = document.createElement('canvas');
+  c.className = 'own';
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  his.forEach((id, k) => {
+    const { cells, w, h } = SHAPES[id];
+    const [x, y] = k ? [0.79, k === 1 ? 0.29 : 0.71] : [0.36, 0.5];
+    const s = S * Math.min(k ? 0.105 : 0.2, (k ? 0.33 : 0.64) / Math.max(w, h));
+    // Drawn as an old screen would: glowing, with a dark line between the squares.
+    [g.fillStyle, g.shadowColor, g.shadowBlur] = [k ? '#c4a8ff' : '#f1e8ff', '#8a4dff', k ? 8 : 20];
+    g.beginPath();
+    for (const [r, col] of cells) g.roundRect(x * S + (col - w / 2) * s + s * 0.06, y * S + (r - h / 2) * s + s * 0.06, s * 0.88, s * 0.88, s * 0.16);
+    g.fill();
+  });
+  tv.append(c);
+  if (fresh && !calm()) c.animate([{ transform: 'translateX(26%) scale(.7)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 300, easing: 'cubic-bezier(.2, 1.4, .4, 1)' });
 }
 /** What the row says about whoever stands there. */
 export const doesOf = (play) => (play.guest ? G.FIGHTS[play.guest].phases[0].does : '');
@@ -797,6 +852,8 @@ export function sync(play) {
   closeFake();
   if (play.guest != null) { play.guest = null; play.hush(); }
   if (play.dressed !== `null|${play.view.who}`) dress(play);
+  showHis(play);
+  if (phase !== 'won') while ((play.cracks || 0) < play.view.bar) crack(play);
   if (own && !play.root.classList.contains('broken')) { play.root.classList.add('broken'); play.layout(); }
   play.setThreed(!!deep && phase !== 'won', true);
   if (phase === 'won') { if (!own) { play.lamps = null; dim(false); } return; }
@@ -831,7 +888,7 @@ export function land(play, all) {
   const rest = [];
   for (const list of groups(all)) {
     const [{ way }] = list;
-    if (way === 'play' || way === 'p2') brings(play, list);
+    if (way === 'p2') brings(play, list);
     else if (way === 'lift') carries(play, list);
     else if (way === 'take') takes(play, list);
     else rest.push(...list);
@@ -858,13 +915,12 @@ function holds(play, cells) {
   buzz.go(9);
 }
 
-/** A grey block of his own, set down where it is in the way. With something in its place, he has to take it home. */
+/** A dark block of Player 2, set down where it is in the way. With something in its place, he has to take it home. */
 function brings(play, list) {
   const { hand } = him(play);
   const { open } = list[0];
   const cells = list.map((m) => m.i);
-  const rival = list[0].way === 'p2'; // a dark block of Player 2
-  const cell = () => (rival ? { c: -1, k: 'p2' } : play.stoneAt({}));
+  const cell = () => ({ c: -1, k: 'p2' });
   const art = cellsArt(play, cells, cells.map(cell));
   const still = calm(); // then there is no hand: things are just where he puts them
   let at = null;
@@ -905,9 +961,245 @@ function brings(play, list) {
     if (at) letsGo(play, hand, pace(play));
     thump(play, cells, 0.2);
     sound.stone(1);
-    if (rival) once(play, 'p2', 'PLAYER 2');
+    once(play, 'p2', 'PLAYER 2');
   });
 }
+
+// ================================================================ his turn
+
+/** Blocks of the player's that are still to come before it is his turn. */
+const toCome = (play) => play.view.need - (play.drag?.ghost && play.drag.slot < G.KEPT ? 1 : 0);
+/** Where his next block goes with the board as it is, or as it would be with the block in hand. */
+function eyeOf(play, ghost, now) {
+  const { view: v, run, drag, fight: f } = play;
+  if (!v.his || v.knock || play.landing || play.guest != null || f.phase !== 'play' || (play.seq.busy && !ghost)) return null;
+  const from = ghost ? `${drag.slot}|${ghost.r}|${ghost.c}` : '';
+  if (play.eye?.from !== from || now > play.eye.next) {
+    const at = G.hisBest(run, G.strewn(run, ghost ? G.boardAfter(run, drag.slot, ghost.r, ghost.c, ghost) : f.board));
+    const id = at ? `${at.cells}|${at.rows}|${at.cols}` : '';
+    const e = play.eye || { id: '', t0: 0 };
+    const wins = !!at && at.rows.length + at.cols.length > 0;
+    play.eye = { from, id, at, wins, next: now + 160, t0: e.id === id ? e.t0 : now };
+    if (!!e.wins !== wins) play.paintLine();
+  }
+  return play.eye;
+}
+/** The place he is eyeing for his next block, and the lines he would finish with it: faint at first, and clear with the last block of the tray. */
+export function drawNext(play, g, now, ghost) {
+  const e = eyeOf(play, ghost, now);
+  if (!e?.at) { if (!e) play.eye = null; return; }
+  const { cell: s, pad, map } = play;
+  const { cells, rows, cols } = e.at;
+  const near = [1, 1, 0.45, 0][clamp(toCome(play), 0, 3)];
+  const alpha = clamp((now - e.t0) / 150, 0, 1);
+  const box = (i, by) => { g.beginPath(); g.roundRect(pad + G.colOf(i) * s + by, pad + G.rowOf(i) * s + by, s - by * 2, s - by * 2, s * 0.2); };
+  if (e.wins) {
+    g.fillStyle = '#a45cff';
+    g.globalAlpha = alpha * (0.2 + 0.16 * near * (1 + Math.sin(now / 130)));
+    for (const i of new Set([...rows.flatMap((n) => map.rows[n]), ...cols.flatMap((n) => map.cols[n])])) { box(i, 1); g.fill(); }
+  }
+  const art = square(MINE, s);
+  g.globalAlpha = alpha * (0.28 + 0.26 * near + 0.08 * near * Math.sin(now / 170));
+  for (const i of cells) g.drawImage(art, pad + G.colOf(i) * s, pad + G.rowOf(i) * s, s, s);
+  g.globalAlpha = alpha * (0.4 + 0.5 * near);
+  g.strokeStyle = '#dcc2ff';
+  g.lineWidth = Math.max(1.5, s * 0.05);
+  for (const i of cells) { box(i, s * 0.06); g.stroke(); }
+  g.globalAlpha = 1;
+}
+/** What the row says about that, once there is something to lose. */
+export function warnOf(play) {
+  if (play.view.marks || !play.eye?.wins || toCome(play) > 1) return null;
+  const { rows, cols } = play.eye.at;
+  return [rows.length + cols.length > 1 ? 'He’ll finish those lines!' : `He’ll finish that ${rows.length ? 'row' : 'column'}!`, 'soon'];
+}
+
+/** While he plays, his screen, the lamps and the glow of the board are violet. */
+function turn(play, ms) {
+  const { face } = play.node;
+  const until = play.turn = performance.now() + ms;
+  face.classList.add('turn');
+  play.paintFever();
+  play.must(ms, () => { if (play.turn !== until) return; play.turn = 0; face.classList.remove('turn'); play.paintFever(); }); // sooner, if the player is quicker
+}
+/** Does only one square miss in a line that he has just played into? 'row' or 'column'. */
+function almost({ map, view: { board } }, cells) {
+  const open = (line) => line.filter((i) => !board[i]).length === 1 && !line.some((i) => board[i]?.k === 'stone');
+  return cells.some((i) => open(map.rows[G.rowOf(i)])) ? 'row' : cells.some((i) => open(map.cols[G.colOf(i)])) ? 'column' : '';
+}
+/** His squares go home to his screen, the nearest first. */
+function takesHome(play, cells) {
+  const { view: v, css: s } = play;
+  const [tx, ty] = middle(play.node.face);
+  const list = cells.map((i) => ({ i, at: play.spot(i), art: v.board[i] && square(play.look(v.board[i]), s * play.fx.dpr) })).filter((x) => x.art);
+  list.sort((a, b) => Math.hypot(a.at[0] - tx, a.at[1] - ty) - Math.hypot(b.at[0] - tx, b.at[1] - ty));
+  const T = 300;
+  const q = pace(play);
+  list.forEach(({ at: [x, y], art }, k) => {
+    const wait = k * 24;
+    play.fly({
+      life: (wait + T) / 1000 / q, front: true,
+      draw(g, t) {
+        const p = clamp((t * 1000 * q - wait) / T, 0, 1);
+        const e = p * p;
+        const size = s * (1 + 0.16 * Math.sin(Math.PI * p) - 0.72 * e);
+        g.translate(x + (tx - x) * e, y + (ty - y) * e - Math.sin(Math.PI * p) * 24);
+        g.rotate(p * 2.2);
+        g.drawImage(art, -size / 2, -size / 2, size, size);
+      },
+    });
+  });
+  play.later((140 + T) / q, () => bumpTv(play));
+  sound.sweep();
+}
+/** His screen swallows something. */
+function bumpTv(play) {
+  const tv = $('.tube', play.node.face);
+  if (tv && !calm()) tv.animate([{ transform: 'none' }, { transform: 'scale(1.16)', offset: 0.3 }, { transform: 'scale(.95)', offset: 0.65 }, { transform: 'none' }], { duration: 320 });
+}
+
+// ---------------------------------------------------------------- the glass between him and the player
+
+/** Where he hits it, one bar after another, as parts of the board. From below the screen he never reaches up over the board: at its top his fist comes from above. */
+const HITS = [[1, 0], [0, 1], [1, 1], [0, 0], [1, 0.5], [0, 0.5], [0.5, 1], [0.5, 0]];
+const CRACK = 250;
+/** One crack: thin rays from where he hit it, short ones over the board, and a net between them. `inside`: the way to the middle of the board. */
+function crackArt([ix, iy], seed) {
+  let n = seed * 7919 + 13;
+  const dice = (a, b) => { n = (n * 16807) % 2147483647; return a + ((n % 10000) / 10000) * (b - a); };
+  const k = 2;
+  const c = document.createElement('canvas');
+  c.className = 'crack';
+  c.width = c.height = CRACK * k;
+  const g = c.getContext('2d');
+  g.setTransform(k, 0, 0, k, (CRACK * k) / 2, (CRACK * k) / 2);
+  g.lineJoin = 'round';
+  const rays = Array.from({ length: 11 }, (_, i) => {
+    const a = (i / 11) * Math.PI * 2 + dice(-0.17, 0.17);
+    const over = Math.cos(a) * ix + Math.sin(a) * iy > 0.1; // it runs over the board
+    const long = over ? dice(34, 58) : dice(48, 84);
+    let turn = a;
+    let [x, y] = [0, 0];
+    const at = [[0, 0]];
+    for (let j = 1; j <= 5; j++) { turn = a + dice(-0.34, 0.34); x += Math.cos(turn) * (long / 5); y += Math.sin(turn) * (long / 5); at.push([x, y]); }
+    return { at, over };
+  });
+  const trace = ({ at }, wide) => {
+    const side = (d) => at.map(([x, y], j) => { const [px, py] = at[Math.max(0, j - 1)]; const t = Math.atan2(y - py, x - px); const w = d * wide * (1 - j / (at.length - 1)) ** 0.8; return [x - Math.sin(t) * w, y + Math.cos(t) * w]; });
+    g.beginPath();
+    [...side(1), ...side(-1).reverse()].forEach(([x, y], j) => (j ? g.lineTo(x, y) : g.moveTo(x, y)));
+    g.closePath();
+  };
+  const net = (j) => { g.beginPath(); rays.forEach((ray, i) => { const next = rays[(i + 1) % rays.length]; if ((i * 5 + j * 3 + seed) % 4 === 0) return; g.moveTo(...ray.at[j]); g.lineTo(...next.at[j]); }); };
+  for (const ray of rays) { g.globalAlpha = ray.over ? 0.32 : 0.6; g.strokeStyle = INK; g.lineWidth = 2.6; trace(ray, 1.7); g.stroke(); }
+  for (const j of [1, 2]) { net(j); g.globalAlpha = 0.4; g.strokeStyle = '#fff'; g.lineWidth = 1.1; g.stroke(); }
+  for (const ray of rays) { g.globalAlpha = ray.over ? 0.72 : 0.96; g.fillStyle = '#fff'; trace(ray, 1.7); g.fill(); }
+  g.globalAlpha = 0.95;
+  g.beginPath();
+  for (let i = 0; i < 16; i++) { const r = i % 2 ? 3.6 : dice(7, 12); g.lineTo(Math.cos((i / 16) * Math.PI * 2) * r, Math.sin((i / 16) * Math.PI * 2) * r); }
+  g.closePath();
+  g.fill();
+  return c;
+}
+/** The glass is as big as the board. */
+export function fitGlass(play) {
+  const { glass, node: { board } } = play;
+  if (!glass) return;
+  glass.style.width = board.style.width;
+  glass.style.height = board.style.height;
+}
+/** One more crack in it. `hit`: right now, by his fist. */
+function crack(play, hit = false) {
+  if (!play.glass) {
+    play.glass = document.createElement('div');
+    play.glass.className = 'glass';
+    play.node.board.after(play.glass);
+    fitGlass(play);
+  }
+  play.cracks = (play.cracks || 0) + 1;
+  const at = HITS[(play.cracks - 1) % HITS.length];
+  const art = crackArt(at.map((p) => (p === 0.5 ? 0 : p ? -1 : 1)), play.cracks);
+  art.style.left = `${at[0] * 100}%`;
+  art.style.top = `${at[1] * 100}%`;
+  if (hit) art.classList.add('new');
+  play.glass.append(art);
+}
+/** A bar of his is broken, and his fist comes down on the glass. */
+export function hits(play, n) {
+  if ((play.cracks || 0) >= n) return;
+  const { palm } = him(play);
+  const { fx, node } = play;
+  const q = pace(play);
+  const [px, py] = HITS[(n - 1) % HITS.length];
+  const box = node.board.getBoundingClientRect();
+  const [x, y] = [box.left + box.width * px, box.top + box.height * py];
+  const T = calm() ? 160 : 470;
+  if (!calm()) {
+    const s = handSize(play) * 1.1;
+    const up = py === 0;
+    const far = up ? -46 : 46;
+    const arm = up ? { rx: innerWidth * 0.56 + (x - innerWidth / 2) * 0.3, ry: -clamp(innerHeight * 0.32, 200, 420) } : shoulder(x);
+    come(play, palm, x, y, 200 * UNIT * s, { arm, s, pose: frames(q, [0, 31], [T - 60, 32]), pin: KNOCK })
+      .to({ x: x - (px - 0.5) * 30, y: y + far }, (T - 110) / q, 'out').to({ x, y, sq: 0.1 }, 90 / q, 'in').to({ sq: 0 }, 110 / q, 'out');
+    leave(palm, 340 / q);
+  }
+  play.must(T, () => {
+    if ((play.cracks || 0) >= n) return;
+    crack(play, true);
+    fx.ring(x, y, 10, 96, { width: 9, color: '#fff' });
+    fx.stars(x, y, 9, { power: 1.1, size: 12, colors: ['#fff', '#cfe4ff'] });
+    fx.flash(0.2);
+    play.punch(8);
+    sound.crack();
+    sound.shatter(2);
+    buzz.go([40, 20, 20]);
+  });
+}
+/** The last bar is broken, and all of it comes down in pieces. */
+function shatter(play, fast) {
+  const { fx, node: { board } } = play;
+  play.glass?.remove();
+  play.glass = null;
+  play.cracks = 0;
+  if (fast) return;
+  sound.crack();
+  sound.shatter(9);
+  fx.flash(0.42);
+  play.punch(10);
+  if (calm()) return;
+  const box = board.getBoundingClientRect();
+  const wide = Math.min(innerWidth, box.width + 160); // all of a phone's screen
+  const [x0, y0, w, h] = [box.left + (box.width - wide) / 2 - 12, -12, wide + 24, innerHeight + 24];
+  const [nx, ny] = [6, 11];
+  const dots = Array.from({ length: ny + 1 }, (_, j) => Array.from({ length: nx + 1 }, (_, i) => [x0 + (w * (i + (i % nx ? rnd(-0.34, 0.34) : 0))) / nx, y0 + (h * (j + (j % ny ? rnd(-0.34, 0.34) : 0))) / ny]));
+  const [mx, my] = [box.left + box.width / 2, box.top + box.height / 2];
+  const list = [];
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const [a, b, c, d] = [dots[j][i], dots[j][i + 1], dots[j + 1][i], dots[j + 1][i + 1]];
+    for (const three of (i + j) % 2 ? [[a, b, c], [b, d, c]] : [[a, b, d], [a, d, c]]) {
+      const [x, y] = [0, 1].map((m) => (three[0][m] + three[1][m] + three[2][m]) / 3);
+      list.push({ x, y, at: three.map((p) => [p[0] - x, p[1] - y]), vx: (x - mx) * rnd(0.5, 1.5) + rnd(-40, 40), vy: (y - my) * 0.5 - rnd(40, 230), turn: rnd(-4, 4), tip: rnd(2, 7), wait: Math.hypot(x - mx, y - my) / 2100, lit: rnd(0.1, 0.5) });
+    }
+  }
+  play.fly({
+    life: 1.7, front: true,
+    draw(g, t) {
+      g.lineJoin = 'round';
+      for (const o of list) {
+        const u = Math.max(0, t - 0.09 - o.wait);
+        const y = o.y + o.vy * u + 900 * u * u;
+        if (y > innerHeight + 90) continue;
+        g.save();
+        g.translate(o.x + o.vx * u, y); g.rotate(o.turn * u); g.scale(1, Math.cos(o.tip * u));
+        g.beginPath(); o.at.forEach(([x, z], k) => (k ? g.lineTo(x, z) : g.moveTo(x, z))); g.closePath();
+        g.globalAlpha = o.lit; g.fillStyle = '#e4efff'; g.fill();
+        g.globalAlpha = 0.9; g.strokeStyle = '#fff'; g.lineWidth = 1.6; g.stroke();
+        g.restore();
+      }
+    },
+  });
+}
+
 /** With a White Glove his hand is on the player's side: it brings a block in color, and sets it down where it pops the most. */
 export function helps(play, { k, cells, twin = [], c, crushed }) {
   const { hand } = him(play);
@@ -1102,11 +1394,11 @@ export function drawFog(play, g, now, ghost) {
   g.globalAlpha = 1;
 }
 /** Does something of his still move on the board or on the tray? */
-export const live = (play, now) => now < (play.until || 0) || play.fists?.length > 0 || !!play.tugged || (!!play.view.fog && (now < play.view.fog.t0 + 300 || play.view.fog.gone > 0)) || play.view.tray.some((p, k) => p?.held && now < (play.view.born[k] || 0) + 800);
+export const live = (play, now) => now < (play.until || 0) || now < (play.turn || 0) || (!!play.eye && (toCome(play) < 2 || now < play.eye.t0 + 200)) || play.fists?.length > 0 || !!play.tugged || (!!play.view.fog && (now < play.view.fog.t0 + 300 || play.view.fog.gone > 0)) || play.view.tray.some((p, k) => p?.held && now < (play.view.born[k] || 0) + 800);
 
 /** What the player is told about each of his moves, the first time it comes. */
 export const HINTS = {
-  play: 'His block lands there after this tray. Cover one square of it to stop it!',
+
   lift: 'He moves that block of yours. Pop it, or fill its new place!',
   print: 'His hand leaves a print there. It hides those squares for 2 trays.',
   slam: 'He slams that side after this tray. Everything slides away from it!',
@@ -1135,9 +1427,81 @@ export function foiled(play, k) {
 }
 
 const SIDE = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] };
+const THANKS = ['mine.', 'thanks.', 'too easy.', 'mine again.'];
+/** A line with a block of his in it has popped for the player. */
+export function robbed(play) {
+  play.later(380, () => {
+    bumpTv(play);
+    staticBurst(play, 200);
+    sound.fuzz();
+    const left = play.seq.steps.reduce((t, [ms]) => t + (ms > 0 ? ms : 0), 0);
+    if (left < 900) play.later(left, () => once(play, 'robbed', 'hey. that was mine.')); // with more to see, another time
+  });
+}
 
 /** What the screen shows for each of these events. play.js looks here when nobody else has a show for one. */
 export const ON = {
+  /** His turn: the big block jumps off his screen, and his hand catches it and puts it down. A line that he finishes with it goes home with him, into his bar. */
+  plays(play, { cells, gone: took, his }) {
+    const { hand } = him(play);
+    const still = calm();
+    const next = (fast) => { play.eye = null; play.view.his = his; showHis(play, !fast); play.paintLine(); };
+    if (!cells.length) { // it goes nowhere: he takes another one
+      shot(play, 460, (fast) => { next(fast); if (fast) return; turn(play, 420 / pace(play)); sound.back(); say(play, 'pass.', 500); });
+      return;
+    }
+    let [at, art] = [null, null];
+    shot(play, () => gone(hand), () => {});
+    shot(play, still ? 260 : 370, (fast) => {
+      next(fast);
+      if (fast) return;
+      const q = pace(play);
+      turn(play, (took.length ? 1500 : 900) / q);
+      once(play, 'turn', 'my turn.');
+      sound.throw();
+      if (still) return;
+      const { css: s } = play;
+      at = midOf(play, cells);
+      art = cellsArt(play, cells, cells.map(() => MINE));
+      const [x0, y0] = middle(play.node.face);
+      const [x1, y1] = [at[0], at[1] + s * 0.5];
+      play.fly({
+        life: 0.35 / q, front: true,
+        draw(g, t, p) {
+          const e = p * p * (3 - 2 * p);
+          g.translate(x0 + (x1 - x0) * e, y0 + (y1 - y0) * e - Math.sin(Math.PI * p) * 54);
+          g.rotate(-Math.PI * 2 * (1 - e));
+          art(g, { size: s * (0.42 + 0.58 * e), lift: 1 });
+        },
+      });
+      const tall = art.ext({ size: s })[1] + 130 * UNIT * handSize(play);
+      come(play, hand, ...at, tall, { pose: frames(q, [0, 1], [230, 2], [320, 3]), pin: GRIP, size: s }).to({ x: x1, y: y1 }, 340 / q, 'out');
+    });
+    shot(play, still ? 0 : 210, (fast) => {
+      if (fast || !at) return;
+      const q = pace(play);
+      sound.pick();
+      hand.set({ carry: art, lift: 1, pose: 6 }).to({ y: at[1] }, 115 / q, 'inout').to({ lift: 0, sq: 0.08, pose: 4 }, 90 / q, 'in');
+    });
+    shot(play, took.length ? 300 : 170, (fast) => {
+      for (const i of cells) { play.view.board[i] = { ...MINE }; if (!fast) play.start('drop', i, 380); }
+      if (fast) return;
+      if (at) letsGo(play, hand, pace(play));
+      thump(play, cells, 0.24);
+      const line = !took.length && almost(play, cells);
+      if (line) once(play, 'almost', `one more, and that ${line} is mine.`);
+    });
+    if (!took.length) return;
+    shot(play, 330 + 24 * took.length, (fast) => {
+      if (!fast) {
+        takesHome(play, took);
+        const k = play.taken = (play.taken || 0) + 1;
+        say(play, THANKS[(k - 1) % THANKS.length], 900);
+
+      }
+      for (const i of took) play.view.board[i] = null;
+    });
+  },
   /** His hand comes down flat on the glass, and leaves a print. */
   fog(play, { r, c }) {
     const { hand, palm } = him(play);
@@ -1761,6 +2125,7 @@ export function beaten(play, e, fast, heartHome) {
   play.lamps = null;
   play.setThreed(false, fast);
   hush(play);
+  shatter(play, fast);
   if (fast) { face.style.opacity = 0; return; }
   music.win();
   const [cx, cy] = play.center();
@@ -1802,6 +2167,7 @@ export function undone(play, e) {
     play.paintBars();
     play.paintLine();
     music.cut();
+    shatter(play, fast);
     if (fast) return;
     play.scene = performance.now() + 2800;
     const q = pace(play);

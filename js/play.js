@@ -4,6 +4,7 @@
 // walks it through those events, so the rules never wait for an animation, and an animation can always be skipped.
 import * as G from './rules.js';
 import * as B from './builds.js';
+import * as C from './finals.js';
 import * as D from './demo.js';
 import * as F from './foes.js';
 import * as H from './hints.js';
@@ -33,7 +34,7 @@ const SHOUT = [null, ['Pop', '#1eb2ff', '#a8ecff'], ['Double', '#2fc94d', '#b8ff
 const isStone = (cell) => cell?.k === 'stone';
 const COUNT = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven'];
 /** Attacks of two kinds at once: what one of them is called when the other is dealt with. */
-const REST = { twins: { splat: 'Paint', clump: 'A fort' }, sweetheart: { pair: 'Candy hearts', drip: 'Tears' }, rivet: { row: 'A girder' } };
+const REST = { twins: { splat: 'Paint', clump: 'A fort' }, sweetheart: { drip: 'Tears' }, mochi: { swat: 'A swat' } };
 
 /** One step of a show. A step that goes wrong is left out: the rest of the show, and the game, go on. */
 function run(fn, fast) {
@@ -77,7 +78,7 @@ function squeeze(node, room, least = 10) {
 }
 /** The paint of a square: a crown lies on gold, and Player 2 has dark blocks. */
 /** The lamps when a boss has them: bright, and not so bright. */
-const GLASS = { gold: ['#fff3a0', '#ffc41c'], blue: ['#e2f2ff', '#45a6ff'] };
+const GLASS = { gold: ['#fff3a0', '#ffc41c'], blue: ['#e2f2ff', '#45a6ff'], red: ['#ffd6da', '#ff2f4a'], green: ['#dcffd6', '#29e35a'], pink: ['#ffd6ea', '#ff4fa3'], violet: ['#f0e2ff', '#a45cff'] };
 const DOWN = 0.72; // so much of a fall is over when it hits the ground
 /**
  * How a square stands while `a` happens to it: how wide and high it is, how far out of its place and off the board, in
@@ -139,10 +140,10 @@ const POSE = {
   rewind(o, p) { if (!p) return; o.dy = 2.6 * p * p; o.sx = 1 - 0.55 * p; o.sy = 1 + 0.7 * Math.sin(Math.PI * p) - 0.5 * p; o.shine = 0.7 * (1 - p); o.fade = 1 - p * p; },
   shudder(o, p, a, i) { if (!p) return; o.dx = Math.sin(p * 40 + i) * 0.09 * (1 - p); o.shine = 0.3 * (1 - p); },
 };
-const paintOn = (cell) => (cell.k === 'crown' ? 'gilt' : cell.k === 'p2' ? 'rival' : cell.s || cell.c);
+const paintOn = (cell) => ({ crown: 'gilt', p2: 'rival', his: 'his', beam: 'girder' }[cell.k] || cell.s || cell.c);
 /** How far under the middle of a sign its number goes. A sign is as big as the phone allows, however small the squares are. */
 const below = (size, sub = '') => size * (sub ? 1.36 : 1.08) + 16;
-const blank = (map) => ({ who: '', away: new Set(), binned: false, board: new Array(map.on.length).fill(null), tray: [null, null, null], born: [0, 0, 0], kept: [], ripe: null, need: 0, combo: 0, lamps: 0, bar: 0, left: 0, knock: 0, hearts: 3, swaps: 0, marks: null, moves: null, frozen: { rows: [], cols: [] }, double: false, midas: false, prize: 0, wait: 1, fog: null });
+const blank = (map) => ({ who: '', away: new Set(), binned: false, board: new Array(map.on.length).fill(null), tray: [null, null, null], born: [0, 0, 0], kept: [], ripe: null, lamp: null, duo: null, spin: null, his: null, paw: null, fuse: 1, fed: 0, need: 0, combo: 0, lamps: 0, bar: 0, left: 0, knock: 0, hearts: 3, swaps: 0, marks: null, moves: null, frozen: { rows: [], cols: [] }, double: false, midas: false, prize: 0, wait: 1, fog: null });
 
 export class Play {
   constructor(app) {
@@ -174,6 +175,8 @@ export class Play {
     this.shake = 1; // how hard big pops shake the board, from 0 to 1
     this.fx.hooks.add((now) => this.frame(now));
 
+    // While Bandit's reels go round, a finger anywhere stops the next one, and does nothing else.
+    for (const kind of ['pointerdown', 'click']) this.root.addEventListener(kind, (e) => { if (C.tap(this, e)) { e.preventDefault(); e.stopPropagation(); } }, true);
     this.node.tray.addEventListener('pointerdown', (e) => this.grab(e));
     this.node.wrap.addEventListener('pointerdown', (e) => this.point(e));
     // Beside the tray: a block of the player's own is dragged like any other, and an empty place says what it is for.
@@ -264,8 +267,9 @@ export class Play {
     this.hinted = null; // the tray that had its hint
     this.spoke = new Set();
     this.lined = null; // what the line beside the boss says
-    this.out = this.leaving = false; // the King is out of his picture, or on his way back into it
-    this.kingAt = 0;
+    this.out = this.leaving = false; // who has left his picture and is out on the board (see OUT in marks.js), and is he on his way back into it?
+    this.outAt = 0; // his square there
+    this.cheer = null; // the words that the next pop will have
     this.wordy = false; // the last thing that cleared squares was a pop, and pops have signs of their own
     this.view = blank(this.map);
     this.view.tray = new Array(fight.tray.length).fill(null);
@@ -289,6 +293,7 @@ export class Play {
     this.hush();
     node.bars.className = foe.boss ? 'foe' : 'goal';
     node.bars.innerHTML = foe.phases.map(() => `<div class="seg"><i class="trail"></i><i class="fill"></i><i class="peek"></i>${foe.boss ? '' : '<span></span>'}</div>`).join('');
+    C.enter(this);
     this.root.hidden = false;
     this.fitted = '';
     this.shelfKey = this.sideKey = '';
@@ -337,6 +342,7 @@ export class Play {
     clearTimeout(this.tillTimer);
     this.node.till.hidden = true;
     this.root.classList.remove('angry', 'danger');
+    C.quiet(this);
     D.quiet(this);
   }
 
@@ -378,6 +384,7 @@ export class Play {
     v.moves = (f.marks && f.moves?.map((m) => ({ ...m }))) || null; // copies: the rules cross one off before the screen has shown it
     v.kept = (f.kept || []).map((p) => ({ ...p }));
     v.ripe = f.ripe ? { ...G.ripeOf(f), left: f.ripe } : null;
+    C.sync(this);
     if (!f.asks) B.closeColor(this);
     for (const [i, a] of this.anims) if (a.cell && v.board[i]) this.anims.delete(i); // what went is gone, and something else lies there
     if (D.isHim(this)) D.sync(this);
@@ -434,6 +441,7 @@ export class Play {
     paintCabinet(this.plate.getContext('2d'), map, this.cell, this.pad);
     this.fitted = this.room();
     this.glow(alarm, '#ff2a44', ALARM, 8, 0.75);
+    D.fitGlass(this);
     this.haloKey = '';
     this.paintFever();
     this.wake();
@@ -532,11 +540,11 @@ export class Play {
     this.paintShelf();
     B.paintSide(this);
   }
-  /** His picture is empty while the King is out on the board. */
+  /** His picture is empty while he is out on the board himself. */
   paintFace() {
-    const king = G.menOf(this.view.board).find((m) => m.big);
-    if (king) this.kingAt = king.i;
-    const out = !!king;
+    const boss = M.whoIsOut(this.view.board);
+    if (boss) this.outAt = boss.i;
+    const out = boss?.who || false;
     if (out === this.out) return;
     this.out = out;
     this.node.face.style.opacity = out ? 0 : '';
@@ -551,7 +559,8 @@ export class Play {
     this.paintFever();
     this.paintLine();
     this.wake();
-    if (!foe.boss || D.isHim(this)) return;
+    if (D.isHim(this)) { D.showHis(this); return; }
+    if (!foe.boss) return;
     const sick = knock && foe.last && picture(`bosses/${foe.id}dazed`);
     $('img', face).src = `img/bosses/${foe.id}${sick ? 'dazed' : ''}.webp`;
     if (knock && !sick && foe.id !== 'dizzy') face.insertAdjacentHTML('beforeend', `<span class="seeing">${'<i><svg viewBox="0 0 24 24"><path d="M12 2.2l2.9 6.2 6.8.8-5 4.6 1.3 6.7-6-3.4-6 3.4 1.3-6.7-5-4.6 6.8-.8z"/></svg></i>'.repeat(4)}</span>`);
@@ -593,7 +602,9 @@ export class Play {
     if (said) return [`“${said}”`, 'says'];
     if (f.phase !== 'play') return ['', ''];
     if (v.knock) return ['Knocked out! Pops ×2!', 'out'];
-    if (this.landing) return D.isHim(this) ? ['', ''] : null; // he types over it, and by the end of that it would be old news
+    if (this.landing) return D.isHim(this) ? ['', ''] : null; // his turn comes after it, and by then it would be old news
+    const own = this.guest == null && (C.lineOf(this) || (D.isHim(this) && D.warnOf(this)));
+    if (own) return own;
     if (v.marks) return this.coming();
     const phase = G.phaseOf(this.run, v.bar);
     if (this.guest != null || performance.now() < this.fresh) return [this.guest != null ? D.doesOf(this) : phase.does, 'new'];
@@ -611,19 +622,20 @@ export class Play {
     const going = (moves || []).filter((m) => !m.off);
     if (!open.length && !going.length) {
       const all = !moves?.length && marks.every((m) => G.PARTS[m.way] === 'cover') ? 'All blocked!' : marks.length && marks.every((m) => G.PARTS[m.way] === 'clear') ? 'All clear!' : 'All stopped!';
-      return [`${all}${this.fight.robbed || this.foe.knock ? '' : ` +${G.BLOCKED}`}${left ? ` · ${left} to go` : ''}`, 'safe'];
+      return [`${all}${this.fight.robbed || this.actor.walls ? '' : ` +${G.BLOCKED}`}${left ? ` · ${left} to go` : ''}`, 'safe'];
     }
     const own = D.WARN[going.find((m) => D.WARN[m.k])?.k]; // what only he does has words of its own
     if (own) return [own, 'soon'];
     if (open.some((m) => m.way === 'snatch')) return [`${this.actor.id === 'twins' ? 'They want' : 'He wants'} a block: use it first!`, 'soon'];
-    let what = this.what || G.phaseOf(this.run, bar).what;
+    const phase = G.phaseOf(this.run, bar);
+    let what = phase.reels ? 'It all comes down' : this.what || phase.what; // what his reels have brought
     const tumble = going.find((m) => m.k === 'tumble');
     if (tumble && !G.doomed(board, tumble).length) return [`${what}, but nothing falls far!`, 'safe'];
     if (!going.length) {
       // Some of it is dealt with: what is left?
       const ways = [...new Set(open.map((m) => m.way))].filter((way) => way !== 'one');
       if (!ways.length) what = open.length > 1 ? 'Stones' : 'A stone';
-      else if (G.phaseOf(this.run, bar).attack.some(({ way }) => way !== 'one' && !ways.includes(way))) what = REST[this.actor.id]?.[ways[0]] || what;
+      else if (phase.attack?.some(({ way }) => way !== 'one' && !ways.includes(way))) what = REST[this.actor.id]?.[ways[0]] || what;
     }
     return [`${what} after ${left ? plural(left, 'more block') : 'this tray'}!`, 'soon'];
   }
@@ -716,6 +728,7 @@ export class Play {
     [...this.node.bars.children].forEach((seg, k) => {
       const { size } = G.phaseOf(this.run, k);
       const left = k < v.bar ? 0 : k > v.bar ? size : v.left;
+      if (C.paintDuo(this, seg, k)) return;
       seg.style.setProperty('--full', (100 * (foe.boss ? left : size - left)) / size);
       seg.classList.toggle('gone', !!foe.boss && k < v.bar);
       if (!foe.boss) $('span', seg).textContent = `${fmt(size - left)} / ${fmt(size)}`;
@@ -724,11 +737,14 @@ export class Play {
 
   /** Shows on the bar what the block in hand would be worth where it is. */
   peek(gain) {
-    if (this.peeked === gain) return;
-    this.peeked = gain;
+    const { duo } = this.view;
+    const ghost = duo && this.drag?.ghost;
+    const key = ghost ? `${gain} ${ghost.cells}` : gain; // with two bars it matters what would pop
+    if (this.peeked === key) return;
+    this.peeked = key;
     for (const node of $$('.peek.on', this.node.bars)) node.classList.remove('on');
     const seg = gain && this.node.bars.children[this.view.bar];
-    if (!seg) return;
+    if (!seg || C.peekDuo(this, seg, gain)) return;
     const { size } = G.phaseOf(this.run, this.view.bar);
     const { left } = this.view;
     const part = Math.min(gain, left);
@@ -745,7 +761,7 @@ export class Play {
     const row = $('.lamps', combo);
     const all = G.lampsOf(this.run);
     if (row.children.length !== all) row.innerHTML = '<i></i>'.repeat(all);
-    const double = this.view.double || this.view.knock > 0;
+    const double = this.view.double || this.view.knock > 0 || this.view.lamp?.on === 'green';
     combo.classList.toggle('none', !n && !double && !this.view.midas && G.timesOf(this.run, 1) <= 1);
     combo.dataset.next = this.view.midas ? 'coins' : double ? 'x2' : '';
     combo.classList.toggle('steady', n > 0 && this.fight.phase === 'play' && G.brim(this.run));
@@ -761,18 +777,18 @@ export class Play {
     this.root.classList.toggle('danger', f.phase === 'play' && (full >= 0.67 || (bad > 0 && full >= 0.51)));
   }
 
-  /** From a combo of 5 the board glows, hotter as the combo grows, until the combo breaks. It glows golden while he is out. */
+  /** From a combo of 5 the board glows, hotter as the combo grows, until the combo breaks. It glows golden while he is out, and red or green with Stoplight's lamp. */
   paintFever() {
     const { halo, view: v } = this;
-    const on = (v.combo >= FEVER || v.knock > 0) && this.fight?.phase === 'play' && !!this.cell;
-    const heat = !on ? -1 : v.knock ? 3 : v.combo >= 12 ? 2 : v.combo >= 8 ? 1 : 0;
+    const on = (v.combo >= FEVER || v.knock > 0 || !!v.lamp || !!this.turn) && this.fight?.phase === 'play' && !!this.cell;
+    const heat = !on ? -1 : v.knock ? 3 : this.turn ? 6 : v.lamp ? (v.lamp.on === 'red' ? 4 : 5) : v.combo >= 12 ? 2 : v.combo >= 8 ? 1 : 0;
     halo.classList.toggle('on', on);
     halo.classList.toggle('rainbow', heat === 2);
     if (!on) return;
     const key = `${this.fitted}|${heat}`;
     if (this.haloKey === key) return;
     this.haloKey = key;
-    this.glow(halo, ['#ffd23a', '#ff7a1a', '#ff3d9a', '#fff0a0'][heat], HALO);
+    this.glow(halo, ['#ffd23a', '#ff7a1a', '#ff3d9a', '#fff0a0', '#ff2f4a', '#29e35a', '#a45cff'][heat], HALO);
   }
 
   /** The boss says something: for a moment the line has his words. */
@@ -797,7 +813,7 @@ export class Play {
   wake() { this.dirty = true; this.fx.wake(); }
 
   live(now) {
-    return !!this.drag || !!this.back || !!this.twist || !!this.swing || this.moving || !!this.lesson || this.anims.size > 0 || this.waves.length > 0 || !!this.aim || now < Math.max(0, ...this.view.born) + 520 || now < this.party || !!this.view.marks?.some((m) => now < (m.t0 || 0) + 450) || (D.isHim(this) && D.live(this, now));
+    return C.live(this, now) || !!this.drag || !!this.back || !!this.twist || !!this.swing || this.moving || !!this.lesson || this.anims.size > 0 || this.waves.length > 0 || !!this.aim || now < Math.max(0, ...this.view.born) + 520 || now < this.party || !!this.view.marks?.some((m) => now < (m.t0 || 0) + 450) || (D.isHim(this) && D.live(this, now));
   }
 
   frame(now) {
@@ -811,8 +827,8 @@ export class Play {
     }
     if (this.live(now)) return true;
     // Only the bulbs and the marks are moving: that takes no 60 pictures a second.
-    const { combo, marks, frozen, tray, board, ripe, knock } = this.view;
-    const busy = marks || ripe || knock || frozen.rows.length + frozen.cols.length > 0 || tray.some((p) => p?.hid || p?.tied || p?.held) || board.some((cell) => cell?.s === 'cat' || cell?.k === 'crown' || G.walks(cell));
+    const { combo, marks, frozen, tray, board, ripe, knock, lamp } = this.view;
+    const busy = marks || ripe || knock || lamp || frozen.rows.length + frozen.cols.length > 0 || tray.some((p) => p?.hid || p?.tied || p?.held) || board.some((cell) => cell?.s === 'cat' || cell?.k === 'crown' || G.walks(cell));
     if (!this.blink && (combo || busy)) this.blink = setTimeout(() => { this.blink = 0; this.wake(); }, busy ? 33 : this.pace());
     return false;
   }
@@ -825,7 +841,7 @@ export class Play {
     const { view: v, lean, swing, node: { wrap } } = this;
     const dt = clamp((now - (this.swayed ?? now)) / 1000, 0, 0.05);
     this.swayed = now;
-    const near = v.marks ? clamp(1 - (v.need - 1) / Math.max(1, G.trayOf(this.run).place - 1), 0, 1) : 0;
+    const near = v.marks ? clamp(1 - (v.need - 1) / Math.max(1, G.trayOf(this.run).place - 1), 0, 1) * (v.fuse > 1 ? 0.3 : 1) : 0;
     this.near += (near - this.near) * (1 - Math.exp(-dt * 7));
     this.moving = false;
     if (swing) { swing.at(clamp((now - swing.t0) * swing.q, 0, swing.ms)).forEach((x, k) => { lean[k] = x; lean.v[k] = 0; }); } else {
@@ -1002,12 +1018,15 @@ export class Play {
     M.drawMen(this, g, now, ghost);
     if (!twist) {
       L.draw(this, g, now);
+      if (v.his) D.drawNext(this, g, now, ghost);
       if (v.fog) D.drawFog(this, g, now, ghost);
       M.drawFrozen(this, g, now);
       M.drawMarks(this, g, now, ghost);
-      if (!this.landing) M.drawMoves(this, g, now);
+      if (!this.landing) M.drawMoves(this, g, now, ghost);
+      C.draw(this, g, now, ghost);
       B.drawRipe(this, g, now);
       K.drawAim(this, g, now);
+      C.drawReels(this, g, now);
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
   }
@@ -1142,7 +1161,7 @@ export class Play {
     const i = slot ?? clamp(Math.floor(((e.clientX - box.left) / box.width) * this.slots), 0, this.slots - 1);
     const beside = i >= G.KEPT;
     const [piece, seen] = [G.blockAt(this.fight, i), beside ? this.view.kept[i - G.KEPT] : this.view.tray[i]];
-    if (this.fight.phase !== 'play' || !piece || !seen || seen.s !== piece.s || seen.c !== piece.c || this.map !== G.mapOf(this.run)) { this.hurry(); return; } // still being shown: a touch hurries it on
+    if (this.fight.phase !== 'play' || this.fight.spin || !piece || !seen || seen.s !== piece.s || seen.c !== piece.c || this.map !== G.mapOf(this.run)) { this.hurry(); return; } // still being shown: a touch hurries it on
     e.preventDefault();
     const pocket = this.aim?.pocket ? this.aim : null; // a tap puts the block into it, but whoever drags the block wants it on the board
     if (pocket) this.setAim(null);
@@ -1336,8 +1355,10 @@ export class Play {
   act(make) {
     this.endFlights();
     this.seq.flush();
+    C.steer(this);
     const events = make();
     if (!events) return false;
+    C.hold(this, events);
     this.app.save(events);
     H.goOn(this);
     L.placed(this);
@@ -1348,7 +1369,7 @@ export class Play {
   }
 
   play(events) {
-    events.forEach((e, n) => { const next = events[n + 1]; if (this[`on_${e.t}`]) this[`on_${e.t}`](e, next); else (B.ON[e.t] || T.ON[e.t] || K.ON[e.t] || D.ON[e.t])?.(this, e, next); });
+    events.forEach((e, n) => { const next = events[n + 1]; if (this[`on_${e.t}`]) this[`on_${e.t}`](e, next); else (C.ON[e.t] || B.ON[e.t] || T.ON[e.t] || K.ON[e.t] || D.ON[e.t])?.(this, e, next); });
     this.seq.push(0, () => this.sync());
     this.wake();
   }
@@ -1381,13 +1402,13 @@ export class Play {
     this.anims.set(i, { kind, t0: performance.now() + (extra.wait || 0) / tempo.q, dur: dur / tempo.q, spin: rnd(-0.6, 0.6), ...extra });
     this.wake();
   }
-  /** A guard who gets struck flies off the board, turning, and the King head over heels back into his picture. */
+  /** A guard who gets struck flies off the board, turning, and a boss who sits there head over heels back into his picture. */
   fling(i, cell, wait = 0) {
-    if (cell.k === 'king') {
+    if (cell.k !== 'guard') {
       // Whatever hits one square of him hits all of him.
       const { board } = this.view;
-      for (const k of this.map.cells) if (board[k]?.k === 'king') board[k] = null;
-      if (!this.leaving) { this.leaving = true; T.goHome(this, this.kingAt, true, wait); }
+      for (const k of this.map.cells) if (board[k]?.k === cell.k) board[k] = null;
+      if (!this.leaving) { this.leaving = true; T.goHome(this, cell.k, this.outAt, true, wait); }
       return;
     }
     const { css: s, fx } = this;
@@ -1438,8 +1459,9 @@ export class Play {
   goalSpot() { return this.foe.boss ? this.faceSpot() : middle(this.node.bars); }
   /** Where he is. His last trick may have brought the King down onto the board. */
   faceSpot() {
-    const king = G.menOf(this.view.board).find((m) => m.big);
-    return king ? this.fromBoard(FRAME + (G.colOf(king.i) + 1) * this.css, FRAME + (G.rowOf(king.i) + 0.8) * this.css) : middle(this.node.face);
+    const boss = M.whoIsOut(this.view.board);
+    const k = boss && M.OUT[boss.who].wide / 2;
+    return boss ? this.fromBoard(FRAME + (G.colOf(boss.i) + k) * this.css, FRAME + (G.rowOf(boss.i) + k * 0.8) * this.css) : middle(this.node.face);
   }
 
   /** A number pops up, waits a moment and flies to where it counts. */
@@ -1459,8 +1481,10 @@ export class Play {
     });
   }
 
-  /** How long a pop takes to add up, in ms: a moment for each crown that helped, one for the combo, and one if he is out. */
-  adding({ by, times: k, cut = 0, knock }) { return by.length * this.beat(by) + (k > 1 ? 130 : 0) + (knock ? 190 : 0) + (cut ? 330 : 0); }
+  /** How long a pop takes to add up, in ms: a moment for each crown that helped, one for the combo, and one for all that doubles it. */
+  adding(e) { return e.by.length * this.beat(e.by) + (e.times > 1 ? 130 : 0) + this.doubles(e).length * 190 + (e.cut ? 330 : 0); }
+  /** Why a pop counts double, and then double again: he is out, his light is green, or the line was one that he was working on. */
+  doubles({ knock, green, stolen }) { return [knock && ['Double!', '#ffe14a'], green && ['Green light!', '#7dff8a'], stolen && ['Stolen!', '#d9a6ff']].filter(Boolean); }
   beat(by) { return by.length > 3 ? 95 : 115; }
   /**
    * What a pop pays, added up where everyone can follow it: first the lines, then the crowns one after another, and at
@@ -1478,18 +1502,19 @@ export class Play {
       steps.push([ms, `+${fmt(sum)}`]);
       this.later(wait + ms, () => { this.hop(b.k, `+${fmt(b.add)}`); sound.count(i * 2); });
     });
-    const all = e.gain + (e.cut || 0);
+    const twice = this.doubles(e);
+    let part = (e.gain + (e.cut || 0)) / 2 ** twice.length;
     if (e.times > 1) {
       ms += 130;
-      steps.push([ms, `+${fmt(e.knock ? all / 2 : all)}`, true]);
+      steps.push([ms, `+${fmt(Math.round(part))}`, true]);
       this.later(wait + ms, () => { bump($('b', this.node.combo), 1.42, 300); sound.tile('times', 0); });
     }
-    if (e.knock) {
-      // He is out, so it counts double.
+    twice.forEach(([word, color], k) => {
       ms += 190;
-      steps.push([ms, `+${fmt(all)}`, true]);
-      this.later(wait + ms, () => { this.fx.label(x, y + 36, 'Double!', { size: 23, colors: ['#fff', '#ffe14a'], life: 0.8, rise: -8, tilt: -0.05 }); sound.tile('times', 1); this.punch(4); });
-    }
+      part *= 2;
+      steps.push([ms, `+${fmt(Math.round(part))}`, true]);
+      this.later(wait + ms, () => { this.fx.label(x, y + 36, word, { size: 23, colors: ['#fff', color], life: 0.8, rise: -8, tilt: -0.05 }); sound.tile('times', 1 + k); this.punch(4); });
+    });
     if (e.cut) {
       // And Player 2 takes his part of it.
       ms += 330;
@@ -1554,7 +1579,6 @@ export class Play {
   }
 
   on_mark(e) {
-    if (e.reels?.length) T.spinReels(this, e.reels);
     this.step(300, (fast) => {
       const now = performance.now();
       this.landing = false;
@@ -1562,6 +1586,7 @@ export class Play {
       this.view.marks = e.marks.map((m, k) => ({ ...m, t0: fast ? 0 : now + Math.min(k, 12) * 45 }));
       this.what = e.what; // its name for as long as it is on the board: while it lands, the rules are on to the next one
       this.view.moves = e.moves?.map((m) => ({ ...m })) || null;
+      this.view.fuse = this.fight.fuse || 1;
       this.paintBin();
       this.view.tray = this.view.tray.map((p, k) => (p && this.fight.tray[k]?.want && this.fight.tray[k].s === p.s ? { ...p, want: this.fight.tray[k].want } : p));
       this.paintLine();
@@ -1664,7 +1689,8 @@ export class Play {
       const gone = new Map([...e.cells, ...e.bombed, ...e.broke, ...e.blown].filter((i) => !stay.has(i)).map((i) => [i, v.board[i]]));
       const saves = (v.marks || []).filter((m) => e.saved.includes(m.i) && G.PARTS[m.way] === 'pop' && !m.off);
       const men = [...gone.values()].filter(G.walks);
-      const king = men.some((cell) => cell.k === 'king');
+      const sign = this.cheer || (e.stolen ? ['Stolen!', 'His block, your row'] : T.strikeOf(men));
+      this.cheer = null;
       for (const i of gone.keys()) v.board[i] = null;
       for (const i of e.freed) if (v.board[i]) v.board[i] = { ...v.board[i], g: undefined };
       for (const i of e.cracked) if (v.board[i]) v.board[i] = { ...v.board[i], hp: v.board[i].hp - 1 };
@@ -1720,6 +1746,8 @@ export class Play {
       // What a boss was after went in time.
       saves.forEach((m, k) => { const [x, y] = this.spot(m.i); fx.ring(x, y, css * 0.4, css * 1.1, { color: '#7dffa0', width: 8, wait: 60 + far(m.i) * 38 }); if (k < 3) this.later(90 + k * 60, () => sound.cover()); });
       this.help(e, far, gone, splash);
+      C.popped(this, e, gone, far);
+      if (e.stolen && D.isHim(this)) D.robbed(this);
       // The stones right beside them break, or crack. A Gong reaches those farther away as well.
       const near = (i) => {
         const next = e.cells.filter((j) => Math.abs(G.rowOf(i) - G.rowOf(j)) + Math.abs(G.colOf(i) - G.colOf(j)) === 1);
@@ -1735,7 +1763,7 @@ export class Play {
       if (e.broke.length) this.later(120, () => { sound.shatter(e.broke.length); this.punch(2 + e.broke.length); });
       else if (e.cracked.length) this.later(120, () => sound.crack());
 
-      this.shoutPop(e, left, top, men.length ? T.strikeWords(men.length, king) : null);
+      this.shoutPop(e, left, top, sign);
       this.punch(1.5 + n * 1.7 + men.length);
       if (n >= 3) fx.flash(0.16 + n * 0.03);
       sound.lines(n);
@@ -1835,6 +1863,7 @@ export class Play {
       const { size } = G.phaseOf(this.run, e.bar);
       v.bar = e.bar;
       v.left = e.left;
+      if (e.duo && v.duo) v.duo.left = e.duo;
       this.paintBars();
       if (fast) return;
       if (this.foe.boss) F.hurt(this, e.gain / size);
@@ -1852,6 +1881,7 @@ export class Play {
       this.crumble(e.stones, fast);
       v.bar = e.bar;
       v.left = e.left;
+      C.renew(this);
       if (fast) { this.paintBars(); return; }
       this.root.classList.toggle('angry', v.bar === this.foe.phases.length - 1);
       this.freshen(this.foe.phases[e.bar].shout ? 5200 : 3400); // what the next bar brings

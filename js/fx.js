@@ -142,7 +142,8 @@ export class FX {
   add(p, front = false) {
     p.t0 = performance.now() + (p.wait || 0) / tempo.q;
     const list = front ? this.front : this.back;
-    list.push(p);
+    const over = p.top ? -1 : list.findIndex((x) => x.top); // words over the board stay on top
+    if (over < 0) list.push(p); else list.splice(over, 0, p);
     if (list.length > 460) list.splice(0, list.length - 460);
     this.wake();
     return p;
@@ -350,7 +351,7 @@ export class FX {
     // A long line under the words shrinks to stay on the screen.
     const fit = small ? Math.min(1, (2 * Math.min(keep, this.w - keep) - 14) / (small.width / dpr)) : 1;
     const spin = rnd(0, 1);
-    return this.add({
+    const sign = this.sign = { // the last one: words can wait until it is gone
       life, wait,
       draw(g, t, p) {
         const gone = clamp((t - (life - 0.16)) / 0.16, 0, 1);
@@ -372,7 +373,8 @@ export class FX {
           if (s > 0) g.drawImage(small, (-sw * s) / 2, size * 0.28, sw * s, sh * s);
         }
       },
-    }, true);
+    };
+    return this.add(sign, true);
   }
 
   /** A big number that pops, waits, then shoots off to where it counts. */
