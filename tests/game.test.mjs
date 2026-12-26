@@ -69,9 +69,21 @@ await test('older saves still count their tokens out of 8, their sound as on or 
   const S = await start({ meta: { runs: 3, won: { donut: 8, tower: 3 }, last: { map: 'donut', difficulty: 8 }, settings: { sound: false, fast: true } } }); assert.deepEqual([S.meta.won, S.meta.last.difficulty], [{ donut: 5, tower: 2 }, 5]); assert.deepEqual([S.meta.settings.volume, S.meta.settings.music, S.meta.settings.speed], [0, 0, 2]); assert.equal((await start({ meta: { runs: 1, difficulty: 4 } })).meta.won.classic > 0, true);
 });
 await test('a fight that was saved before 3.2 goes on by the rules of today', async () => {
-  const S = await start(); const back = (id, bar, marks = null) => { const run = G.newRun({ seed: 'old', map: 'classic', token: 3, fights: [id] }); G.start(run); const f = run.fight; Object.assign(f, { bar, left: G.phaseOf(run, bar).size, marks, moves: marks && [], board: f.board.map(() => null) }); delete f.twice; delete f.knock; S.saveRun('run', run); return S.loadRun('run'); };
+  const S = await start(); const back = (id, bar, marks = null) => { const run = G.newRun({ seed: 'old', map: 'classic', token: 3, fights: [id] }); G.start(run); const f = run.fight; Object.assign(f, { bar, left: G.phaseOf(run, bar).size, marks, moves: marks && [], board: f.board.map(() => null) }); for (const k of ['twice', 'knock', 'fuse', 'lamp', 'duo', 'spin', 'his', 'guest', 'paw']) delete f[k]; S.saveRun('run', run); return S.loadRun('run'); };
   const king = back('king', 4, [18, 19, 26, 27].map((i) => ({ i, g: 0, way: 'stomp' }))); assert.deepEqual([king.fight.marks, king.fight.wait], [null, 1], 'he used to jump another way'); assert.equal(back('double', 0).fight.twice, true); assert.equal(back('dizzy', 0).fight.twice, false);
   for (const run of [king, back('double', 1), back('dizzy', 2)]) { assert.equal(run.fight.knock, 0); G.look(run); const rand = B.dice(run.fight.id); for (let n = 0; run.fight.phase === 'play' && n < 400; n++) B.move(run, 'casual', rand); assert.notEqual(run.fight.phase, 'play', `${run.fight.id} ends`); }
+});
+await test('a fight that was saved before 3.3 goes on with the new tricks', async () => {
+  const S = await start(); const HAD = { rivet: ['foot'], mouse: ['bite', 'one'], sweetheart: ['gum'], stoplight: ['light', 'one'], twins: ['splat', 'one'], mochi: ['nap', 'one'], bandit: ['one'], demo: ['play', 'one'] };
+  for (const [id, ways] of Object.entries(HAD)) for (const bar of [0, 2, 4]) {
+    const run = G.newRun({ seed: `was${id}${bar}`, map: 'classic', token: 2, fights: [id], hearts: 9 }); G.start(run); const f = run.fight; const { size } = G.phaseOf(run, bar);
+    Object.assign(f, { bar, left: size - 300, frozen: id === 'stoplight' ? { rows: [3, 4], cols: [] } : { rows: [], cols: [] }, marks: ways.map((way, g) => ({ i: 20 + 3 * g, g, way })), moves: id === 'stoplight' ? [{ k: 'light', rows: [1, 2], cols: [] }] : [] });
+    for (const k of ['fuse', 'lamp', 'duo', 'spin', 'his', 'guest', 'paw']) delete f[k];
+    S.saveRun('run', run); const now = S.loadRun('run'); const g = now.fight; const { trick } = G.phaseOf(now);
+    assert.deepEqual([!!g.lamp, !!g.duo, !!g.his, g.guest, g.spin, g.fuse, g.frozen], [!!trick.lamp, !!trick.duo, !!trick.turn, null, null, 1, { rows: [], cols: [] }], id);
+    if (g.duo) assert.equal(g.duo.left[0] + g.duo.left[1], g.left);
+    G.look(now); const rand = B.dice(id + bar); for (let n = 0; g.phase === 'play' && n < 600; n++) B.move(now, 'careful', rand); assert.notEqual(g.phase, 'play', `${id} ends`);
+  }
 });
 await test('somebody new hears nothing about new rules', async () => { const S = await start(); assert.deepEqual([S.returned, S.meta.runs, S.meta.returned], ['', 0, undefined]); });
 
