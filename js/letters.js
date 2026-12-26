@@ -149,12 +149,14 @@ function wrap(text, most) {
   return lines;
 }
 
+/** All around a letter, and one more below it. */
+const EDGE = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1], [-1, 2], [0, 2], [1, 2]];
 /**
  * Draws `text` in the cabinet's letters, glowing a little, with its middle at (x, y) in CSS pixels and `px` CSS
  * pixels to a letter pixel. `full` is everything that is being typed, so the lines break where they will in the end.
- * With `align: 'left'` x is where the lines begin.
+ * With `align: 'left'` x is where the lines begin. With `edge` they can be read on any color.
  */
-export function pixelText(g, text, x, y, px, { full = text, color = '#eef2ff', alpha = 1, cursor = false, room = Infinity, dpr = 1, align = 'center' } = {}) {
+export function pixelText(g, text, x, y, px, { full = text, color = '#eef2ff', alpha = 1, cursor = false, room = Infinity, dpr = 1, align = 'center', edge = false } = {}) {
   const rows = wrap(full, Math.max(4, Math.floor(room / (px * 6))));
   const d = Math.max(1, Math.round(px * dpr)); // whole device pixels, so the letters stay sharp
   const unit = d / dpr;
@@ -169,8 +171,9 @@ export function pixelText(g, text, x, y, px, { full = text, color = '#eef2ff', a
     if (shown) {
       const face = lineCanvas(shown, d, color);
       const [w, h] = [face.width / dpr, face.height / dpr];
-      g.globalAlpha = alpha * 0.75;
-      g.drawImage(lineCanvas(shown, d, INK), lx + unit, ly + unit, w, h);
+      const dark = lineCanvas(shown, d, INK);
+      g.globalAlpha = alpha * (edge ? 1 : 0.75);
+      for (const [dx, dy] of edge ? EDGE : [[1, 1]]) g.drawImage(dark, lx + unit * dx, ly + unit * dy, w, h);
       g.globalAlpha = alpha;
       g.shadowColor = 'rgba(170, 196, 255, .75)';
       g.shadowBlur = unit * 4 * dpr;
@@ -183,6 +186,7 @@ export function pixelText(g, text, x, y, px, { full = text, color = '#eef2ff', a
   });
   if (cursor && caret) {
     g.globalAlpha = alpha;
+    if (edge) { g.fillStyle = INK; g.fillRect(caret[0] - unit, caret[1] - unit, 7 * unit, 10 * unit); }
     g.fillStyle = color;
     g.fillRect(caret[0], caret[1], 5 * unit, 7 * unit);
   }

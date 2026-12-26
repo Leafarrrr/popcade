@@ -26,7 +26,8 @@ Runs are saved on your phone. On an iPhone, the home screen app and Safari keep 
 - Lines popped together pay more, and every crown adds points of its own. Your **combo** multiplies the lot, for as long as you keep popping.
 - When no block fits, you lose a **heart**, and the stones on the board crumble. You have three hearts for the whole run.
 - You always see trouble **one tray ahead**: it hangs over the board, right where it will come down. Put a block under it, and it can't land. A stone keeps its row and column from popping until a line beside it pops, and big blocks carry a **hammer** that crushes the stones they land on.
-- Every third fight is a **boss**, with three bars and a trick of its own. One tips the whole board over, another makes everything land twice. Beat some of them at their own trick, and they are **knocked out**: for a moment, every pop counts double. The last one on each map is that map's **champion**, with five bars, its own song and a moving background. One pop never breaks more than one bar.
+- Every third fight is a **boss**, with three bars and a trick of its own. One tips the whole board over, another makes everything land twice. Beat some of them at their own trick, and they are **knocked out**: for a moment, every pop counts double. One pop never breaks more than one bar.
+- The last one on each map is that map's **champion**, with five bars, its own song and a moving background. No two of them fight alike. One swings a crane over your board and lets you pick the moment it drops. One eats a tunnel through your blocks. One turns the board into a slot machine, and you stop the reels. Each of their tricks can be turned against them, and it gets bigger with every bar.
 - Don't like a block? Tap **Swap**, then tap the block to trade it. You usually get three swaps a fight, and each one left pays a coin.
 - **Boosters** are one-time helpers, such as a hammer that smashes a hole in the board. Two fit beside your crowns.
 
@@ -94,6 +95,7 @@ Installed copies keep their own files, so **change `VERSION` in `sw.js` whenever
 | `js/maps.js`, `js/shapes.js` | The eight boards with their twists, the tokens, and the shapes of the blocks |
 | `js/play.js` | The board: dragging, and playing back what happened |
 | `js/marks.js`, `js/tricks.js`, `js/foes.js` | How attacks are shown, how they land, and how bosses come and go |
+| `js/finals.js` | The champions' big tricks on the screen |
 | `js/gear.js`, `js/helps.js` | What boosters and crowns look like at work |
 | `js/shop.js`, `js/cards.js` | The shop, and cards to pick from |
 | `js/title.js`, `js/screens.js` | The title screen and every other screen |

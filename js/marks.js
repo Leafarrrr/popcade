@@ -5,7 +5,8 @@
 // under it, and comes closer with every block that is placed. A square of yours that he is after trembles. The board
 // leans to the side it will tumble to, and its lamps show which lines can pop.
 //
-// This file only draws. What happens when it all comes down is in foes.js and tricks.js.
+// This file only draws. What happens when it all comes down is in foes.js and tricks.js, and what only the last boss of
+// a map can do is in finals.js.
 import * as G from './rules.js';
 import { FONT, INK, PAINT, drawn, heart, paintGum, paintProp, picture, prop, square } from './art.js';
 import { drawPrint } from './demo.js';
@@ -23,9 +24,8 @@ const isStone = (cell) => cell?.k === 'stone';
 
 /** The pictures a fight will need, so they are here before it does. */
 const NEEDS = {
-  king: ['guard', 'march'], rivet: ['hook', 'ball', 'boots'], mouse: ['mouse'], sweetheart: ['heart', 'valentine'],
-  stoplight: ['light', 'car', 'cone'], twins: ['splatred', 'splatblue'], mochi: ['nap', 'stretch', 'paw', 'swipe'], bandit: ['reel', 'boots', 'car'],
-  giant: ['boots'],
+  king: ['guard', 'march'], rivet: ['hook', 'ball'], sweetheart: ['heart'], stoplight: ['car'], twins: ['splatred', 'splatblue'],
+  mochi: ['nap', 'stretch', 'paw', 'swipe'], bandit: ['reel', 'heart'], giant: ['boots'],
 };
 export function fetchFor(id) {
   for (const p of NEEDS[id] || []) prop(p);
@@ -48,33 +48,24 @@ const ICON = {
     shape(); g.strokeStyle = INK; g.lineWidth = s * 0.12; g.stroke(); g.fillStyle = '#3fc1ff'; g.fill();
     g.fillStyle = '#a8ecff'; g.beginPath(); g.ellipse(s * 0.41, s * 0.58, s * 0.07, s * 0.12, 0.35, 0, TAU); g.fill();
   },
-  chip(g, s) {
-    const [x, y, r] = [s * 0.5, s * 0.5, s * 0.31];
-    g.fillStyle = INK; g.beginPath(); g.arc(x, y, r * 1.18, 0, TAU); g.fill();
-    g.fillStyle = '#fb3b50'; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
-    g.strokeStyle = '#fff'; g.lineWidth = r * 0.36;
-    for (let k = 0; k < 6; k++) { g.beginPath(); g.arc(x, y, r * 0.82, (k / 6) * TAU, (k / 6) * TAU + 0.42); g.stroke(); }
-    g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r * 0.5, 0, TAU); g.fill();
-    g.fillStyle = '#fb3b50'; g.font = `${r * 0.8}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('$', x, y + r * 0.06);
-  },
 };
 const iconArt = (name, s) => drawn(`icon|${name}`, s, s, (g) => ICON[name](g, s));
 
 /** How high something hangs over its place, in squares: lower with every block of the tray, and never quite still. `p` runs from 0 to 1 while it comes in from high up. */
-const above = (play, now, k = 0, p = 1) => 0.3 - 0.18 * play.near + 0.028 * Math.sin(now / 330 + k * 1.9) + 1.2 * (1 - out(p));
+export const above = (play, now, k = 0, p = 1) => 0.3 - 0.18 * play.near + 0.028 * Math.sin(now / 330 + k * 1.9) + 1.2 * (1 - out(p));
 /** And how well it can be seen. */
-const seen = (play) => 0.6 + 0.24 * play.near;
+export const seen = (play) => 0.6 + 0.24 * play.near;
 /** A mark comes in: from 0 to 1. */
-const since = (m, now) => clamp((now - (m.t0 || 0)) / 420, 0, 1);
+export const since = (m, now) => clamp((now - (m.t0 || 0)) / 420, 0, 1);
 
 /** A thin line around a place. White: something is going to land there. Green: nothing will come of that. */
-function rim(g, x, y, w, h, s, safe, alpha) {
+export function rim(g, x, y, w, h, s, safe, alpha) {
   const q = s * (safe ? 0.055 : 0.07);
   g.globalAlpha = alpha; g.strokeStyle = safe ? SAFE : '#fff'; g.lineWidth = s * (safe ? 0.08 : 0.045);
   box(g, x + q, y + q, w - q * 2, h - q * 2, s * 0.17); g.stroke();
 }
 /** The shadow of something `up` squares above this place: the higher, the smaller and the paler. */
-function shadow(g, x, y, w, h, s, up, alpha, round = 0.2) {
+export function shadow(g, x, y, w, h, s, up, alpha, round = 0.2) {
   const [k, q] = [Math.min(1, up), s * (0.05 + 0.22 * Math.min(1, up))];
   g.globalAlpha = alpha * (0.72 - 0.5 * k); g.fillStyle = NIGHT;
   box(g, x + q, y + q, w - q * 2, h - q * 2, s * round); g.fill();
@@ -98,13 +89,6 @@ export function drawCrown(g, id, x, y, w) {
 /** Gum, or a kiss, by itself. */
 export const gumArt = (kind, s) => drawn(`gum|${kind}`, s, s, (g) => paintGum(g, s, kind));
 
-/** Two rows of teeth, `bite` closed: from 0, wide open, to 1. */
-export function teeth(g, x, y, s, bite) {
-  g.fillStyle = '#ffffff'; g.strokeStyle = INK; g.lineWidth = s * 0.06;
-  const gap = s * 0.22 * (1 - bite);
-  for (const d of [-1, 1]) for (const e of [-1, 1]) { box(g, x + (e < 0 ? -s * 0.24 : s * 0.02), y + d * gap - (d < 0 ? s * 0.32 : 0), s * 0.22, s * 0.32, s * 0.06); g.fill(); g.stroke(); }
-}
-
 // ================================================================ all the marks
 
 /** Nothing will come of this mark, as things are now: it is covered, popped, or there is nothing under the foot. */
@@ -124,7 +108,7 @@ export function met(board, marks, m) {
 
 /** What lands on this mark: a square, or the name of something else. */
 function whatOf(play, m) {
-  if (m.way === 'drip') return play.actor.id === 'bandit' ? 'chip' : 'drop';
+  if (m.way === 'drip') return 'drop';
   if (m.way === 'take') return { c: -1, k: 'crown', id: m.id };
   if (m.way === 'p2') return { c: -1, k: 'p2' };
   if (m.c != null) return { c: m.c };
@@ -140,7 +124,7 @@ export function artOf(play, m, s) {
 /** All that is marked. `ghost`: the block in hand, where it would land. What it would stop has a green line around it already. */
 export function drawMarks(play, g, now, ghost) {
   const { cell: s, view: v } = play;
-  if (!v.marks) return;
+  if (!v.marks || play.distracted) return; // he has seen something better: nothing of this will come
   const held = new Set([...(ghost?.cells || []), ...(ghost?.twin || [])]);
   const full = (i) => !!v.board[i] || held.has(i);
   const whole = new Map(); // a foot, a nap and a whole block are one thing each
@@ -174,8 +158,8 @@ export function drawMarks(play, g, now, ghost) {
 /** What is drawn in one piece, over all of its squares. */
 const AS_ONE = { foot: drawFoot, nap: drawNap, stretch: drawNap, play: drawBlock, p2: drawBlock, lift: drawLift };
 
-/** What is over a square of yours before it happens to it. */
-const STICK = {
+/** What is over a square of yours before it happens to it. finals.js has more of them. */
+export const STICK = {
   gum(play, g, m, x, y, now, p, alpha) {
     const { cell: s } = play;
     const up = above(play, now, m.i, p);
@@ -183,7 +167,6 @@ const STICK = {
     g.globalAlpha = alpha * (0.66 + 0.24 * play.near);
     g.drawImage(gumArt(play.gum, s), x + (s - w) / 2, y + (s - w) / 2 - up * s, w, w);
   },
-  bite(play, g, m, x, y, now, p, alpha) { g.globalAlpha = alpha; teeth(g, x + play.cell / 2, y + play.cell / 2, play.cell * 0.92, Math.max(0, Math.sin(now / 210))); },
 };
 
 /** From 0 to 1 and back at the start of every `ms`: something gives a push. */
@@ -201,16 +184,21 @@ export function nerves(play, now, ghost) {
   const mine = new Set(ghost ? [...ghost.cells, ...(ghost.twin || [])] : []);
   const mind = (i, more) => { if ((v.board[i] ? !G.walks(v.board[i]) : mine.has(i)) && !ghost?.lines.has(i)) all.set(i, { dx: 0, dy: 0, turn: 0, pale: 0, ...all.get(i), ...more }); };
   const shiver = (i, k = 0.6 + 0.7 * near, more = {}) => mind(i, { dx: Math.sin(now / 33 + i * 1.7) * 0.02 * k, dy: Math.cos(now / 39 + i * 2.3) * 0.014 * k, turn: Math.sin(now / 46 + i * 2.9) * 0.045 * k, ...more });
-  for (const m of v.marks || []) {
+  for (const m of play.distracted ? [] : v.marks || []) {
     if (m.off || now < (m.t0 || 0) || isStone(v.board[m.i])) continue;
     if (m.way === 'grab') shiver(m.i, undefined, { pale: 0.2 + 0.3 * near + 0.24 * Math.sin(now / 260) }); // the color drains out of it, and comes back
     else if (G.PARTS[m.way] === 'pop' || G.PARTS[m.way] === 'clear') shiver(m.i);
   }
-  if (!play.landing) for (const m of v.moves || []) if (!m.off) UPSET[m.k]?.(play, m, now, { mind, shiver, ghost });
+  if (!play.landing) {
+    for (const m of v.moves || []) if (!m.off) UPSET[m.k]?.(play, m, now, { mind, shiver, ghost });
+    for (const fn of EDGY) fn(play, now, { mind, shiver, ghost });
+  }
   return all;
 }
-/** What the moves of his do to the squares before they come. */
-const UPSET = {
+/** What else makes squares tremble, though nothing is marked. finals.js fills it in. */
+export const EDGY = [];
+/** What the moves of his do to the squares before they come. finals.js has more of them, and of those that follow. */
+export const UPSET = {
   /** The line gets nudged, and its last square is almost over the edge. */
   push({ view: v }, { way, n, by }, now, { mind }) {
     const lane = G.lineOf(way, n).slice();
@@ -222,7 +210,6 @@ const UPSET = {
       mind(i, { dx: way === 'row' ? far * by : 0, dy: way === 'row' ? 0 : far * by, turn: last ? (0.1 + 0.05 * Math.sin(now / 190)) * by : 0 });
     });
   },
-  floor({ map }, m, now, { shiver }) { for (const line of map.cols) shiver(line[0], 1.3); },
   slam({ map }, { side }, now, { mind }) {
     const [dx, dy] = { left: [1, 0], right: [-1, 0], top: [0, 1], bottom: [0, -1] }[side];
     const q = shove(now - HIT * KNOCK, KNOCK, 0.24) * 0.13;
@@ -258,32 +245,14 @@ function drawFoot(play, g, list, now, { ghost, held }) {
   shadow(g, x, y, w * s, h * s, s, up * 0.8, alpha, 0.9);
   rim(g, x, y, w * s, h * s, s, !hurts, alpha * (hurts ? 0.4 : 0.8));
   g.globalAlpha = alpha * (hurts ? seen(play) : 0.34);
-  FOOT[play.actor.id === 'rivet' ? 'ball' : play.actor.id === 'mouse' ? 'jaws' : 'shoe'](g, x + (w * s) / 2, y + (h * s) / 2 - up * s, w * s * (0.88 + 0.2 * up), now);
+  drawShoe(g, x + (w * s) / 2, y + (h * s) / 2 - up * s, w * s * (0.88 + 0.2 * up));
   g.restore();
 }
-const FOOT = {
-  shoe(g, x, y, w) {
-    if (paintProp(g, 'boots', x, y, w * 0.86)) return;
-    g.fillStyle = 'rgba(20,24,74,.7)';
-    for (const d of [-1, 1]) { g.beginPath(); g.ellipse(x + d * w * 0.2, y + d * w * 0.06, w * 0.15, w * 0.3, 0, 0, TAU); g.fill(); }
-  },
-  ball(g, x, y, w, now) {
-    // It swings over the place.
-    const dx = Math.sin(now / 420) * w * 0.14;
-    if (paintProp(g, 'ball', x + dx, y - w * 0.1, w * 0.92, 0.5, 0.5, true)) return;
-    g.fillStyle = 'rgba(20,24,74,.7)'; g.beginPath(); g.arc(x + dx, y, w * 0.34, 0, TAU); g.fill();
-  },
-  jaws(g, x, y, w, now) {
-    const open = 0.5 + 0.5 * Math.sin(now / 260);
-    for (const d of [-1, 1]) {
-      const edge = y + d * w * (0.42 - 0.12 * (1 - open));
-      g.fillStyle = '#ff8fc8'; g.strokeStyle = INK; g.lineWidth = w * 0.02;
-      box(g, x - w * 0.44, edge - (d < 0 ? w * 0.06 : w * 0.02), w * 0.88, w * 0.08, w * 0.04); g.fill(); g.stroke();
-      g.fillStyle = '#fff';
-      for (let k = 0; k < 5; k++) { const tx = x + (k - 2) * w * 0.17; g.beginPath(); g.moveTo(tx - w * 0.07, edge); g.lineTo(tx, edge - d * w * 0.15); g.lineTo(tx + w * 0.07, edge); g.closePath(); g.fill(); g.stroke(); }
-    }
-  },
-};
+function drawShoe(g, x, y, w) {
+  if (paintProp(g, 'boots', x, y, w * 0.86)) return;
+  g.fillStyle = 'rgba(20,24,74,.7)';
+  for (const d of [-1, 1]) { g.beginPath(); g.ellipse(x + d * w * 0.2, y + d * w * 0.06, w * 0.15, w * 0.3, 0, 0, TAU); g.fill(); }
+}
 
 /** Where the cat is going to sleep: one block on any of these squares, and he finds another bed. Or where he is going to stretch out, wherever there is room. */
 function drawNap(play, g, list, now, { full }) {
@@ -504,30 +473,51 @@ export function drawGuard(g, x, y, s, d, { up = 0, turn = 0, sx = 1, sy = 1, air
   if (img) { const h = s * (across ? 1.24 : 1.34); const w = (h * img.naturalWidth) / img.naturalHeight; g.drawImage(img, -w * (across ? 0.57 : 0.44), -h, w, h); } else { g.fillStyle = '#fb3b50'; box(g, -s * 0.28, -s * 0.9, s * 0.56, s * 0.9, s * 0.2); g.fill(); }
   g.restore();
 }
-/** The King himself, with his feet at (x, y). He is two squares wide, and his crown sticks out. */
-export function drawKing(g, x, y, s, { up = 0, turn = 0, sx = 1, sy = 1 } = {}) {
-  const img = picture('bosses/king');
+/**
+ * Who can leave his picture and come out on the board himself: the King, Sprinkles, and Mochi when he sits in a box.
+ * What he looks like there, and how high and how wide he is, in squares.
+ */
+export const OUT = {
+  king: { id: 'king', pic: 'bosses/king', high: 2.42, wide: 2 }, // his crown sticks out
+  mouse: { id: 'mouse', pic: 'bosses/mouse', high: 1.24, wide: 1 },
+  loaf: { id: 'mochi', pic: 'props/nap', high: 1.56, wide: 2 },
+};
+/** Is somebody out there? Who it is, and his square, or the top left one of his. */
+export function whoIsOut(board) {
+  const i = board.findIndex((cell) => OUT[cell?.k]);
+  return i < 0 ? null : { who: board[i].k, i };
+}
+/** One of them, with his feet at (x, y), on squares `s` wide. `fat`: how many squares he has eaten. */
+export function drawOut(g, who, x, y, s, { up = 0, turn = 0, sx = 1, sy = 1, fat = 0 } = {}) {
+  const { pic, high, wide } = OUT[who];
+  const img = picture(pic);
   const alpha = g.globalAlpha;
+  const k = 1 + Math.min(0.5, 0.09 * fat);
+  const half = (s * wide * k) / 2;
   g.save();
   g.globalAlpha = alpha * Math.max(0.12, 0.5 - 0.3 * up); g.fillStyle = NIGHT;
-  g.beginPath(); g.ellipse(x, y - s * 0.12, s * Math.max(0.3, 1.02 - 0.42 * up), s * Math.max(0.1, 0.3 - 0.12 * up), 0, 0, TAU); g.fill();
+  g.beginPath(); g.ellipse(x, y - half * 0.12, half * Math.max(0.3, 1.02 - 0.42 * up), half * Math.max(0.1, 0.3 - 0.12 * up), 0, 0, TAU); g.fill();
   g.globalAlpha = alpha;
-  g.translate(x, y - up * s); g.rotate(turn); g.scale(sx, sy);
-  if (img) { const h = s * 2.42; const w = (h * img.naturalWidth) / img.naturalHeight; g.drawImage(img, -w / 2, -h, w, h); } else { g.fillStyle = '#ffc41c'; box(g, -s * 0.9, -s * 1.9, s * 1.8, s * 1.9, s * 0.4); g.fill(); }
+  g.translate(x, y - up * s); g.rotate(turn); g.scale(sx * k, sy * k);
+  if (img) { const h = s * high; const w = (h * img.naturalWidth) / img.naturalHeight; g.drawImage(img, -w / 2, -h, w, h); } else { g.fillStyle = '#ffc41c'; box(g, -s * 0.45 * wide, -s * 0.8 * high, s * 0.9 * wide, s * 0.8 * high, s * 0.3); g.fill(); }
   g.restore();
 }
 /** Everyone who is on his way over the board, those in front over those behind them. Whom the block in hand would strike is scared stiff. */
 export function drawMen(play, g, now, ghost) {
   const { view: v, cell: s } = play;
   const row = (m) => G.rowOf(m.i) + (m.big ? 1 : 0);
-  for (const m of G.menOf(v.board).sort((a, b) => row(a) - row(b))) {
+  const all = G.menOf(v.board);
+  const boss = whoIsOut(v.board);
+  if (boss && boss.who !== 'king') all.push({ ...boss, big: OUT[boss.who].wide > 1 });
+  for (const m of all.sort((a, b) => row(a) - row(b))) {
     const a = play.pose(`m${m.i}`, now);
     if (!a) continue;
     const scared = ghost?.men?.includes(m.i);
     const sway = a.still ? 0 : Math.sin(now / 230 + m.i * 1.3);
     const as = { up: a.up + (m.big ? 0 : 0.02 * (1 + sway)), turn: a.spin + (scared ? Math.sin(now / 27) * 0.09 : sway * 0.03), sx: a.sx * (1 - 0.012 * sway), sy: a.sy * (1 + 0.02 * sway) };
     g.globalAlpha = a.fade;
-    (m.big ? drawKing : drawGuard)(g, X(play, G.colOf(m.i) + (m.big ? 1 : 0.5) + a.dx), Y(play, row(m) + 0.93 + a.dy), s, ...(m.big ? [as] : [m.d, as]));
+    const [x, y] = [X(play, G.colOf(m.i) + (m.big ? 1 : 0.5) + a.dx), Y(play, row(m) + 0.93 + a.dy)];
+    if (m.big || m.who) drawOut(g, m.who || 'king', x, y, s, m.who === 'mouse' ? { ...as, fat: v.fed } : as); else drawGuard(g, x, y, s, m.d, as);
   }
   g.globalAlpha = 1;
 }
@@ -537,12 +527,13 @@ export function drawMen(play, g, now, ghost) {
 /** How the board stands: [turned, wide, high]. It leans to the side it will tumble to, or gets narrow before it turns over. */
 const LEAN = {
   tumble: ({ side }) => [side === 'right' ? 0.041 : -0.041, 0.975, 0.975],
-  spin: () => [0.052, 0.97, 0.97],
   flip: (m, now) => [0, 0.955 + 0.02 * Math.sin(now / 420), 1],
 };
 const leaning = (play) => play.view.moves?.find((m) => !m.off && LEAN[m.k]);
 export function leanOf(play, now) { const m = leaning(play); return m ? LEAN[m.k](m, now) : [0, 1, 1]; }
 
+/** The same for a champion who has a use for them: `(play, now)` gives what lampsOf gives, or null. finals.js fills it in. */
+export const LIGHTS = {};
 const frac = (x) => x - Math.floor(x);
 /** Lamps that run after each other: `at` is where a lamp is along their way. The first of them is the brightest. */
 const run = (at, now) => clamp(1 - (1 - frac(at - now / 900)) * 1.9, 0, 1);
@@ -552,6 +543,8 @@ const run = (at, now) => clamp(1 - (1 - frac(at - now / 900)) * 1.9, 0, 1);
  * `upright`: it is on the left or the right side of the board.
  */
 export function lampsOf(play, now) {
+  const own = !play.view.knock && LIGHTS[play.actor.id]?.(play, now);
+  if (own) return own;
   const { view: v, map, cell: s } = play;
   const m = leaning(play);
   const [mx, my] = [X(play, map.w / 2), Y(play, map.h / 2)];
@@ -570,12 +563,12 @@ export function lampsOf(play, now) {
   return null;
 }
 
-export function drawMoves(play, g, now) {
+export function drawMoves(play, g, now, ghost) {
   const { marks, moves } = play.view;
   if (!marks || !moves?.length) return;
-  for (const m of moves) if (!m.off) { g.save(); PLAN[m.k]?.(play, g, now, m); g.restore(); }
+  for (const m of moves) if (!m.off) { g.save(); PLAN[m.k]?.(play, g, now, m, ghost); g.restore(); }
 }
-const PLAN = {
+export const PLAN = {
   /** Something waits at the end of a line, and nudges it. */
   push(play, g, now, { way, n, by }) {
     const { cell: s } = play;
@@ -584,20 +577,6 @@ const PLAN = {
     const a = way === 'row' ? (by > 0 ? 0 : Math.PI) : by > 0 ? Math.PI / 2 : -Math.PI / 2;
     const k = -0.66 + 0.16 * shove(now, PUSH) + 0.02 * Math.sin(now / 60);
     pusher(play, g, X(play, G.colOf(first) + 0.5 + Math.cos(a) * k), Y(play, G.rowOf(first) + 0.5 + Math.sin(a) * k), s, a);
-  },
-  /** A new floor can be seen already, down where it will come up. */
-  floor(play, g, now, { gaps }) {
-    const { cell: s, map, near } = play;
-    const peek = s * (0.14 + 0.14 * near + 0.05 * Math.sin(now / 300));
-    const art = square({ c: -1, s: 'floor' }, s);
-    map.cols.forEach((line, c) => {
-      if (gaps.includes(c)) return;
-      const [top, foot] = G.endsOf('col', line);
-      g.save();
-      g.beginPath(); g.rect(X(play, c), Y(play, top), s, s * (foot - top)); g.clip();
-      g.drawImage(art, X(play, c), Y(play, foot) - peek, s, s);
-      g.restore();
-    });
   },
   /** A hand is about to leave its print here. What is under it is hard to see then. */
   print(play, g, now, { r, c }) { drawPrint(play, g, r, c, 0.26 + 0.14 * play.near + 0.1 * Math.sin(now / 230)); },
@@ -613,15 +592,19 @@ const PLAN = {
     g.translate(((dx ? map.w : map.h) / -2) * s - s * (0.12 + far * 1.6), 0); g.rotate(Math.PI / 2);
     paintPose(g, t > 0.12 && t < 0.4 ? 32 : 31, 0, s * 0.62, (s / 40) * UNIT * 0.92);
   },
-  /** The lines that can't pop next. */
-  light(play, g, now, next) { NEXT[play.actor.id]?.(play, g, now, lanes(play, next)); },
+  /** The sides the frame goes to next. */
+  light(play, g, now, next) {
+    if (play.actor.id !== 'frame') return; // the other one has lamps for it
+    g.globalAlpha = 0.34 + 0.2 * Math.sin(now / 260);
+    for (const lane of lanes(play, next)) gilded(g, play.cell, lane, 0.08, '#ffd23a');
+  },
   /** The King is coming down himself: his shadow is there before him. */
   king(play, g, now, { cells }) {
     const { cell: s, near } = play;
     const { r0, c0 } = span(cells);
     rim(g, X(play, c0), Y(play, r0), s * 2, s * 2, s, false, 0.4);
     g.globalAlpha = 0.42 + 0.3 * near;
-    drawKing(g, X(play, c0 + 1), Y(play, r0 + 1.93), s, { up: 1.5 - 0.95 * near + 0.05 * Math.sin(now / 300) });
+    drawOut(g, 'king', X(play, c0 + 1), Y(play, r0 + 1.93), s, { up: 1.5 - 0.95 * near + 0.05 * Math.sin(now / 300) });
   },
   /** His tape runs, and every square that was placed in this tray goes back, unless something pops. A red light in the corner of the picture, and three letters. */
   rew(play, g, now) {
@@ -648,26 +631,13 @@ export function pusher(play, g, x, y, s, a) {
 
 // ================================================================ lines that can't pop
 
-/** The parts of a line, as a box each: one, or two where it jumps over a hole. `many`: together with the lines after it. */
-const boxesOf = (play, way, n, many = 1) => G.spansOf(way, G.lineOf(way, n)).map(([a, b]) => (way === 'row'
-  ? { x: X(play, a), y: Y(play, n), w: play.cell * (b - a), h: play.cell * many }
-  : { x: X(play, n), y: Y(play, a), w: play.cell * many, h: play.cell * (b - a) }));
+/** The parts of a line, as a box each: one, or two where it jumps over a hole. */
+const boxesOf = (play, way, n) => G.spansOf(way, G.lineOf(way, n)).map(([a, b]) => (way === 'row'
+  ? { x: X(play, a), y: Y(play, n), w: play.cell * (b - a), h: play.cell }
+  : { x: X(play, n), y: Y(play, a), w: play.cell, h: play.cell * (b - a) }));
 const fillLine = (play, g, way, n) => { for (const { x, y, w, h } of boxesOf(play, way, n)) g.fillRect(x, y, w, h); };
-
-/** The lines of `frozen` as boxes. Neighbors that begin and end alike share one. `ends`: is this where the line begins, and where it ends? */
-function lanes(play, { rows, cols }) {
-  const boxes = [];
-  for (const [way, list] of [['row', rows], ['col', cols]]) {
-    const parts = (n) => String(G.spansOf(way, G.lineOf(way, n)));
-    const joined = [];
-    for (const n of [...list].sort((a, b) => a - b)) {
-      const last = joined[joined.length - 1];
-      if (last && play.actor.id !== 'frame' && n === last[0] + last[1] && parts(n) === parts(last[0])) last[1]++; else joined.push([n, 1]);
-    }
-    for (const [n, many] of joined) boxesOf(play, way, n, many).forEach((b, k, all) => boxes.push({ way, n, many, ...b, ends: [!k, k === all.length - 1] }));
-  }
-  return boxes;
-}
+/** All the lines that can't pop, as such boxes. */
+const lanes = (play, { rows, cols }) => [...rows.flatMap((n) => boxesOf(play, 'row', n)), ...cols.flatMap((n) => boxesOf(play, 'col', n))];
 const isFull = (board, way, n) => G.lineOf(way, n).every((i) => board[i] && !isStone(board[i]));
 
 export function drawFrozen(play, g, now) {
@@ -681,44 +651,16 @@ export function drawFrozen(play, g, now) {
     g.fillStyle = `rgba(255,255,255,${0.14 + 0.24 * glow})`;
     fillLine(play, g, way, n);
   }
-  if (play.actor.id !== 'judge') (HELD[play.actor.id] || HELD.frame)(g, play.cell, now, lanes(play, frozen)); // his are told by the lamps
+  if (play.actor.id !== 'judge') { // his are told by the lamps
+    // A slim picture frame of gold, around the sides that can't pop.
+    const all = lanes(play, frozen);
+    g.fillStyle = 'rgba(255,196,28,.1)';
+    for (const { x, y, w, h } of all) g.fillRect(x, y, w, h);
+    for (const [wide, color] of [[0.17, INK], [0.1, '#ffc41c'], [0.03, '#fff6c0']]) for (const lane of all) gilded(g, play.cell, lane, wide, color);
+  }
   g.restore();
 }
 const gilded = (g, s, { x, y, w, h }, wide, color) => { g.strokeStyle = color; g.lineWidth = s * wide; box(g, x + s * 0.09, y + s * 0.09, w - s * 0.18, h - s * 0.18, s * 0.16); g.stroke(); };
-const HELD = {
-  /** A slim picture frame of gold, around the sides that can't pop. */
-  frame(g, s, now, all) {
-    for (const { x, y, w, h } of all) { g.fillStyle = 'rgba(255,196,28,.1)'; g.fillRect(x, y, w, h); }
-    for (const [wide, color] of [[0.17, INK], [0.1, '#ffc41c'], [0.03, '#fff6c0']]) for (const lane of all) gilded(g, s, lane, wide, color);
-  },
-  /** It is dark on that line, and there is a red light at each end. */
-  stoplight(g, s, now, all) {
-    g.fillStyle = 'rgba(6, 6, 34, .42)';
-    for (const { x, y, w, h } of all) g.fillRect(x, y, w, h);
-    ends(all, s, (x, y) => redLight(g, x, y, s, now));
-  },
-};
-/** The same before it is there. */
-const NEXT = {
-  frame(play, g, now, all) { g.globalAlpha = 0.34 + 0.2 * Math.sin(now / 260); for (const lane of all) gilded(g, play.cell, lane, 0.08, '#ffd23a'); },
-  stoplight(play, g, now, all) { if (Math.sin(now / 170) > -0.2) ends(all, play.cell, (x, y) => redLight(g, x, y, play.cell, now, ['255,176,40', '#ffb52e'])); },
-};
-/** Where a line begins and ends, right at the edge of the board. */
-function ends(all, s, draw) {
-  for (const { way, x, y, w, h, many, ends: open } of all) for (const end of [0, 1]) if (open[end]) for (let k = 0; k < many; k++) {
-    const out = (end ? 1 : -1) * s * 0.1;
-    if (way === 'row') draw(x + w * end + out, y + s * (k + 0.5)); else draw(x + s * (k + 0.5), y + h * end + out);
-  }
-}
-function redLight(g, x, y, s, now, [glowing, glass] = ['255,60,80', '#ff2f4a']) {
-  const glow = 0.7 + 0.3 * Math.sin(now / 260);
-  const f = g.createRadialGradient(x, y, 0, x, y, s * 0.6);
-  f.addColorStop(0, `rgba(${glowing},${0.8 * glow})`); f.addColorStop(1, `rgba(${glowing},0)`);
-  g.fillStyle = f; g.beginPath(); g.arc(x, y, s * 0.6, 0, TAU); g.fill();
-  g.fillStyle = INK; g.beginPath(); g.arc(x, y, s * 0.23, 0, TAU); g.fill();
-  g.fillStyle = glass; g.beginPath(); g.arc(x, y, s * 0.17, 0, TAU); g.fill();
-  g.fillStyle = 'rgba(255,255,255,.85)'; g.beginPath(); g.arc(x - s * 0.05, y - s * 0.06, s * 0.05, 0, TAU); g.fill();
-}
 
 // ================================================================ the tray
 

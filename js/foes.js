@@ -43,7 +43,7 @@ export function hurt(play, share) {
   const { face } = play.node;
   const [x, y] = play.faceSpot();
   const far = 5 + p * 16;
-  if (play.out) play.start('jelly', `m${play.kingAt}`, 460); // out there it is him who gets it, not his picture
+  if (play.out) play.start('jelly', `m${play.outAt}`, 460); // out there it is him who gets it, not his picture
   move(face, [
     { transform: 'none' },
     { transform: `translate(${-far}px, ${far * 0.3}px) rotate(${-10 - p * 22}deg) scale(${1 - p * 0.18}, ${1 + p * 0.1})`, offset: 0.2 },
@@ -78,6 +78,7 @@ export function broke(play, e) {
   const { shout } = foe.phases[e.bar];
   if (shout) play.later(700, () => play.talk(shout, 1900));
   arena.cue('champBan');
+  if (D.isHim(play)) play.later(300, () => D.hits(play, e.bar));
   temper(play, e.bar);
 }
 

@@ -29,17 +29,33 @@ const MOVE = {
   half: 'The board turns upside down after this tray!',
   flip: 'Left and right change places after this tray!',
   push: 'That line gets pushed along. Its last square falls off!',
-  floor: 'A new floor pushes everything up. The top row falls off!',
+  crane: 'It falls when your tray is empty. Pick the right moment for your <b>last block</b>!',
+  brush: 'Those rows turn <b>red</b> and <b>blue</b>. Red squares hurt Spark, blue ones Splash!',
   light: 'After this tray other lines can’t pop. Full ones wait there!',
   tumble: 'Everything falls to the low side after this tray. Build there!',
   king: 'He lands on that shadow. Fill a line through him: <b>strike</b>!',
 };
+
+/** The big tricks of the last bosses, each the first time it is seen. */
+function* tricks(play) {
+  const { view: v } = play;
+  if (v.spin) yield ['reels', 'Tap anywhere to stop a reel. <b>Three of a kind</b> is the jackpot!'];
+  if (v.board.some((cell) => cell?.k === 'mouse')) yield ['mouse', 'He eats on with every block you place. <b>Pop a line through him!</b>'];
+  if (v.duo?.out >= 0) yield ['duo-out', 'Now quick, the other one! After a whole tray they help each other up.'];
+  else if (v.duo) yield ['duo', 'Red squares hurt Spark, blue ones Splash. Break <b>both bars</b> close together!'];
+  if (v.lamp?.on === 'red') yield ['lamp-red', 'On <b>red</b>, a pop brings cones down on you. Build up, and wait for green!'];
+  if (v.lamp?.on === 'green') yield ['lamp-green', 'On <b>green</b>, pops count double! Light every lamp around the board to beat him.'];
+  if (v.marks?.some((m) => m.way === 'half')) yield ['half', 'Pop <b>both halves</b> in time, and she melts. Only one? She cries her bar full!'];
+  if (play.distracted) yield ['box', 'He can’t resist a hole of <b>2×2</b>! If he fills your line, he’s out.'];
+  if (v.his && !v.knock) yield ['his-turn', 'After each tray he plays a block, too. Finish a line with it, and it’s <b>yours</b>!'];
+}
 
 /** What matters right now: an attack that is new, or something that stands in the way. The most pressing first. */
 function* pressing(play) {
   const { fight: f, view: v, actor: foe, map } = play;
   const [he, heIs, wants] = HE[foe.id] || ['He', 'He is', 'wants'];
   if (play.hurt) yield ['heart', `That cost <b>a heart</b>! ${play.hurt.stones ? 'But all stones are gone, and here' : 'Here'} are ${plural(f.tray.filter(Boolean).length, 'small block')}.`];
+  yield* tricks(play);
   if (v.marks) {
     const own = [...(v.moves || []).filter((m) => !m.off).map((m) => m.k), ...v.marks.map((m) => m.way)].filter((way) => D.HINTS[way]);
     for (const way of own) yield [`his-${way}`, D.HINTS[way]];
@@ -47,13 +63,13 @@ function* pressing(play) {
     if (ways.has('guard') || ways.has('flank')) yield ['guards', 'Block their way in, or trap a guard in a full line: <b>strike</b>!'];
     const kinds = new Set(v.marks.filter((m) => !D.HINTS[m.way] && !m.d).map((m) => G.PARTS[m.way]));
     if (kinds.has('cover')) yield ['mark', 'It lands there after this tray. Put a block in its place first!'];
-    if (kinds.has('pop')) yield ['mark-pop', `${heIs} after your shaking squares. Pop them before this tray is empty!`];
+    if (kinds.has('pop') && !ways.has('half')) yield ['mark-pop', `${heIs} after your shaking squares. Pop them before this tray is empty!`];
     if (kinds.has('clear')) yield ['mark-foot', `${he} come${he === 'They' ? '' : 's'} down on that shadow. Keep it empty, and nothing breaks!`];
     if (kinds.has('tray')) yield ['mark-tray', `${he} ${wants} the shaking block. Place it first, or it comes back as stones!`];
     const k = v.moves?.[0]?.k;
     if (k && !D.HINTS[k]) {
-      const way = { spin: map.spins, flip: map.flips }[k] || k; // not every board can turn a quarter
-      yield [`move-${way === 'quarter' ? 'spin' : way}`, MOVE[way]];
+      const way = { flip: map.flips }[k] || k; // not every board can change its sides
+      if (MOVE[way]) yield [`move-${way}`, MOVE[way]];
     }
   }
   if (v.knock) yield ['knock', 'You beat his trick! Pop all you can: it counts <b>double</b> now.'];
@@ -67,7 +83,7 @@ function* pressing(play) {
   if (f.tray.some((p) => p?.tied)) yield ['tied', 'That block is tied up. Pop a line to free it, or swap it.'];
   if (v.ripe) yield ['set-bigpop', `A full line, and it waits for <b>${plural(v.ripe.left, 'block')}</b>! Fill another one to pop both.`];
   if (v.kept.some((p) => p.bonus)) yield ['set-streak', 'A <b>bonus block</b>! It waits beside Swap. Use it whenever you like.'];
-  if (v.frozen.rows.length + v.frozen.cols.length) yield ['frozen', foe.id === 'judge' ? 'Only the lines with blue lamps can pop. Full ones wait their turn.' : foe.id === 'frame' ? 'Lines at the golden side can’t pop. Full ones wait!' : 'Lines with red lights can’t pop now. Full ones wait!'];
+  if (v.frozen.rows.length + v.frozen.cols.length) yield ['frozen', foe.id === 'judge' ? 'Only the lines with blue lamps can pop. Full ones wait their turn.' : 'Lines at the golden side can’t pop. Full ones wait!'];
   if (f.board.some((cell) => cell?.g)) yield ['gum', `A square with ${play.gum === 'kiss' ? 'a kiss' : 'gum'} needs two pops: the first one cleans it.`];
   if (f.board.some(isStone)) yield ['stone', 'A stone stops its lines. Pop a line right beside it to break it!'];
   // A block fits nowhere, but others do: that is what swaps are for.

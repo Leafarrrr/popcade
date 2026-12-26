@@ -16,7 +16,7 @@ import { SHAPES } from './shapes.js';
 import { CROWNS, LIST, N, erupts, extraSwaps, fresh, halfOf, has, heartsOf, here, lampsOf, matching, payOf, scoops, shelfOf, steps, trayOf, useful, without } from './crowns.js';
 import { B, BOOSTER, RESCUE, V, levelOne, power } from './goods.js';
 import { T, gradeOf, setOf } from './sets.js';
-import { BLUE, BOSSES, CHAMPS, FIGHTS, LAST, MEETINGS, PARTS, RED, REELS, STOP, WHOLE, gameOf, levelAt, placeAt, sooner, stageAt } from './bosses.js';
+import { BLUE, BOSSES, CHAMPS, FIGHTS, LAST, MEETINGS, PARTS, RED, SIGNS, STOP, WHOLE, gameOf, levelAt, placeAt, sooner, stageAt } from './bosses.js';
 import { BIG, LENT, MAP, SIZE, at, colOf, isPlain, mapOf, picsOf, rowOf, rulesOf } from './maps.js';
 
 export * from './crowns.js';
@@ -40,6 +40,12 @@ export const BLOCKED = 200;              // every mark met in time
 export const FAR = 3;                    // a square that tumbles this far can turn to stone
 export const STRIKE = 80;                // a guard of the King who goes along with a line
 export const KING = 400;                 // and the King himself
+export const CRUMB = 60;                 // each square that comes back out of Sprinkles
+export const JACKPOT = 777;              // three of a kind on Bandit's reels
+export const TEARS = 0.15;               // how much of her bar Sweetheart cries full again
+export const HELP = 0.3;                 // how much of a half comes back when Spark helps Splash up, or the other way around
+export const ALONE = 1;                  // and after how many trays that is
+export const TAKES = 0.05;               // how much of his bar fills up again with each line that he finishes
 
 export const DRIP = 0.03;                // how much of a bar leaks out with each drip
 export const FOG = 2;                    // how many trays a handprint stays on the glass
@@ -171,8 +177,12 @@ const color = (run) => { const colors = colorsOf(run); return colors ? pick(run,
 
 export const isStone = (cell) => cell?.k === 'stone';
 const isSquare = (cell) => !!cell && !isStone(cell);
-/** A guard of the King, or the King himself on his 2 by 2 squares. They fill a line like a block of yours. */
-export const walks = (cell) => cell?.k === 'guard' || cell?.k === 'king';
+/**
+ * Somebody who is on the board himself: a guard of the King, the King on his 2 by 2 squares, Sprinkles in his tunnel, or Mochi
+ * in his box. They fill a line like a block of yours.
+ */
+const WALKERS = new Set(['guard', 'king', 'mouse', 'loaf']);
+export const walks = (cell) => WALKERS.has(cell?.k);
 const filled = (board) => board.reduce((n, cell) => n + (cell ? 1 : 0), 0);
 /** Does this block have a hammer? Big ones do, and with a Steamroller they all do. */
 export const hammer = (run, shape) => SHAPES[shape].size >= BIG - (power(run, 'heavy') ? V.heavy : 0) || has(run, 'steamroller');
@@ -307,14 +317,17 @@ function burst(run, board, rows, cols, { big = false, last = false, net = false,
   };
   const pay = payOf(run, x);
   if (f.double) pay.gain *= 2;
-  if (f.knock) pay.gain *= 2;
+  if (f.knock || f.lamp?.on === 'green') pay.gain *= 2;
+  // A line with a block of his in it is stolen from him.
+  const stolen = squares.filter((i) => board[i].k === 'his').length;
+  if (stolen) pay.gain *= 2;
   const coins = f.midas ? B.midas * x.lines : 0;
   if (f.midas) pay.gain = 0;
   // Every square of Player 2 that goes along takes a share of it.
   const grey = squares.filter((i) => board[i].k === 'p2').length;
   const cut = Math.round(pay.gain * Math.min(0.8, GREY * grey));
   pay.gain -= cut;
-  return { rows, cols, lines, squares, extra, bombed, main, men, broke, cracked: cracked.filter((i) => !gone.has(i)), freed, blown, boom, gone: [...gone], splash: has(run, 'chameleon') ? near : [], x, coins, grey, cut, outer: edge, ...pay };
+  return { rows, cols, lines, squares, extra, bombed, main, men, broke, cracked: cracked.filter((i) => !gone.has(i)), freed, blown, boom, gone: [...gone], splash: has(run, 'chameleon') ? near : [], x, coins, grey, cut, stolen, outer: edge, ...pay };
 }
 /**
  * How many blocks the full line of this board waits for another one, before it pops. 0: it pops now, as two lines do, or
@@ -359,7 +372,7 @@ export function preview(run, slot, r, c) {
   if (left || (!rows.length && !cols.length)) {
     const { cells: blown, more } = blast(run, board, crushed, [...own, ...cellsOf(rows, cols)]);
     return {
-      cells: spots, twin, men: blown.filter((i) => walks(board[i])), crushed, rows: [], cols: [], lines: [], breaks: more, cracks: [], bombed: [], extra: [], freed: [], blown, saves: stopped(f, blown).map((m) => m.i), gain: 0, by: [], coins: 0, grey: 0, cut: 0,
+      cells: spots, twin, men: blown.filter((i) => walks(board[i])), crushed, rows: [], cols: [], lines: [], breaks: more, cracks: [], bombed: [], extra: [], freed: [], blown, saves: stopped(f, blown).map((m) => m.i), gain: 0, by: [], coins: 0, grey: 0, cut: 0, stolen: 0,
       waits: left ? { rows, cols, left } : null, stones: stonePay(run, { crushed: many, broke: stones(board, more) }).gain + T.boom * blown.length,
     };
   }
@@ -367,8 +380,17 @@ export function preview(run, slot, r, c) {
   return {
     cells: spots, twin, men: b.men, crushed, rows: b.rows, cols: b.cols, lines: b.lines, breaks: b.broke, cracks: b.cracked, bombed: b.bombed, extra: b.extra, freed: b.freed, blown: b.blown, waits: null,
     saves: stopped(f, b.gone).map((m) => m.i),
-    gain: b.gain, by: b.by, coins: b.coins, grey: b.grey, cut: b.cut, stones: stonePay(run, { crushed: many, broke: stones(board, b.broke) }).gain,
+    gain: b.gain, by: b.by, coins: b.coins, grey: b.grey, cut: b.cut, stolen: b.stolen, stones: stonePay(run, { crushed: many, broke: stones(board, b.broke) }).gain,
   };
+}
+/** What the board looks like after this block, once its lines have popped. Whoever sits on the board hasn't moved yet. `x`: what `preview` says about it (lists or sets). */
+export function boardAfter(run, slot, r, c, x = preview(run, slot, r, c)) {
+  const f = run.fight;
+  const board = f.board.slice();
+  for (const i of x.crushed) board[i] = null;
+  for (const i of [...x.cells, ...x.twin]) board[i] = { c: blockAt(f, slot).c, n: f.no };
+  for (const i of [...[...x.lines].filter((i) => !x.freed.includes(i)), ...x.breaks, ...x.bombed, ...x.blown]) board[i] = null;
+  return board;
 }
 /** Is this the last block the player gets to place from this tray? */
 const isLast = (f, slot) => slot < KEPT && (f.need <= 1 || f.tray.every((p, i) => !p || i === slot));
@@ -429,6 +451,7 @@ function popBits(b, s, g) {
 }
 /** Everyone who walks takes a step on a board of bits, and lines pop before it and after it, as in `march`. Returns who is left. */
 function marchBits(b, s, t, g, men) {
+  if (men[0].eats) return gnawBits(b, g, men[0]);
   const bit = (i) => 1 << colOf(i);
   const there = (i) => (b[rowOf(i)] | s[rowOf(i)] | t[rowOf(i)]) & bit(i);
   const set = (i) => { const r = rowOf(i); b[r] |= bit(i); s[r] &= ~bit(i); t[r] &= ~bit(i); };
@@ -439,6 +462,20 @@ function marchBits(b, s, t, g, men) {
   walk(left, there, (m, to) => { for (const i of m.big ? throne(m.i) : [m.i]) unset(i); for (const i of m.big ? throne(to) : [to]) set(i); m.i = to; });
   if (left.length && popBits(b, s, g)) left = alive(left);
   return left;
+}
+/** Sprinkles eats on, on a board of bits, as in `gnaw`. Returns him, or nobody once he has fainted. */
+function gnawBits(b, g, { i, d, eats }) {
+  const food = (j) => b[rowOf(j)] >> colOf(j) & 1;
+  const leave = (j) => { b[rowOf(j)] &= ~(1 << colOf(j)); g[rowOf(j)] &= ~(1 << colOf(j)); };
+  if (!food(i)) return []; // his line has popped
+  for (let k = 0; k <= eats; k++) {
+    const [to, way] = nose(i, d, food);
+    if (to < 0) { leave(i); return []; }
+    if (k === eats) break; // there is more for the next time
+    leave(i);
+    [i, d] = [to, way];
+  }
+  return [{ i, d, eats }];
 }
 /**
  * Can these shapes all be placed, one after another, in some order? The board comes as rows of bits: `blocks`, the stones
@@ -478,11 +515,11 @@ function allFit(blocks, weak, hard, gum, shapes, men) {
 const rowsOf = (board, is) => map.rows.map((line) => line.reduce((n, i) => n | (board[i] && is(board[i]) ? 1 << colOf(i) : 0), 0));
 const solid = (board, is) => rowsOf(board, is).map((row, r) => row | map.off[r]);
 function fair(run, tray) {
-  const { board, frozen, twice } = run.fight;
+  const { board, frozen, twice, guest } = run.fight;
   looks = 60000;
   still = [bitsOf(frozen.rows), bitsOf(frozen.cols)];
   mirror = twice ? mirrorOf() : null;
-  return allFit(solid(board, isSquare), rowsOf(board, (x) => isStone(x) && x.hp <= 1), rowsOf(board, (x) => isStone(x) && x.hp > 1), rowsOf(board, (x) => x.g), tray.map(({ s }) => ({ ...BITS[s], big: hammer(run, s) })), menOf(board));
+  return allFit(solid(board, isSquare), rowsOf(board, (x) => isStone(x) && x.hp <= 1), rowsOf(board, (x) => isStone(x) && x.hp > 1), rowsOf(board, (x) => x.g), tray.map(({ s }) => ({ ...BITS[s], big: hammer(run, s) })), guest ? [guest] : menOf(board));
 }
 /** Puts the blocks of the tray in an order that works from left to right, for when they are handed out one at a time. */
 function lineUp(run) {
@@ -603,7 +640,7 @@ function follow(run, events) {
   if (!spot) return;
   f.marks = [{ i: at(...spot), g: 0, way: 'one' }];
   f.moves = [];
-  events.push({ t: 'mark', what: phaseOf(run).what, marks: f.marks.map((m) => ({ ...m })), moves: [], reels: [] });
+  events.push({ t: 'mark', what: phaseOf(run).what, marks: f.marks.map((m) => ({ ...m })), moves: [], signs: [] });
 }
 /** What the boss does with a new tray: he hides blocks, puts them in chains, or holds on to them. Never all of them. */
 function meddle(run) {
@@ -794,14 +831,18 @@ function march(run, events) {
   homing(run, events);
   settle(run, events);
 }
-/** Guards who are still there when the next ones come turn to stone, and where the King stood there is a statue of him. */
+/**
+ * Guards who are still there when the next ones come turn to stone, and where the King stood there is a statue of him.
+ * Mochi has fallen asleep in his box. And Sprinkles is full.
+ */
 function digIn(run, events, safe) {
   const f = run.fight;
   const spared = whole(f.board, safe);
+  const full = f.guest && !spared.includes(f.guest.i) ? spit(run, events) : 0;
   const late = map.cells.filter((i) => walks(f.board[i]) && !spared.includes(i));
-  for (const i of late) f.board[i] = stoneOf(run);
+  for (const i of late) f.board[i] = f.board[i].k === 'loaf' ? { ...stoneOf(run), s: 'cat', w: f.board[i].w } : stoneOf(run);
   if (late.length) events.push({ t: 'dig', cells: late });
-  return late.length;
+  return late.length + full;
 }
 /** Somebody is beaten at his own trick. He is knocked out for the next tray, and for what is left of this one. */
 function knock(run, events) {
@@ -810,9 +851,376 @@ function knock(run, events) {
   callOff(f);
   f.knock = dealing ? 1 : 2;
   f.wait = Math.max(2, phaseOf(run).every);
+  f.paw = null;
+  if (f.lamp) Object.assign(f.lamp, { on: 'green', n: 0 }); // out cold, with the light stuck on green
   events.push({ t: 'knock' });
 }
 let dealing = false; // a new tray is on its way
+
+// ---------------------------------------------------------------- Rivet's crane
+
+/** The squares of what hangs on the crane, with its top left corner here. Not all of them have to be on the board. */
+const loadAt = ({ high, wide }, r, c) => upTo(high * wide).map((k) => at(r + Math.floor(k / wide), c + (k % wide)));
+/** The columns it can hang over: those where it can land on this board. */
+export const spotsOf = (m) => upTo(map.w - m.wide + 1).filter((c) => upTo(map.h - m.high + 1).some((r) => loadAt(m, r, c).every((i) => map.on[i])));
+/**
+ * Where a load comes down that hangs over this column: `cells`. It falls from the top until something is in its way. Where
+ * that is right away it smashes in (`smash`). `lines`: those it fills, `rows` and `cols`.
+ */
+export function fallOf(run, m, c = m.at, board = run.fight.board) {
+  let [cells, first, stuck] = [null, null, false];
+  for (let r = 0; r + m.high <= map.h; r++) {
+    const own = loadAt(m, r, c);
+    const on = own.every((i) => map.on[i]);
+    if (on) first ||= own;
+    stuck ||= own.some((i) => map.on[i] && board[i]);
+    if (stuck && first) break;
+    if (on) cells = own;
+  }
+  const smash = !cells;
+  cells ||= first;
+  const next = board.slice();
+  for (const i of cells) next[i] = { c: -1, k: 'beam', n: run.fight.no };
+  const { rows, cols } = fullLines(next, run.fight.frozen);
+  const through = (line) => line.some((i) => cells.includes(i));
+  return { cells, smash, rows: rows.filter((n) => through(map.rows[n])), cols: cols.filter((n) => through(map.cols[n])) };
+}
+/** Where the wrecking ball hits that swings along on the other side: the first 2 by 2 squares below it with something on them. */
+export function ballOf(m, c = m.at, board) {
+  const all = spotsOf(m);
+  const [low, high] = [all[0], all[all.length - 1]];
+  const left = Math.round((1 - (c - low) / Math.max(1, high - low)) * (map.w - 2));
+  for (let r = 0; r + 2 <= map.h; r++) { const own = loadAt({ high: 2, wide: 2 }, r, left).filter((i) => map.on[i]); if (own.some((i) => board[i])) return { left, cells: own.filter((i) => board[i]) }; }
+  return { left, cells: [] };
+}
+/** The board as his load finds it: the stones that are marked have landed by then. */
+export function strewn(run, board = run.fight.board) {
+  const out = board.slice();
+  for (const m of run.fight.marks || []) if (PARTS[m.way] === 'cover' && !out[m.i]) out[m.i] = stoneOf(run, m);
+  return out;
+}
+/** The crane swings all the time, and the player picks the moment: this is the column it hangs over now. */
+export function aim(run, c) {
+  look(run);
+  const m = run.fight?.moves?.find((x) => x.k === 'crane' && !x.off);
+  if (m && spotsOf(m).includes(c)) m.at = c;
+}
+
+// ---------------------------------------------------------------- Sprinkles, who eats his way through the blocks
+
+const TURN = { down: ['down', 'left', 'right', 'up'], up: ['up', 'right', 'left', 'down'], right: ['right', 'down', 'up', 'left'], left: ['left', 'up', 'down', 'right'] };
+/**
+ * What he eats next: straight on if there is something, or else on his right, on his left, or behind him. With nothing next
+ * to him he hops over one free square. `[square, way]`, or [-1] if there is nothing to eat there either.
+ */
+export function nose(i, d, food) {
+  for (const far of [1, 2]) {
+    for (const way of TURN[d]) {
+      const [r, c] = [rowOf(i) + far * STEP[way][0], colOf(i) + far * STEP[way][1]];
+      if (r < 0 || c < 0 || r >= map.h || c >= map.w) continue;
+      const j = at(r, c);
+      if (map.on[j] && food(j)) return [j, way];
+    }
+  }
+  return [-1, d];
+}
+/** The squares he can eat: all but those of a full line that waits for another one. */
+function foodOf(f) {
+  const { rows, cols } = ripeOf(f);
+  const held = cellsOf(rows, cols);
+  return { held, food: (i) => isSquare(f.board[i]) && !held.includes(i) };
+}
+/** The square he eats next, or -1. */
+export function nextBite(run) {
+  look(run);
+  const f = run.fight;
+  if (!f.guest) return -1;
+  const { held, food } = foodOf(f);
+  return held.includes(f.guest.i) ? -1 : nose(f.guest.i, f.guest.d, food)[0];
+}
+/** A block is placed, and he eats on. When there is nothing left next to him, he faints. */
+function gnaw(run, events) {
+  const f = run.fight;
+  const { guest } = f;
+  if (!guest) return;
+  const { held, food } = foodOf(f);
+  if (held.includes(guest.i)) return; // he is caught in it
+  const steps = [];
+  let gone = false;
+  for (let k = 0; k <= guest.eats; k++) {
+    const [to, d] = nose(guest.i, guest.d, food);
+    if (to < 0) { gone = true; break; }
+    if (k === guest.eats) break; // there is more for the next time
+    const { c } = f.board[to];
+    steps.push({ from: guest.i, to, c });
+    f.board[guest.i] = null;
+    f.board[to] = { c: -1, k: 'mouse', n: f.no };
+    guest.ate.push({ i: to, c });
+    Object.assign(guest, { i: to, d });
+  }
+  if (steps.length) { saved(f, steps.map((s) => s.to)); events.push({ t: 'gnaw', steps }); }
+  homing(run, events);
+  if (gone) faint(run, events);
+}
+/** He has nothing left to eat, or his line has popped. All that he ate comes back out, as Points. */
+function faint(run, events, popped = false) {
+  const f = run.fight;
+  const { guest, bar } = f;
+  f.guest = null;
+  if (f.board[guest.i]?.k === 'mouse') f.board[guest.i] = null;
+  const gain = CRUMB * guest.ate.length;
+  run.stats.blocked++;
+  events.push({ t: 'faint', i: guest.i, ate: guest.ate.map((x) => ({ ...x })), popped, gain });
+  hit(run, gain, events, 'crumbs');
+  if (f.phase === 'play' && f.bar === bar) knock(run, events);
+}
+/** He is full, and goes. What he ate turns to sugar cubes, wherever his tunnel is still open. Returns how many. */
+function spit(run, events) {
+  const f = run.fight;
+  const { guest } = f;
+  f.guest = null;
+  f.board[guest.i] = null;
+  const most = Math.floor(map.cells.filter((i) => free(f, i)).length / 4);
+  const cells = [...new Set(guest.ate.map(({ i }) => i))].filter((i) => free(f, i)).slice(-most);
+  for (const i of cells) f.board[i] = stoneOf(run);
+  run.stats.stones += cells.length;
+  events.push({ t: 'spit', i: guest.i, ate: guest.ate.map((x) => ({ ...x })), cells });
+  return 1;
+}
+
+// ---------------------------------------------------------------- Sweetheart's broken hearts
+
+/** The halves on the board, heart by heart. */
+export const heartsOn = (marks) => [...new Set((marks || []).filter((m) => m.way === 'half').map((m) => m.g))].map((g) => marks.filter((m) => m.g === g));
+/** Both halves of a heart have popped in time: it is whole again. */
+function mendHeart(run, events) {
+  const f = run.fight;
+  const heart = f.phase === 'play' && heartsOn(f.marks).find((two) => two.every((m) => m.off));
+  if (!heart) return;
+  run.stats.blocked++;
+  events.push({ t: 'whole', g: heart[0].g, cells: heart.map((m) => m.i) });
+  knock(run, events);
+}
+/** The time is up, and only one half of a heart has popped. She cries, and the other half turns to stone. */
+function cry(run, events) {
+  const f = run.fight;
+  const sad = heartsOn(f.marks).filter((two) => two.some((m) => m.off) && !two.every((m) => m.off));
+  if (!sad.length) return;
+  const cells = sad.flatMap((two) => two.filter((m) => !m.off).map((m) => m.i)).filter((i) => isSquare(f.board[i]));
+  const gone = sad.map(([m]) => m.g);
+  f.marks = f.marks.filter((m) => !(m.way === 'half' && gone.includes(m.g)));
+  for (const i of cells) f.board[i] = stoneOf(run);
+  run.stats.stones += cells.length;
+  events.push({ t: 'cry', hearts: gone, cells });
+  leak(run, TEARS * sad.length, events, cells, 'tears');
+  homing(run, events);
+}
+
+// ---------------------------------------------------------------- Stoplight's lamp
+
+/** His light changes. Right after a lost heart it is always green. */
+function turnLight(run, events, green = false) {
+  const { lamp } = run.fight;
+  const on = green || lamp.on === 'red' ? 'green' : 'red';
+  if (on === lamp.on) return;
+  Object.assign(lamp, { on, n: 0 });
+  events.push({ t: 'lamp', on });
+}
+/** Lines have popped on a red light: cones come down. Never where the rest of the tray couldn't be placed any more. */
+function cones(run, events) {
+  const f = run.fight;
+  const rest = f.tray.filter(Boolean).slice(0, Math.max(0, f.need));
+  const cells = [];
+  for (let k = phaseOf(run).trick.cones; k > 0; k--) {
+    for (let tries = 0; tries < 5; tries++) {
+      const [i] = single(run, new Set(cells));
+      if (i == null) break;
+      f.board[i] = stoneOf(run);
+      if (!rest.length || fair(run, rest)) { cells.push(i); break; }
+      f.board[i] = null;
+    }
+  }
+  if (!cells.length) return;
+  run.stats.stones += cells.length;
+  events.push({ t: 'cones', cells });
+}
+
+// ---------------------------------------------------------------- the two bars of Spark & Splash
+
+/** Which part of a pop hurts Spark: his red squares, and half of all that are neither red nor blue. */
+const redOf = ({ x: { tones, squares } }) => (tones[RED] + (squares - tones[RED] - tones[BLUE]) / 2) / Math.max(1, squares);
+/** Takes points off both bars. What is too much for one of them hurts the other. */
+function split(f, lost, red) {
+  const { left } = f.duo;
+  const a = Math.min(left[0], Math.max(Math.round(lost * red), lost - left[1]));
+  left[0] -= a;
+  left[1] -= lost - a;
+}
+/** Whoever has been alone for a whole tray helps the other one up again. Once in each bar. */
+function helpUp(run, events) {
+  const f = run.fight;
+  const { duo } = f;
+  if (!duo || duo.out < 0 || duo.up || f.no - duo.no < ALONE) return;
+  const { out: k } = duo;
+  const was = f.left;
+  duo.left[k] = Math.round((HELP * phaseOf(run).size) / 2);
+  f.left += duo.left[k];
+  Object.assign(duo, { out: -1, up: true });
+  events.push({ t: 'up', k, was, bar: f.bar, left: f.left, duo: duo.left.slice() });
+}
+/** All red squares turn blue, and all blue ones red. */
+function swapTones(run, events) {
+  const { board } = run.fight;
+  const cells = map.cells.filter((i) => board[i] && !board[i].k && (board[i].c === RED || board[i].c === BLUE));
+  if (!cells.length) return;
+  for (const i of cells) board[i] = { ...board[i], c: board[i].c === RED ? BLUE : RED };
+  events.push({ t: 'switch', cells });
+}
+
+// ---------------------------------------------------------------- Mochi's box
+
+/**
+ * The box he can't resist: a hole of 2 by 2 with walls on three sides, or one where he fills a line. Of all there are he
+ * takes the one that fits him best, with the most walls. Null if there is none. `lines`: how many he fills.
+ */
+export function boxOf(run, board = run.fight.board) {
+  const wall = (list) => list.every(([r, c]) => r < 0 || c < 0 || r >= map.h || c >= map.w || !map.on[at(r, c)] || board[at(r, c)]);
+  let best = null;
+  for (const cells of map.patch(2, 2)) {
+    if (cells.some((i) => board[i])) continue;
+    const [r, c] = [rowOf(cells[0]), colOf(cells[0])];
+    const walls = [[[r - 1, c], [r - 1, c + 1]], [[r + 2, c], [r + 2, c + 1]], [[r, c - 1], [r + 1, c - 1]], [[r, c + 2], [r + 1, c + 2]]].filter(wall).length;
+    const next = board.slice();
+    for (const i of cells) next[i] = { c: -1 };
+    const full = fullLines(next, run.fight.frozen);
+    const lines = full.rows.filter((n) => n === r || n === r + 1).length + full.cols.filter((n) => n === c || n === c + 1).length;
+    if (walls < 3 && !lines) continue;
+    const v = 10 * walls + lines;
+    if (!best || v > best.v) best = { cells, lines, walls, v };
+  }
+  return best;
+}
+/** If it fits, he sits. Every line he fills pops, and he goes along with it. */
+function sit(run, { cells, lines }, events) {
+  const f = run.fight;
+  const w = ++f.link;
+  for (const i of cells) f.board[i] = { c: -1, k: 'loaf', w, n: f.no };
+  events.push({ t: 'sit', cells, good: lines > 0 });
+  settle(run, events);
+}
+/** Zoomies: with every block he swats a square off the board, and looks at the next one. Not when the rest of the tray needs it to be there. */
+function swipe(run, events, first = false) {
+  const f = run.fight;
+  if (!phaseOf(run).trick.zoom || f.knock) { f.paw = null; return; }
+  const { rows, cols } = ripeOf(f);
+  const held = cellsOf(rows, cols);
+  const own = () => yours(f, new Set(held));
+  const cells = [];
+  if (!first && f.paw != null && own().includes(f.paw)) {
+    const was = f.board[f.paw];
+    f.board[f.paw] = null;
+    const rest = f.tray.filter(Boolean).slice(0, Math.max(0, f.need));
+    if (rest.length && !fair(run, rest)) f.board[f.paw] = was; else { cells.push(f.paw); saved(f, cells); }
+  }
+  const [next] = own().map((i) => ({ i, v: worth(f, i) + roll(run) * 3 })).sort((a, b) => b.v - a.v);
+  f.paw = next ? next.i : null;
+  events.push({ t: 'swat', cells, next: f.paw });
+}
+
+// ---------------------------------------------------------------- Bandit's reels
+
+/** The player stops the next reel: on the sign at this place of its strip. Null when no reels are spinning. */
+export function stop(run, place) {
+  look(run);
+  const f = run.fight;
+  if (f?.phase !== 'play' || !f.spin) return null;
+  broken = false;
+  const { strips, got } = f.spin;
+  const strip = strips[got.length];
+  const sign = strip[((Math.round(place) % strip.length) + strip.length) % strip.length];
+  got.push(sign);
+  const events = [{ t: 'stop', k: got.length - 1, sign }];
+  if (got.length < strips.length) return events;
+  f.spin = null;
+  const { bar } = f;
+  if (got.every((x) => x === sign)) {
+    run.stats.blocked++;
+    events.push({ t: 'jackpot', sign });
+    hit(run, JACKPOT, events, 'jackpot');
+    if (f.phase === 'play' && f.bar === bar) knock(run, events);
+  } else {
+    earn(run, got.reduce((sum, x) => sum + (SIGNS[x].coins || 0), 0), events, [], 'reels');
+    hit(run, got.reduce((sum, x) => sum + (SIGNS[x].points || 0), 0), events, 'star');
+    if (f.phase === 'play' && f.bar === bar) announce(run, events, got.flatMap((x) => (SIGNS[x].attack ? partsOf(SIGNS[x].attack) : [])), got);
+  }
+  check(run, events);
+  return events;
+}
+
+// ---------------------------------------------------------------- the last one plays along
+
+/** The shapes of his blocks. */
+const HAND = ['q2', 't1', 't3', 'l1', 'j1', 's1', 'z2', 'h4', 'v4', 'h3', 'v3', 'c1', 'c3', 'h2', 'v2'];
+/**
+ * Where he puts his next block, the first of the three he has: `{ s, cells, rows, cols }`. If he can finish a line, he does,
+ * and it is his: `rows` and `cols`. If not, he goes where a line is nearly full. When there is hardly any room, or his
+ * block doesn't fit, he waits: null. It isn't up to chance, so the screen can show it.
+ */
+export function hisBest(run, board = run.fight.board) {
+  const f = run.fight;
+  const [s] = f.his;
+  const room = map.cells.filter((i) => !board[i]).length / map.cells.length;
+  if (room < 0.25) return null;
+  const was = fullLines(board, f.frozen);
+  let best = null;
+  for (const cells of placesFor(SHAPES[s].cells, (i) => !board[i])) {
+    const lines = [...new Set(cells.map((i) => rowOf(i)))].map((n) => ['rows', n, map.rows[n]]).concat([...new Set(cells.map((i) => colOf(i)))].map((n) => ['cols', n, map.cols[n]]));
+    const mine = { rows: [], cols: [] };
+    let v = 0;
+    for (const [way, n, line] of lines) {
+      if (f.frozen[way].includes(n) || line.some((i) => isStone(board[i]))) continue;
+      const have = line.filter((i) => board[i] || cells.includes(i)).length;
+      if (have === line.length && !was[way].includes(n)) mine[way].push(n); else v += 6 * (have / line.length) ** 3;
+    }
+    let snug = 0;
+    for (const i of cells) snug += 4 - map.beside[i].filter((j) => !board[j]).length;
+    v += 100 * (mine.rows.length + mine.cols.length) + 0.25 * snug + (((cells[0] + 1) * 37 + f.no * 23) % 17) / 40;
+    if (!best || v > best.v) best = { s, cells, ...mine, v };
+  }
+  return best;
+}
+/** After the player's tray it is his turn. */
+function plays(run, events) {
+  const f = run.fight;
+  if (!f.his || f.knock) return;
+  for (let k = phaseOf(run).trick.turn; k > 0 && f.phase === 'play'; k--) {
+    const it = hisBest(run);
+    if (!it) { // it doesn't go anywhere: he takes another one
+      const [old] = f.his.splice(0, 1);
+      f.his.push(pick(run, HAND));
+      events.push({ t: 'plays', s: old, cells: [], rows: [], cols: [], gone: [], his: f.his.slice() });
+      return;
+    }
+    const { s, cells, rows, cols } = it;
+    const n = rows.length + cols.length;
+    if (n && f.ripe) { pour(run, events); k++; continue; } // the player's line pops before he can take it apart
+    for (const i of cells) f.board[i] = { c: -1, k: 'his', n: f.no };
+    f.his.shift();
+    f.his.push(pick(run, HAND));
+    const gone = cellsOf(rows, cols);
+    events.push({ t: 'plays', s, cells, rows, cols, gone, his: f.his.slice() });
+    if (n) {
+      saved(f, gone);
+      for (const i of gone) f.board[i] = null;
+      leak(run, TAKES * n, events, gone, 'his');
+    }
+    homing(run, events);
+    settle(run, events);
+  }
+}
+
+// ---------------------------------------------------------------- where all of them come in
+
 /** Where a guard comes in who walks that way: in a lane with a long way ahead of him, and not right beside another one. */
 function gate(run, taken, d) {
   const f = run.fight;
@@ -858,10 +1266,11 @@ const AIM = {
     const near = map.cells.filter((i) => free(f, i) && !taken.has(i) && map.beside[i].some((j) => f.board[j]?.s === 'slime' || taken.has(j)));
     return near.length ? lots([pick(run, near)]) : AIM.one(run, taken);
   },
-  // The cat needs a place where all of him fits.
-  nap(run, taken, { most }) {
+  // The cat needs a place where all of him fits. `n`: how much room he takes at the most.
+  nap(run, taken, { n, most }) {
     const f = run.fight;
-    const fit = [PLACE.patches(), PLACE.slabs(), PLACE.clumps()].map((groups) => groups.filter((g) => g.length <= Math.max(4, most) && g.every((i) => free(f, i) && !taken.has(i)))).find((groups) => groups.length);
+    const size = Math.min(n || 9, Math.max(4, most));
+    const fit = [PLACE.patches(), PLACE.slabs(), PLACE.clumps()].map((groups) => groups.filter((g) => g.length <= size && g.every((i) => free(f, i) && !taken.has(i)))).find((groups) => groups.length);
     return fit ? lots(pick(run, fit)) : [];
   },
   stretch(run, taken, { most }) {
@@ -885,6 +1294,30 @@ const AIM = {
     const rated = all.map((i) => ({ i, v: worth(f, i) + roll(run) * 3 })).sort((a, b) => b.v - a.v);
     return lots([rated[0].i]);
   },
+  // Where Sprinkles jumps in: right where there is the most to eat. `n`: how many squares he eats at a time.
+  burrow(run, taken, { n }) {
+    const f = run.fight;
+    const rated = yours(f, taken).filter((i) => map.beside[i].some((j) => isSquare(f.board[j])));
+    if (rated.length < 4) return [];
+    const food = (i) => area(i, 5).filter((j) => isSquare(f.board[j])).length + 2 * map.beside[i].filter((j) => isSquare(f.board[j])).length;
+    return lots([rated.map((i) => ({ i, v: food(i) + roll(run) * 5 })).reduce((a, x) => (x.v > a.v ? x : a)).i], { eats: Math.max(1, n) });
+  },
+  // Two halves of a heart, on two of your squares that no single line can pop.
+  half(run, taken) {
+    const f = run.fight;
+    const rated = yours(f, taken).map((i) => ({ i, v: worth(f, i) + roll(run) * 3 })).sort((a, b) => b.v - a.v);
+    for (const [k, a] of rated.entries()) {
+      const b = rated.slice(k + 1).find((x) => rowOf(x.i) !== rowOf(a.i) && colOf(x.i) !== colOf(a.i) && Math.abs(rowOf(x.i) - rowOf(a.i)) + Math.abs(colOf(x.i) - colOf(a.i)) > 3);
+      if (b) return (colOf(a.i) < colOf(b.i) ? [a, b] : [b, a]).map(({ i }, n) => ({ i, side: n ? 1 : -1 }));
+    }
+    return [];
+  },
+  // What the cat would like to push off the table: something that matters to the player.
+  swat(run, taken) {
+    const f = run.fight;
+    const rated = yours(f, taken).map((i) => ({ i, v: worth(f, i) + roll(run) * 4 }));
+    return rated.length > 3 ? lots([rated.reduce((a, x) => (x.v > a.v ? x : a)).i]) : [];
+  },
   grab(run, taken, { n }) {
     const f = run.fight;
     const all = yours(f, taken).filter((i) => f.board[i].c >= 0);
@@ -892,14 +1325,7 @@ const AIM = {
     const most = Math.max(...tones.map((t) => t.length));
     return most ? lots(shuffled(run, tones.find((t) => t.length === most)).slice(0, n)) : [];
   },
-  // All of one bite are from the same line: the fullest.
-  bite(run, taken, { memo }) {
-    const f = run.fight;
-    const ripe = ripeOf(f);
-    memo.line ||= fullest(f.board, ripe.rows, ripe.cols, f.frozen);
-    const spots = memo.line ? (memo.line.way === 'row' ? map.rows : map.cols)[memo.line.n].filter((i) => isSquare(f.board[i]) && !taken.has(i)) : [];
-    return spots.length ? lots([pick(run, spots)]) : [];
-  },
+
   // His hand takes a block of yours, and puts it down where it is in the way: always with less room after it, and more
   // ragged edges. It never finishes a line. If no place is a bad one, he leaves the board alone.
   lift(run, taken) {
@@ -922,16 +1348,7 @@ const AIM = {
     for (const i of to) taken.add(i);
     return from.map((i, k) => ({ i, to: to[k] }));
   },
-  // A block of his own, where it is most in the way. On a crowded board it is a small one.
-  play(run, taken, { most }) {
-    const f = run.fight;
-    const [b, stone] = [solid(f.board, Boolean), rowsOf(f.board, isStone)];
-    const before = comfort(b, stone).all;
-    const moves = ['q2', 't1', 't3', 'l1', 'j1', 's1', 'z2', 'h4', 'v4', 'c1', 'c3', 'h2', 'v2'].filter((s) => SHAPES[s].size <= Math.max(2, most) && (SHAPES[s].size > 3 || most < 4))
-      .flatMap((s) => placesFor(SHAPES[s].cells, (i) => free(f, i) && !taken.has(i)).map((g) => ({ g, harm: before - comfort(plus(b, g), plus(stone, g)).all })));
-    return moves.length ? lots(nasty(run, moves).g) : [];
-  },
-  // A block of Player 2: a bad place for it too, but its squares fill a line like any others.
+  // A block of Player 2, where it is most in the way. On a crowded board it is a small one. Its squares fill a line like any others.
   p2(run, taken, { most }) {
     const f = run.fight;
     const [b, stone] = [solid(f.board, Boolean), rowsOf(f.board, isStone)];
@@ -982,9 +1399,22 @@ const PLAN = {
     const { i, d } = all.reduce((a, x) => (x.v > a.v ? x : a));
     return { k: 'king', cells: throne(i), d };
   },
-  spin: () => ({ k: 'spin' }),
+  // What hangs on Rivet's crane: a girder, two of them, or a long beam. From 5 on the wrecking ball swings along. `at`: the
+  // column it hangs over, which the player picks: see `aim`.
+  crane(run, moves, { n }) {
+    const wide = Math.max(3, map.w >> 1);
+    const [high, w] = [[1, wide], [2, wide], [4, 1]][(n - 1) % 4];
+    const m = { k: 'crane', high, wide: w, ...(n > 4 ? { ball: 1 } : {}) };
+    return { ...m, at: pick(run, spotsOf(m)) };
+  },
+  // One row turns red, and one blue: those with the most squares of yours in them.
+  brush(run) {
+    const { board } = run.fight;
+    const rated = map.rows.map((line, r) => ({ r, v: line.filter((i) => board[i] && !board[i].k).length + roll(run) * 2 })).sort((a, b) => b.v - a.v);
+    const first = roll(run) < 0.5;
+    return { k: 'brush', rows: [{ r: rated[0].r, c: first ? RED : BLUE }, { r: rated[1].r, c: first ? BLUE : RED }] };
+  },
   flip: () => ({ k: 'flip' }),
-  floor: (run) => ({ k: 'floor', gaps: shuffled(run, upTo(map.w)).slice(0, 2).sort() }),
   push(run, moves) {
     const f = run.fight;
     const lanes = [['row', map.rows], ['col', map.cols]].flatMap(([way, lines]) => lines.map((line, n) => ({ way, n, v: line.filter((i) => isSquare(f.board[i])).length + roll(run) * 2.5 })))
@@ -1025,9 +1455,9 @@ const PLAN = {
   },
 };
 
-/** Which lines can't pop next: framed sides, all rows or all columns, or roads with a red light. `was`: the ones now. */
+/** Which lines can't pop next: framed sides, or all rows or all columns. `was`: the ones now. */
 function lightsOf(run, was = FREE) {
-  const { sides, rule, roads } = phaseOf(run).trick;
+  const { sides, rule } = phaseOf(run).trick;
   if (rule) return was.cols.length ? { rows: upTo(map.h), cols: [] } : { rows: [], cols: upTo(map.w) };
   if (sides) {
     const all = [['rows', 0], ['cols', map.w - 1], ['rows', map.h - 1], ['cols', 0]];
@@ -1035,11 +1465,6 @@ function lightsOf(run, was = FREE) {
     const fresh = shuffled(run, all.filter((s) => !old.includes(s)));
     const mine = [...fresh, ...shuffled(run, old)].slice(0, sides);
     return { rows: mine.filter(([k]) => k === 'rows').map(([, n]) => n), cols: mine.filter(([k]) => k === 'cols').map(([, n]) => n) };
-  }
-  if (roads) {
-    const road = (old, many) => { const n = pick(run, upTo(many - 1).filter((k) => !old.includes(k) && !old.includes(k + 1))); return [n, n + 1]; };
-    if (roads > 1) return { rows: road(was.rows, map.h), cols: road(was.cols, map.w) };
-    return roll(run) < 0.5 ? { rows: road(was.rows, map.h), cols: [] } : { rows: [], cols: road(was.cols, map.w) };
   }
   return { rows: [], cols: [] };
 }
@@ -1052,14 +1477,18 @@ function stoneOf(run, m = {}) {
   return { c: -1, k: 'stone', hp: m.gold ? hp + 1 : hp, ...(s ? { s } : {}), ...(m.gold ? { pay: 1 } : {}) };
 }
 
-/** Marks what comes next. On a crowded board there is less. */
+/** The next attack. What Bandit does is up to his reels, and nothing goes on until the player has stopped them. */
 function mark(run, events) {
   const f = run.fight;
   if (f.skip) { f.skip = false; events.push({ t: 'calm', why: 'skip' }); return; }
-
   const phase = phaseOf(run);
-  const reels = shuffled(run, REELS).slice(0, phase.reels);
-  const parts = phase.reels ? reels.flatMap((r) => partsOf(r.attack)) : phase.attack;
+  if (!phase.reels) { announce(run, events, phase.attack); return; }
+  f.spin = { strips: upTo(3).map(() => shuffled(run, Object.keys(SIGNS))), got: [] };
+  events.push({ t: 'reels', strips: f.spin.strips.map((strip) => strip.slice()) });
+}
+/** Marks what comes next. On a crowded board there is less. */
+function announce(run, events, parts, signs = []) {
+  const f = run.fight;
   const taken = new Set();
   const [marks, moves, memo] = [[], [], {}];
   let most = Math.floor(map.cells.filter((i) => free(f, i)).length / 4);
@@ -1067,7 +1496,7 @@ function mark(run, events) {
     const kind = PARTS[part.way];
     if (kind === 'move') { const m = PLAN[part.way](run, moves, part); if (m) moves.push(m); return; }
     for (const m of AIM[part.way](run, taken, { n: part.n, nth: g, most, memo })) {
-      if (kind === 'cover' && part.way !== 'nap' && part.way !== 'stretch' && --most < 0 && part.way !== 'play' && part.way !== 'p2') return;
+      if (kind === 'cover' && part.way !== 'nap' && part.way !== 'stretch' && --most < 0 && part.way !== 'p2') return;
       taken.add(m.i);
       marks.push({ ...m, g, way: part.way });
     }
@@ -1075,7 +1504,8 @@ function mark(run, events) {
   if (!marks.length && !moves.length) return;
   f.marks = marks;
   f.moves = moves;
-  events.push({ t: 'mark', what: phase.what, marks: marks.map((m) => ({ ...m })), moves: moves.map(({ tape, ...m }) => m), reels: reels.map((r) => r.id) });
+  f.fuse = marks.some((m) => m.way === 'half') ? 2 : 1; // broken hearts stay for two trays
+  events.push({ t: 'mark', what: phaseOf(run).what, marks: marks.map((m) => ({ ...m })), moves: moves.map(({ tape, ...m }) => ({ ...m })), signs });
 }
 /** One of the moves to come won't: the player has done what stops it. Returns which, for the screen. */
 function foil(f, how) {
@@ -1116,6 +1546,9 @@ function land(run, events) {
   if (safe.length) { saved(f, safe); foil(f, 'pop'); }
   callOff(f);
   const late = digIn(run, events, safe);
+  // A box! Nothing else matters to Mochi now.
+  const box = phaseOf(run).trick.box && boxOf(run);
+  if (box) { sit(run, box, events); return; }
   const [came, met] = [[], []];
   let drips = 0;
   let link = null;
@@ -1130,7 +1563,8 @@ function land(run, events) {
       if (m.off || !isSquare(cell)) { met.push(m); continue; }
       came.push(m);
       if (m.way === 'gum') f.board[m.i] = { ...cell, g: 1 };
-      else if (m.way === 'grab') f.board[m.i] = stoneOf(run);
+      else if (m.way === 'grab' || m.way === 'half') f.board[m.i] = stoneOf(run);
+      else if (m.way === 'burrow') { f.guest = { i: m.i, d: longest(f, m.i), eats: m.eats, ate: [{ i: m.i, c: cell.c }] }; f.board[m.i] = { c: -1, k: 'mouse', n: f.no }; }
       else { f.board[m.i] = null; if (m.way === 'lift') f.board[m.to] = cell; }
     } else if (kind === 'clear') {
       if (isSquare(cell) && !safe.includes(m.i)) { came.push(m); f.board[m.i] = stoneOf(run); }
@@ -1159,8 +1593,8 @@ function land(run, events) {
   run.stats.stones += came.length;
   run.stats.blocked += blocked;
   events.push({ t: 'land', came, met, perfect, ...(bills ? { prize: f.prize } : {}) });
-  const { knock: beaten } = foeOf(run);
-  if (perfect && beaten && !late) knock(run, events); else if (perfect) hit(run, BLOCKED, events, 'blocked');
+  // Some are beaten when nothing at all gets through.
+  if (perfect && FIGHTS[actorOf(run)].walls && !late) knock(run, events); else if (perfect) hit(run, BLOCKED, events, 'blocked');
   const pay = stonePay(run, { blocked });
   hit(run, pay.gain, events, 'stones', pay.by);
   leak(run, drips * DRIP, events, came.filter((m) => m.way === 'drip').map((m) => m.i));
@@ -1175,6 +1609,7 @@ function land(run, events) {
  */
 function homing(run, events, all = false) {
   const f = run.fight;
+  if (f.guest && f.board[f.guest.i]?.k !== 'mouse') { const i = f.board.findIndex((cell) => cell?.k === 'mouse'); if (i >= 0) f.guest.i = i; } // everything has moved, and he along with it
   const king = map.cells.filter((i) => f.board[i]?.k === 'king');
   if (king.length && !(king.length === 4 && throne(king[0])?.every((i) => king.includes(i)))) {
     for (const i of king) f.board[i] = stoneOf(run);
@@ -1198,7 +1633,7 @@ function turned(run, way) {
   run.fight.board = next;
 }
 /** These would take a full line apart, or hold it back. So one that waits pops before them. */
-const SHOVES = new Set(['push', 'floor', 'slam', 'light', 'rew', 'tumble', 'king']);
+const SHOVES = new Set(['push', 'slam', 'light', 'rew', 'tumble', 'king']);
 /** How far a square slides from one side to the other. */
 export const deep = ([i, to]) => Math.abs(colOf(i) - colOf(to));
 /**
@@ -1217,8 +1652,49 @@ export function doomed(board, { side, n, lot }) {
   const { far, most } = tumbling(board, side, lot);
   return far.slice(0, Math.min(n, most)).map(([i]) => i);
 }
+/** Which way Sprinkles goes first: where he can eat the longest. */
+const longest = (f, i) => {
+  const run = (d) => { let n = 0; for (let [r, c] = [rowOf(i) + STEP[d][0], colOf(i) + STEP[d][1]]; r >= 0 && c >= 0 && r < map.h && c < map.w && isSquare(f.board[at(r, c)]); r += STEP[d][0], c += STEP[d][1]) n++; return n; };
+  return Object.keys(STEP).map((d) => [d, run(d)]).reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+};
 /** What a boss does to the whole board. */
 const MOVE = {
+  // The load falls where the player let it. A line it fills pops, and that beats him. All the rest of it is just in the way.
+  crane(run, m, events) {
+    const f = run.fight;
+    const { bar } = f;
+    const { cells, smash, rows, cols } = fallOf(run, m);
+    const good = rows.length + cols.length > 0;
+    if (f.ripe && (smash || good)) pour(run, events);
+    const inside = cellsOf(rows, cols);
+    const stay = cells.filter((i) => !inside.includes(i));
+    for (const i of cells) f.board[i] = stay.includes(i) ? stoneOf(run) : { c: -1, k: 'beam', n: f.no };
+    run.stats.stones += stay.length;
+    if (good) run.stats.blocked++;
+    events.push({ t: 'crane', at: m.at, high: m.high, wide: m.wide, cells, smash, good, stones: stay });
+    homing(run, events);
+    settle(run, events);
+    if (f.phase !== 'play' || f.bar !== bar) return;
+    if (good) { knock(run, events); return; }
+    if (!m.ball) return;
+    const ball = ballOf(m, m.at, f.board);
+    const hits = whole(f.board, ball.cells);
+    const broke = hits.filter((i) => isStone(f.board[i]));
+    const hurt = hits.filter((i) => !broke.includes(i));
+    for (const i of broke) f.board[i] = null;
+    for (const i of hurt) f.board[i] = stoneOf(run);
+    run.stats.stones += hurt.length;
+    events.push({ t: 'ball', left: ball.left, cells: hurt, broke });
+    homing(run, events);
+    settle(run, events);
+  },
+  // One row turns red, and one blue. Stones stay as they are.
+  brush(run, { rows }, events) {
+    const { board } = run.fight;
+    const lines = rows.map(({ r, c }) => ({ r, c, cells: map.rows[r].filter((i) => board[i] && !board[i].k) }));
+    for (const { c, cells } of lines) for (const i of cells) { const { was, ...cell } = board[i]; board[i] = { ...cell, c }; }
+    events.push({ t: 'brush', lines });
+  },
   // The board turns, so the side it leaned to is down, and there everything falls. A board that can't be turned rocks to
   // that side and back. The squares that fall the furthest turn to stone, and if none does, that beats him.
   tumble(run, { side, n, lot }, events) {
@@ -1235,7 +1711,7 @@ const MOVE = {
     events.push({ t: 'tumble', side, way: map.ways[way] ? way : null, falls: falls.map(([i, to]) => [now(i), now(to)]), stones: far.map(([, to]) => now(to)) });
     homing(run, events);
     settle(run, events);
-    if (falls.length && !far.length && f.bar === bar && foeOf(run).knock) knock(run, events);
+    if (falls.length && !far.length && f.bar === bar) knock(run, events);
   },
   // He comes down with all his weight. What was there is no more.
   king(run, { cells, d }, events) {
@@ -1246,7 +1722,6 @@ const MOVE = {
     homing(run, events);
     settle(run, events);
   },
-  spin(run, m, events) { turned(run, map.spins); events.push({ t: 'spin', way: map.spins }); },
   flip(run, m, events) { turned(run, map.flips); events.push({ t: 'flip', way: map.flips }); },
   push(run, { way, n, by }, events) {
     const { board } = run.fight;
@@ -1255,15 +1730,6 @@ const MOVE = {
     const was = lane.map((i) => board[i]);
     lane.forEach((i, k) => { board[i] = k ? was[k - 1] : null; });
     events.push({ t: 'push', way, n, by, lane, lost: was[was.length - 1] });
-  },
-  // Every column moves up a square, and new ones come in below.
-  floor(run, { gaps }, events) {
-    const f = run.fight;
-    const was = f.board;
-    const lost = upTo(map.w).filter((c) => was[map.cols[c][0]]);
-    f.board = was.slice();
-    map.cols.forEach((line, c) => line.forEach((i, k) => { f.board[i] = k + 1 < line.length ? was[line[k + 1]] : gaps.includes(c) ? null : { c: -1, n: f.no, s: 'floor' }; }));
-    events.push({ t: 'floor', gaps, lost });
   },
   slam(run, { side }, events) {
     const f = run.fight;
@@ -1322,8 +1788,8 @@ function pour(run, events) { run.fight.ripe = 0; settle(run, events); }
 
 // ---------------------------------------------------------------- the bar
 
-/** All stones are gone, and so is everyone who walks on the board. */
-const crumble = (f) => { const gone = map.cells.filter((i) => isStone(f.board[i]) || walks(f.board[i])); for (const i of gone) f.board[i] = null; return gone; };
+/** All stones are gone, and so is everyone who is on the board himself. */
+const crumble = (f) => { const gone = map.cells.filter((i) => isStone(f.board[i]) || walks(f.board[i])); for (const i of gone) f.board[i] = null; f.guest = null; return gone; };
 /** The glass is clear again. */
 function unfog(run, events) { if (run.fight.fog) { run.fight.fog = null; events.push({ t: 'unfog' }); } }
 /** The Swap button is back. */
@@ -1344,21 +1810,36 @@ function begin(run, events) {
       events.push({ t: 'remap', on, who: actorOf(run) });
     }
   }
-  const { deep, twice } = phaseOf(run).trick;
+  const { deep } = phaseOf(run).trick;
   if (!!deep !== !!f.deep) { f.deep = !!deep; events.push({ t: 'deep', on: !!deep }); }
-  f.twice = !!twice;
+  setUp(run);
+  if (f.lamp) events.push({ t: 'lamp', on: f.lamp.on, first: true });
+  if (f.duo) events.push({ t: 'duo', duo: f.duo.left.slice() });
   const was = f.frozen;
   f.frozen = lightsOf(run);
   if (was.rows.length + was.cols.length + f.frozen.rows.length + f.frozen.cols.length) events.push({ t: 'freeze', ...f.frozen });
 }
 
-/** A fight that was saved before 3.2 goes on by the rules of today. */
+/** What only some of them have: a mirror, a light, two bars in one, or a tray of his own. */
+function setUp(run) {
+  const f = run.fight;
+  const { twice, lamp, duo, turn } = phaseOf(run).trick;
+  f.twice = !!twice;
+  f.guest = f.paw = f.spin = null;
+  f.lamp = lamp ? { on: 'red', n: 0 } : null;
+  f.duo = duo ? { left: [Math.ceil(f.left / 2), Math.floor(f.left / 2)], out: -1, no: 0, up: false } : null;
+  if (!turn) f.his = null; else f.his ||= upTo(3).map(() => pick(run, HAND));
+}
+/** A fight that was saved before 3.3 goes on by the rules of today. */
 export function mend(run) {
   const f = run.fight;
-  if (f?.phase !== 'play' || f.knock != null) return run;
+  if (f?.phase !== 'play' || f.fuse != null) return run;
+  look(run);
   const { attack, trick } = phaseOf(run);
-  f.knock = 0;
-  f.twice = !!trick.twice;
+  f.fuse = 1;
+  f.knock ||= 0;
+  setUp(run);
+  if (!trick.rule && !trick.sides) f.frozen = { rows: [], cols: [] };
   // What he doesn't do any more doesn't come. His next attack is announced with the next tray.
   const coming = [...(f.marks || []).map((m) => m.way), ...(f.moves || []).map((m) => m.k)];
   if (coming.some((way) => !attack.some((part) => part.way === way))) { callOff(f); f.wait = 1; }
@@ -1366,8 +1847,8 @@ export function mend(run) {
 }
 
 let broken = false; // this move has broken a bar: whatever else it pays, the next one doesn't break too
-/** Points for the bar. What is left over goes to the next bar, but never enough to break that one too. */
-function hit(run, gain, events, from, by = []) {
+/** Points for the bar. What is left over goes to the next bar, but never enough to break that one too. `red`: which part of it hurts Spark, where he is one of two. */
+function hit(run, gain, events, from, by = [], red = 0.5) {
   const f = run.fight;
   if (f.phase !== 'play' || gain <= 0) return;
   const { boss, again, round2, quits, phases } = foeOf(run);
@@ -1378,7 +1859,12 @@ function hit(run, gain, events, from, by = []) {
   const least = phaseOf(run).size / 10;
   const rest = gain - f.left;
   f.left = broken && f.left - gain < least ? Math.min(f.left, least) : Math.max(0, f.left - gain);
-  events.push({ t: 'hit', gain, from, by, was, bar: f.bar, left: f.left });
+  const { duo } = f;
+  if (duo) split(f, was.left - f.left, red);
+  events.push({ t: 'hit', gain, from, by, was, bar: f.bar, left: f.left, ...(duo ? { duo: duo.left.slice() } : {}) });
+  // One of the two is down. Both of them, one after the other or at once, before anybody helps: that is a double knock-out.
+  if (duo && f.left > 0 && duo.out < 0 && duo.left.includes(0)) { Object.assign(duo, { out: duo.left.indexOf(0), no: f.no }); events.push({ t: 'down', k: duo.out }); }
+  const both = !!duo && f.left <= 0 && (duo.out < 0 || f.no - duo.no < ALONE);
   if (quits && !run.tame && f.shaken && f.bar === last && f.left <= phaseOf(run).size * quits) {
     // So close: he has had enough of it, and pulls the plug.
     f.left = Math.max(50, f.left);
@@ -1389,6 +1875,7 @@ function hit(run, gain, events, from, by = []) {
   }
   if (f.left > 0) return;
   broken = true;
+  if (both) { run.stats.blocked++; events.push({ t: 'doubleko' }); }
   unfog(run, events);
   unbin(run, events);
   if (again && round2 && !f.shaken && f.bar === last) {
@@ -1434,6 +1921,7 @@ function hit(run, gain, events, from, by = []) {
   events.push({ t: 'bar', bar: f.bar, left: f.left, stones: gone });
   unlock(run, events, shut(f), 'bar');
   begin(run, events);
+  if (both) knock(run, events);
   // Whoever gets past a champion in his game has a heart back, as after any boss.
   if (phases[f.bar - 1].who && run.hearts < heartsOf(run)) { run.hearts++; events.push({ t: 'heal', hearts: run.hearts }); }
 }
@@ -1442,9 +1930,15 @@ function leak(run, share, events, cells = [], from = 'drip') {
   const f = run.fight;
   if (f.phase !== 'play' || share <= 0) return;
   const { size } = phaseOf(run);
+  const { duo } = f;
   const was = f.left;
-  f.left = Math.min(size, f.left + Math.round(size * share));
-  events.push({ t: 'leak', cells, from, was, bar: f.bar, left: f.left });
+  if (duo) {
+    // Half of it for each of the two, but nothing for somebody who is down.
+    const add = Math.round((size * share) / 2);
+    duo.left = duo.left.map((x, k) => (k === duo.out ? 0 : Math.max(x, Math.min(Math.ceil(size / 2), x + add))));
+    f.left = duo.left[0] + duo.left[1];
+  } else f.left = Math.min(size, f.left + Math.round(size * share));
+  events.push({ t: 'leak', cells, from, was, bar: f.bar, left: f.left, ...(duo ? { duo: duo.left.slice() } : {}) });
 }
 
 // ---------------------------------------------------------------- moves
@@ -1513,7 +2007,7 @@ function pop(run, rows, cols, how, events, crushed = 0) {
   events.push({
     t: 'pop', rows: b.rows, cols: b.cols, cells: b.lines, broke: b.broke, cracked: b.cracked, freed: b.freed, saved: safe, extra: b.extra, bombed: b.bombed, splash: b.splash, main: b.main,
     n, combo: f.combo, times: b.times, sum: b.sum, gain: b.gain, by: b.by, pattern: b.pattern, plus: b.plus, how, top: b.x.top, full: b.x.full / map.cells.length, blown: b.blown, boom: b.boom,
-    ...(b.grey ? { grey: b.grey, cut: b.cut } : {}), ...(b.outer ? { outer: b.outer } : {}), ...(f.knock ? { knock: true } : {}), foiled: foil(f, 'pop'),
+    ...(b.grey ? { grey: b.grey, cut: b.cut } : {}), ...(b.stolen ? { stolen: b.stolen } : {}), ...(b.outer ? { outer: b.outer } : {}), ...(f.knock ? { knock: true } : f.lamp?.on === 'green' ? { green: true } : {}), foiled: foil(f, 'pop'),
   });
   if (dice) events.push({ t: 'roll', k: run.crowns.indexOf(dice), up: dice.up });
   if (n >= 2 && has(run, 'skeletonkey')) { f.swaps += N.key; helped(run, events, 'skeletonkey', { swaps: f.swaps }); }
@@ -1524,12 +2018,21 @@ function pop(run, rows, cols, how, events, crushed = 0) {
   if (n >= 2) grow(run, events, 'trophy');
   grow(run, events, 'piledriver', crushed);
   unlock(run, events, shut(f, (p) => p.tied), 'pop');
-  const { bar } = f;
-  hit(run, b.gain, events, 'pop', b.by);
+  const { bar, lamp } = f;
+  hit(run, b.gain, events, 'pop', b.by, redOf(b));
   const pay = stonePay(run, { crushed, broke: many });
   hit(run, pay.gain, events, 'stones', pay.by);
   strike(run, events, men, bar);
   if (f.board !== board) return b; // that was the last of this board
+  if (lamp && f.phase === 'play' && f.bar === bar && !f.knock) {
+    // On green, every line lights up one of his lamps. On red, cones come down.
+    if (lamp.on === 'green') {
+      const { need } = phaseOf(run).trick;
+      lamp.n = Math.min(need, lamp.n + n);
+      events.push({ t: 'lamps', n: lamp.n, need });
+      if (lamp.n >= need) { run.stats.blocked++; knock(run, events); }
+    } else if (!dealing) cones(run, events);
+  }
   if (f.board.every((cell) => !cell)) run.stats.sweeps++;
   if (f.phase === 'play' && f.board.every((cell) => !cell)) { events.push({ t: 'sweep' }); hit(run, SWEEP, events, 'sweep'); }
   const every = setOf(run, 'streak', T.bonus);
@@ -1541,10 +2044,21 @@ function pop(run, rows, cols, how, events, crushed = 0) {
   return b;
 }
 
-/** Some of the King's guards were in the line that popped, or he was himself: `[square, who]`. The last one down, and he is beaten. */
+/**
+ * Somebody was in the line that popped: `[square, who]`. That beats Sprinkles and Mochi. The King may have been there
+ * himself, or some of his guards, and when the last one is down, he is beaten too.
+ */
 function strike(run, events, men, bar) {
   const f = run.fight;
   if (!men.length) return;
+  if (men.some(([, who]) => who === 'mouse')) { if (f.guest) faint(run, events, true); return; }
+  if (men.some(([, who]) => who === 'loaf')) {
+    run.stats.blocked++;
+    if (f.phase !== 'play' || f.bar !== bar) return;
+    events.push({ t: 'scoot', cells: men.map(([i]) => i) });
+    knock(run, events);
+    return;
+  }
   const king = men.some(([, who]) => who === 'king');
   const guards = men.filter(([, who]) => who === 'guard').length;
   run.stats.blocked += guards + (king ? 1 : 0);
@@ -1552,7 +2066,7 @@ function strike(run, events, men, bar) {
   const gain = STRIKE * guards + (king ? KING : 0);
   events.push({ t: 'strike', men, guards, king, gain });
   hit(run, gain, events, 'strike');
-  if (f.phase === 'play' && f.bar === bar && foeOf(run).knock && !f.board.some(walks)) knock(run, events);
+  if (f.phase === 'play' && f.bar === bar && !f.board.some(walks)) knock(run, events);
 }
 
 /** The next tray. Before it comes what was marked comes down, and the crowns that wait for a new tray do their work. */
@@ -1572,7 +2086,7 @@ function handOut(run, events, small) {
     pays('lunchbox', N.lunch);
     pays('wateringcan', Math.round((phaseOf(run).size * N.can) / 100));
     if (f.phase === 'play') settle(run, events); // that can break a bar, and set free a full line that was held back
-    if (f.phase === 'play' && f.marks) land(run, events);
+    if (f.phase === 'play' && f.marks && --f.fuse <= 0) { cry(run, events); if (f.phase === 'play' && f.marks) land(run, events); }
     if (f.phase === 'play' && filled(f.board) >= halfOf(run)) {
       grow(run, events, 'cooker');
       const ripe = ripeOf(f);
@@ -1594,9 +2108,13 @@ function handOut(run, events, small) {
         settle(run, events);
       }
     }
+    if (f.phase === 'play') plays(run, events);
+    if (f.phase === 'play') helpUp(run, events);
     if (f.phase !== 'play') return;
+    if (phaseOf(run).trick.swap && !f.knock) swapTones(run, events);
   }
   if (stepOf(run)) { follow(run, events); return; }
+  if (f.lamp && !f.knock && (small || phaseOf(run).trick.lamp === 1)) turnLight(run, events, small);
   const size = trayOf(run);
   f.tone = has(run, 'easel') ? hueOf(run) ?? color(run) : null;
   const { back } = f;
@@ -1686,7 +2204,7 @@ function lose(run, events) {
 /** The player would rather lose a heart than use what is left. */
 export function giveUp(run) {
   look(run);
-  if (run.fight?.phase !== 'play' || !stuck(run)) return null;
+  if (run.fight?.phase !== 'play' || run.fight.spin || !stuck(run)) return null;
   broken = false;
   const events = [];
   lose(run, events);
@@ -1749,7 +2267,7 @@ export function place(run, slot, r, c) {
   const f = run.fight;
   const piece = f?.phase === 'play' && blockAt(f, slot);
   const big = piece && hammer(run, piece.s);
-  if (!open(piece || null) || !fits(f.board, piece.s, r, c, big)) return null;
+  if (!open(piece || null) || f.spin || !fits(f.board, piece.s, r, c, big)) return null;
   const step = stepOf(run);
   if (step && (r !== step.at[0] || c !== step.at[1])) return null;
   broken = false;
@@ -1773,8 +2291,14 @@ export function place(run, slot, r, c) {
   run.stats.crushed += many;
   events.push({ t: 'place', slot, cells, twin, color: piece.c, crushed, covered: (f.marks || []).filter((m) => PARTS[m.way] === 'cover' && own.includes(m.i)).map((m) => m.i) });
   earn(run, gold.length, events, gold);
+  const { board } = f;
   if (wanted === slot) outwit(run, events, slot);
 
+  if (f.board !== board) { // that broke a bar, and now he plays on another board
+    if (f.phase === 'play' && f.need <= 0) deal(run, events);
+    check(run, events);
+    return events;
+  }
   const { rows, cols } = fullLines(f.board, f.frozen);
   const how = { big, last, color: piece.c, size: cells.length, sides: sidesOf(f.board, cells), own, crushed };
   const left = waitOf(run, f.board, rows, cols, how, was);
@@ -1799,7 +2323,7 @@ export function place(run, slot, r, c) {
     hit(run, pay.gain, events, 'stones', pay.by);
     f.dry++;
     if (left) events.push({ t: 'ripe', rows, cols, left, first: !was });
-    else if (f.phase === 'play' && f.combo && brim(run)) events.push({ t: 'steady', lamps: f.lamps });
+    else if (f.phase === 'play' && f.combo && (brim(run) || f.lamp?.on === 'red')) events.push({ t: 'steady', lamps: f.lamps, ...(brim(run) ? {} : { red: true }) }); // nobody should have to pop on a red light
     else if (f.phase === 'play' && f.combo) {
       f.lamps--;
       if (f.lamps > 0) events.push({ t: 'miss', lamps: f.lamps });
@@ -1810,6 +2334,10 @@ export function place(run, slot, r, c) {
   if (f.phase === 'play' && wanted >= 0 && wanted !== slot && f.marks && f.tray[wanted]?.want) (f.tray[wanted].want === 'trade' ? change : snatch)(run, events, wanted);
   if (f.phase === 'play') { const [k] = shut(f, (p) => p.hid || p.held); if (k != null) unlock(run, events, [k], 'next'); }
   if (f.phase === 'play') march(run, events);
+  if (f.phase === 'play') gnaw(run, events);
+  mendHeart(run, events);
+  if (f.phase === 'play' && f.lamp && !f.knock && phaseOf(run).trick.lamp > 1) turnLight(run, events);
+  if (f.phase === 'play' && phaseOf(run).trick.zoom) swipe(run, events);
   if (f.phase === 'play' && f.need <= 0) deal(run, events);
   check(run, events);
   return events;
@@ -1819,7 +2347,7 @@ export function place(run, slot, r, c) {
 export function swap(run, slot) {
   look(run);
   const f = run.fight;
-  const old = f?.phase === 'play' && f.swaps > 0 && !f.binned && f.tray[slot];
+  const old = f?.phase === 'play' && !f.spin && f.swaps > 0 && !f.binned && f.tray[slot];
   if (!old) return null;
   broken = false;
   f.swaps--;
@@ -1842,7 +2370,7 @@ export function swap(run, slot) {
 /** Turns a block of the tray a quarter, with a Fidget Spinner: one block of each tray, as often as the player likes. */
 export function turn(run, slot) {
   const f = run.fight;
-  const old = f?.phase === 'play' && maySpin(run, slot) && blockAt(f, slot);
+  const old = f?.phase === 'play' && !f.spin && maySpin(run, slot) && blockAt(f, slot);
   if (!open(old || null)) return null;
   if (!old.spun) f.spun++;
   const piece = { ...old, s: SHAPES[old.s].turned, spun: 1 };
@@ -1856,7 +2384,7 @@ export function turn(run, slot) {
 export function stash(run, slot, to = null) {
   look(run);
   const f = run.fight;
-  const piece = f?.phase === 'play' && slot < KEPT ? f.tray[slot] : null;
+  const piece = f?.phase === 'play' && !f.spin && slot < KEPT ? f.tray[slot] : null;
   const other = to == null ? null : f?.kept?.[to - KEPT];
   if (!open(piece) || stepOf(run) || (to == null ? !pocketRoom(run) : !other?.pocket)) return null;
   broken = false;
@@ -1874,7 +2402,7 @@ export function stash(run, slot, to = null) {
 /** The player doesn't want to wait for a second line: the full one pops now. */
 export function release(run) {
   look(run);
-  if (run.fight?.phase !== 'play' || !waited(run.fight)) return null;
+  if (run.fight?.phase !== 'play' || run.fight.spin || !waited(run.fight)) return null;
   broken = false;
   const events = [];
   pour(run, events);
@@ -1901,7 +2429,7 @@ const area = (i, reach) => { const far = (reach - 1) / 2; return map.cells.filte
 export function canUse(run, id, spot = null) {
   look(run);
   const f = run.fight;
-  if (f?.phase !== 'play') return false;
+  if (f?.phase !== 'play' || f.spin) return false;
   const { board, tray } = f;
   const some = board.some(Boolean);
   if (spot != null) {
@@ -2091,7 +2619,9 @@ export function use(run, k, spot = null) {
   if (f.ripe && ['hammer', 'blackhole', 'eraser', 'gravity'].includes(id)) pour(run, events); // before they take it apart
   if (id !== 'eraser' || f.board[spot]) DO[id](run, spot, events);
   homing(run, events);
-  if (men && f.phase === 'play' && f.bar === bar && !f.knock && foeOf(run).knock && !f.board.some(walks)) knock(run, events); // that was the last guard
+  // That was the last of whoever is on the board: the guards, the cat, or the mouse, who spits out what he ate.
+  if (men && f.phase === 'play' && f.bar === bar && !f.knock && !f.board.some(walks)) { if (f.guest) faint(run, events, true); else knock(run, events); }
+  mendHeart(run, events);
   if (f.phase === 'play' && f.need <= 0) deal(run, events);
   check(run, events);
   return events;
@@ -2188,6 +2718,7 @@ export function start(run) {
     frozen: { rows: [], cols: [] }, link: 0, skip: false, robbed: false, double: false, midas: false, prize: def.prize ?? placeOf(run).coins, phase: 'play',
     round: 0, fog: null, shaken: false, binned: false, back: null, deep: false, mercy: false, on: null, again: 0, calm: 0,
     kept: [], ripe: 0, squeezed: false, asks: gradeOf(run, 'paint') > 0, twice: false, knock: 0,
+    guest: null, paw: null, lamp: null, duo: null, spin: null, his: null, fuse: 1,
   };
   const f = run.fight;
 

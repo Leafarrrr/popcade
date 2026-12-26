@@ -96,6 +96,7 @@ img { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 #does { display: block; margin-top: 7px; padding-right: 48px; font: 400 17px/1.08 var(--display); color: #fff; text-wrap: balance; -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; transform-origin: 0 50%; }
 #does.soon, #does.out { color: #ffe14a; }
 #does.safe { color: #9dff8a; }
+#does.red { color: #ff9ea6; }
 #does:is(.soon, .safe, .out, .says, .new) { animation: p-line .34s var(--bounce); }
 #does.out { animation: p-line .34s var(--bounce), blink .42s .34s steps(1) infinite; }
 @keyframes p-line { from { transform: scale(.86); opacity: .2; } }
@@ -122,8 +123,8 @@ img { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 /* One bar for a level, three for a boss, five for a last fight */
 #bars { flex: none; position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; height: var(--bar); margin: 0 3px; }
 #bars.foe { margin-left: calc(var(--face) + 8px); }
-.seg { position: relative; border-radius: 12px; background: var(--ink); overflow: hidden; box-shadow: 0 0 0 3px var(--ink), 0 2px 0 3px rgba(255, 255, 255, .22); }
-.seg > i { position: absolute; inset: 0; border-radius: 10px; transform: translateX(calc(-100% + var(--full, 0) * 1%)); }
+.seg, .half { position: relative; border-radius: 12px; background: var(--ink); overflow: hidden; box-shadow: 0 0 0 3px var(--ink), 0 2px 0 3px rgba(255, 255, 255, .22); }
+:is(.seg, .half) > i { position: absolute; inset: 0; border-radius: 10px; transform: translateX(calc(-100% + var(--full, 0) * 1%)); }
 .seg .fill { overflow: hidden; background: linear-gradient(#ff9aa8, #fb3b50 48%, #d81c3c); transition: transform .16s ease-out; }
 .seg .fill::after { content: ""; position: absolute; inset: 3px 6px auto; height: 28%; border-radius: 9px; background: rgba(255, 255, 255, .62); }
 .seg .trail { background: #fff; transition: transform .5s .22s cubic-bezier(.5, 0, .7, 1); }
@@ -135,6 +136,19 @@ img { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 @keyframes peek { from { opacity: .3; } to { opacity: .8; } }
 .seg span { position: absolute; inset: 0; display: grid; place-items: center; font: 400 17px/1 var(--display); -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; font-variant-numeric: tabular-nums; }
 .seg.gone { opacity: .75; }
+/* Spark & Splash have a bar each, side by side. The bars that are broken, and those still to come, are dots next to them */
+.half { display: none; }
+#bars.split { display: flex; gap: 6px; }
+#bars.split .seg:not(.on) { flex: none; align-self: center; width: var(--dot, 10px); height: 17px; border-radius: 5px; background: linear-gradient(90deg, #fb3b50 50%, #2f9dff 50%); }
+#bars.split .seg.gone { background: var(--ink); }
+#bars.split .seg:not(.on) > *, #bars.split .seg.on > i { display: none; }
+#bars.split .seg.on { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 9px; overflow: visible; background: none; box-shadow: none; }
+#bars.split .on .half { display: block; }
+.half.blue .fill { background: linear-gradient(#a5dcff, #2f9dff 48%, #1a6fe0); }
+#bars .half span { font-size: 14px; -webkit-text-stroke-width: 3.5px; }
+.half.down span { opacity: .55; }
+.half.down { animation: p-down .5s ease-in-out 3 alternate; }
+@keyframes p-down { to { box-shadow: 0 0 0 3px #ffe14a, 0 0 14px 5px #ffe14a; } }
 #wrap { flex: 1; min-height: 0; position: relative; display: grid; place-items: center; }
 #board { position: relative; display: block; touch-action: none; }
 /* It leans to the side it is about to tumble to, and the glow around it does too */
@@ -328,7 +342,7 @@ img { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 
 /* The colors go out of the sky, whatever was there */
 #face.his > img { display: none; }
-#who.typing .what { visibility: hidden; } /* he types in its place (demo.js) */
+
 /* An old screen with nothing on it: he has no picture */
 .tube { position: relative; display: block; flex: none; width: 58px; aspect-ratio: 1; overflow: hidden; border-radius: 27%; background: #191c2e; box-shadow: 0 0 0 3px #a3abc4, 0 0 0 6px var(--ink), 0 4px 0 6px rgba(20, 24, 74, .45); }
 #face .tube { width: calc(var(--face) - 17px); }
@@ -339,6 +353,17 @@ img { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 .tube .mark { inset: 0; width: auto; height: 82%; margin: auto; translate: 0 11%; image-rendering: pixelated; filter: drop-shadow(0 0 5px rgba(180, 205, 255, .95)); animation: flick 3.1s steps(1) infinite; }
 @keyframes flick { 0%, 46%, 50%, 82%, 86%, 100% { opacity: 1; transform: none; } 47% { opacity: .35; } 83% { opacity: .8; transform: translateX(6%); } }
 .tube .full { inset: 0; width: 100%; height: 100%; }
+/* His own tray is on it: the big block is his next one (demo.js) */
+.tube.plays .mark { display: none; }
+.tube.plays .snow { opacity: .17; }
+.tube .own { inset: 0; width: 100%; height: 100%; filter: drop-shadow(0 0 4px rgba(200, 150, 255, .85)); }
+.tube .ko { inset: 0; width: 72%; height: auto; margin: auto; image-rendering: pixelated; filter: drop-shadow(0 0 5px rgba(180, 205, 255, .95)); animation: flick 1.1s steps(1) infinite; }
+#face.turn .tube { box-shadow: 0 0 0 3px #c79bff, 0 0 0 6px var(--ink), 0 0 20px 9px rgba(150, 84, 255, .85); }
+/* The glass between him and the player, as big as the board, and what his fist does to it */
+.glass { position: absolute; left: 50%; top: 50%; translate: -50% -50%; pointer-events: none; }
+.crack { position: absolute; width: 250px; height: 250px; margin: -125px; }
+.crack.new { animation: p-crack .17s cubic-bezier(.2, 1.3, .4, 1); }
+@keyframes p-crack { 0% { transform: scale(.12); } }
 .tube::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: repeating-linear-gradient(rgba(6, 8, 24, .34) 0 1px, transparent 1px 3px), radial-gradient(circle at 32% 22%, rgba(255, 255, 255, .4), transparent 40%), radial-gradient(circle, transparent 50%, rgba(6, 8, 24, .62)); }
 .angry #face .tube { box-shadow: 0 0 0 3px #ff7a86, 0 0 0 6px var(--ink), 0 0 16px 7px rgba(255, 59, 85, .7); }
 .angry #face .snow { animation-duration: .2s; filter: sepia(1) saturate(7) hue-rotate(-40deg); }

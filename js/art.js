@@ -28,11 +28,10 @@ const TONES = {
   // Not on the board: what flies off a Slimeball and off the cat.
   slime: { hi: '#f0ffb0', lite: '#d8ff5c', base: '#a8e02e', dark: '#7cb812', deep: '#4c7a00' },
   cat: { hi: '#fffdf6', lite: '#fff3df', base: '#f8e2c2', dark: '#e2bf92', deep: '#a8805a' },
-  // Not a stone: a square of a new floor. It counts for a line, it only has no color.
-  floor: { hi: '#e6e9ef', lite: '#c7ccd6', base: '#a5abb8', dark: '#7f8697', deep: '#4f5566' },
-  // Nor are these: a crown of yours that was put on the board, and a square of Player 2.
+  // These are no stones: a crown of yours that was put on the board, a square of Player 2, and one that somebody has played there on his turn.
   gilt: { hi: '#fff8cc', lite: '#ffe47a', base: '#ffc83a', dark: '#e09514', deep: '#8f5606' },
   rival: { hi: '#8f9ac4', lite: '#56608f', base: '#3b446f', dark: '#272f55', deep: '#10142f' },
+  his: { hi: '#cdb8ff', lite: '#7c5fd8', base: '#4f38a6', dark: '#35247a', deep: '#180e47' },
 };
 export const paintOf = (c) => PAINT[c] || TONES[c] || GREY;
 
@@ -137,9 +136,19 @@ const DOTS = [[0.24, 0.3, 0.09], [0.7, 0.22, 0.06], [0.78, 0.62, 0.1], [0.36, 0.
 
 function paintSquare(g, s, cell) {
   if (cell.k === 'stone') { paintStone(g, s, cell.hp, cell.s); return; }
-  if (cell.s === 'floor') paintFloor(g, s); else paintTile(g, s, cell.k === 'crown' ? 'gilt' : cell.k === 'p2' ? 'rival' : cell.c);
+  if (cell.k === 'beam') { paintStone(g, s, 0, 'girder'); return; } // a girder that fills a line
+  paintTile(g, s, { crown: 'gilt', p2: 'rival', his: 'his' }[cell.k] || cell.c);
   if (cell.k === 'p2') paintCut(g, s);
+  if (cell.k === 'his') paintAsk(g, s);
   if (cell.g) paintGum(g, s, cell.g);
+}
+
+/** The question mark on all that is his, in big pixels. */
+function paintAsk(g, s) {
+  const p = Math.max(1, Math.round(s * 0.082));
+  const [x, y] = [Math.round(s * 0.5 - p * 2.5), Math.round(s * 0.47 - p * 3.5)];
+  const dots = [[1, 0], [2, 0], [3, 0], [0, 1], [4, 1], [4, 2], [3, 3], [2, 4], [2, 6]];
+  for (const [by, color] of [[p * 0.55, '#1b1050'], [0, '#e9dcff']]) { g.fillStyle = color; for (const [c, r] of dots) g.fillRect(x + c * p, y + r * p + by, p, p); }
 }
 
 function paintTile(g, s, c) {
@@ -337,18 +346,6 @@ const SKIN_ART = {
     g.restore();
   },
 };
-
-/** A square of a new floor: fresh concrete, with the ends of its steel. */
-function paintFloor(g, s) {
-  paintTile(g, s, 'floor');
-  g.save();
-  box(g, s * 0.03, s * 0.03, s * 0.94, s * 0.87, s * 0.2); g.clip();
-  g.fillStyle = 'rgba(60,66,84,.3)';
-  for (const [x, y, z] of DOTS) { g.beginPath(); g.arc(x * s, y * s, z * s * 0.55, 0, 7); g.fill(); }
-  g.strokeStyle = '#9a5a2a'; g.lineWidth = s * 0.06; g.lineCap = 'round';
-  g.beginPath(); g.moveTo(s * 0.3, s * 0.04); g.lineTo(s * 0.3, s * 0.2); g.moveTo(s * 0.7, s * 0.04); g.lineTo(s * 0.7, s * 0.2); g.stroke();
-  g.restore();
-}
 
 /** What sticks to a square: chewing gum, or one of Sweetheart's kisses. */
 export function paintGum(g, s, kind) {

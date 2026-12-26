@@ -72,7 +72,7 @@ const RULES = [
     g.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + (k * Math.PI) / 5; const r = k % 2 ? 6 : 12.5; g.lineTo(42 + Math.cos(a) * r, 42.5 + Math.sin(a) * r); } g.closePath();
     g.strokeStyle = INK; g.lineWidth = 4.5; g.stroke(); g.fillStyle = '#ff8a1c'; g.fill();
   }],
-  ['Nine fights', 'Every win pays coins for the shop. Every third fight is a boss with 3 bars, and the last is a champion with 5. One pop breaks one bar at most. Beat a boss to get a heart back.', (g, { bar, text }) => {
+  ['Nine fights', 'Every win pays coins for the shop. Every third fight is a boss with 3 bars. The last is a champion with 5 bars and one big trick: beat it, and it’s knocked out! One pop breaks one bar at most. Beat a boss to get a heart back.', (g, { bar, text }) => {
     bar(7, 50, 20, 11, 0, ''); bar(32, 50, 20, 11, 0.55, '#fb3b50'); bar(57, 50, 20, 11, 1, '#fb3b50');
     text('Boss', SIZE / 2, 27, 23, '#ffb3a6');
   }],

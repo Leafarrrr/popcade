@@ -1,14 +1,15 @@
 // How an attack arrives: a boss brings it himself, each his own way, and on a level it falls out of the sky. And what the
-// tricks do that move the whole board, walk over it, or take a block of the tray.
+// tricks do that move the whole board, walk over it, or take a block of the tray. The tricks that only the last boss of a
+// map has are in finals.js.
 //
 // A show for marks is planned first and played later: `show(play, list)` returns how long it takes, and what to do when
 // it starts. Whatever is on its way, `arrive` puts it on the screen's board at the end, also when the show is skipped.
 import * as G from './rules.js';
 import * as arena from './arena.js';
-import { FONT, INK, paintOf, paintProp, picture, prop, square } from './art.js';
+import { INK, paintOf, paintProp, picture, prop, square } from './art.js';
 import * as D from './demo.js';
-import { calm, clamp, out, rnd, spring, tempo } from './fx.js';
-import { artOf, drawGuard, drawKing, gumArt, pusher, teeth } from './marks.js';
+import { calm, clamp, out, rnd, tempo } from './fx.js';
+import { OUT, artOf, drawGuard, drawOut, pusher } from './marks.js';
 import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
 import { bump, fmt, middle, move, plural } from './ui.js';
@@ -18,16 +19,16 @@ export const groupsOf = (all) => [...new Set(all.map((m) => m.g))].map((g) => al
 export const mean = (list) => list.reduce((s, n) => s + n, 0) / list.length;
 
 /** The shadow of something above a square. `k`: from far away (0) to close (1). */
-function shade(g, x, y, s, k) {
+export function shade(g, x, y, s, k) {
   g.globalAlpha = 0.1 + 0.32 * k;
   g.fillStyle = INK;
   g.beginPath(); g.ellipse(x, y + s * 0.06, s * (0.16 + 0.36 * k), s * (0.1 + 0.28 * k), 0, 0, 7); g.fill();
   g.globalAlpha = 1;
 }
 /** A body that moves with what it does, and as fast. */
-const swing = (node, frames, opts) => move(node, frames, { ...opts, duration: opts.duration / tempo.q });
+export const swing = (node, frames, opts) => move(node, frames, { ...opts, duration: opts.duration / tempo.q });
 /** The boss swings back and lets go. */
-const throws = (play, ms = 460) => swing(play.node.face, [
+export const throws = (play, ms = 460) => swing(play.node.face, [
   { transform: 'none' },
   { transform: 'translate(-9px, -10px) rotate(-24deg) scale(1.16)', offset: 0.42 },
   { transform: 'translate(20px, 22px) rotate(20deg) scale(1.34)', offset: 0.62 },
@@ -45,7 +46,8 @@ export function arrive(play, m, fast) {
   const was = v.board[m.i];
   if (m.open) {
     if (m.way === 'gum') { if (was) v.board[m.i] = { ...was, g: 1 }; }
-    else if (m.way === 'bite') v.board[m.i] = null;
+    else if (m.way === 'swat') v.board[m.i] = null;
+    else if (m.way === 'burrow') v.board[m.i] = { c: -1, k: 'mouse' };
     else if (m.way === 'lift') { v.board[m.i] = null; v.board[m.to] = was; }
     else if (m.way === 'nap' || m.way === 'stretch') v.board[m.i] = { ...play.stoneAt({}), s: 'cat', w: play.fight.link };
     else if (m.d) v.board[m.i] = { c: -1, k: 'guard', d: m.d };
@@ -75,16 +77,10 @@ export function arrive(play, m, fast) {
       sound.square(m.k || 0); buzz.go(10);
       return;
     }
-    if (m.way === 'bite') {
-      if (was) play.start('pop', m.i, 200, { cell: was });
-      fx.cubes(x, y, css * 0.8, was?.c ?? 3, 5, 0.9);
-      sound.chomp(1); buzz.go(12);
-      return;
-    }
     if (m.way === 'drip') {
-      fx.ring(x, y + css * 0.2, css * 0.1, css * 0.8, { color: play.actor.id === 'bandit' ? '#ffb3bd' : '#8fdcff', width: 7, life: 0.4 });
-      fx.stars(x, y, 6, { power: 0.9, size: 12, colors: play.actor.id === 'bandit' ? ['#fb3b50', '#fff'] : ['#3fc1ff', '#a8ecff', '#fff'], spread: css * 0.2 });
-      if (play.actor.id === 'bandit') sound.coin(); else sound.splash();
+      fx.ring(x, y + css * 0.2, css * 0.1, css * 0.8, { color: '#8fdcff', width: 7, life: 0.4 });
+      fx.stars(x, y, 6, { power: 0.9, size: 12, colors: ['#3fc1ff', '#a8ecff', '#fff'], spread: css * 0.2 });
+      sound.splash();
       buzz.go(8);
       return;
     }
@@ -282,63 +278,6 @@ function grab(play, all) {
   };
 }
 
-/** Nibbles: teeth close on each square, and it is gone. */
-function bite(play, all) {
-  all.forEach((m, k) => { m.k = k; });
-  const live = all.filter((m) => m.open);
-  return {
-    ms: live.length ? 340 + live.length * 120 : 60,
-    go(at) {
-      const s = play.css;
-      live.forEach((m, k) => {
-        const [x, y] = play.spot(m.i);
-        play.fly({ wait: at + k * 120, life: 0.44, front: true, draw(g, t, p) { g.globalAlpha = p > 0.8 ? (1 - p) * 5 : 1; teeth(g, x, y, s * (1.5 - 0.5 * out(p)), clamp(p * 2, 0, 1)); } });
-        play.must(at + k * 120 + 210, () => arrive(play, m, false));
-      });
-      for (const m of all) if (!m.open) play.must(at, () => arrive(play, m, false));
-    },
-  };
-}
-
-/** Rivet's crane lowers a whole girder on its hook. */
-function crane(play, all) {
-  const [T, GAP] = [640, 260];
-  const groups = groupsOf(all);
-  return {
-    ms: T + (groups.length - 1) * GAP,
-    go(start) {
-      const s = play.css;
-      groups.forEach((list, n) => {
-        const at = start + n * GAP;
-        const spots = list.map((m) => play.spot(m.i));
-        const [cx, cy] = [mean(spots.map((p) => p[0])), mean(spots.map((p) => p[1]))];
-        const arts = list.map((m) => artOf(play, m, s * play.fx.dpr));
-        play.later(at, () => sound.crane());
-        play.fly({
-          wait: at, life: (T + 420) / 1000, front: true,
-          draw(g, t) {
-            const p = clamp((t * 1000) / T, 0, 1);
-            const up = clamp((t * 1000 - T) / 420, 0, 1);
-            const y = -s * 2 + (cy + s * 2) * (1 - (1 - p) ** 2.2);
-            const swing = Math.sin(t * 7) * 0.09 * (1 - p);
-            const hook = y - s * 0.5 - (up ? up * up * (cy + s * 3) : 0);
-            const x = cx + Math.sin(t * 7) * s * 0.4 * (1 - p);
-            if (p < 1) for (const [sx, sy] of spots) shade(g, sx, sy, s, p);
-            g.strokeStyle = INK; g.lineWidth = 5; g.beginPath(); g.moveTo(cx, -10); g.lineTo(x, hook - s * 0.7); g.stroke();
-            g.strokeStyle = '#c9d0e0'; g.lineWidth = 2.2; g.stroke();
-            paintProp(g, 'hook', x, hook - s * 0.75, s * 1.15, 0.52, 0);
-            if (p >= 1) return;
-            g.translate(x, y); g.rotate(swing);
-            spots.forEach(([sx, sy], i) => g.drawImage(arts[i], sx - cx - s / 2, sy - cy - s / 2, s, s));
-          },
-        });
-        list.forEach((m, k) => { m.k = k; m.quiet = true; play.must(at + T, () => arrive(play, m, false)); });
-        if (list.some((m) => m.open)) play.later(at + T, () => { sound.clang(); sound.thud(); play.fx.ring(cx, cy, s * 0.6, s * 2.6, { color: '#ffd9c8', width: 11 }); play.punch(6); buzz.go([24, 14, 30]); });
-      });
-    },
-  };
-}
-
 /** Which edge of the board these are closer to: 1 for the left one, -1 for the right one. */
 const sideOf = (play, list) => (mean(list.map((m) => G.colOf(m.i))) < (play.map.w - 1) / 2 ? 1 : -1);
 /** Along a row from the closer edge, hopping: Stoplight's barriers. */
@@ -383,7 +322,7 @@ function patchOf(play, list) {
   return { r: (Math.min(...rs) + Math.max(...rs) + 1) / 2, c: (Math.min(...cs) + Math.max(...cs) + 1) / 2, cells };
 }
 function foot(play, all) {
-  const [T, GAP] = [play.actor.id === 'rivet' ? 620 : 520, 380];
+  const [T, GAP] = [520, 380];
   const feet = groupsOf(all).map((list) => ({ list, ...patchOf(play, list) }));
   return {
     ms: T + (feet.length - 1) * GAP + 160,
@@ -393,7 +332,7 @@ function foot(play, all) {
         const at = start + n * GAP;
         const [x, y] = play.fromBoard(14 + c * s, 14 + r * s);
         const open = list.filter((m) => m.open);
-        (COMES[play.actor.id] || COMES.giant)(play, at, T, x, y, s);
+        COMES.giant(play, at, T, x, y, s);
         play.must(at + T, () => {
           list.forEach((m, k) => { m.k = k; m.quiet = true; m.silent = true; arrive(play, m, false); });
           play.view.marks = play.view.marks?.filter((m) => m.way !== 'foot' || !cells.includes(m.i)) || null;
@@ -401,7 +340,6 @@ function foot(play, all) {
           fx.stars(x, y + s, 14, { power: 1.4, size: 17, colors: ['#eef1f8', '#c9d0e0', '#fff'], spread: s * 1.2, fall: 60 });
           play.waves.push({ x: c, y: r, t0: performance.now(), power: 0.5 });
           play.punch(10);
-          if (play.actor.id === 'mouse') sound.chomp(1);
           sound.smash();
           buzz.go([50, 30, 40]);
           if (!open.length) { play.later(120, () => { fx.label(x, y - s * 1.4, 'Missed!', { size: 32, colors: ['#fff', '#b8ff9a'], life: 1, rise: 20, tilt: -0.08 }); sound.shield(2); }); }
@@ -410,7 +348,8 @@ function foot(play, all) {
     },
   };
 }
-const COMES = {
+/** Something big hits the board, `T` ms after it was seen, with its middle at (x, y). */
+export const COMES = {
   /** A shoe as big as nine squares. Its shadow comes first, then its sole. */
   giant(play, at, T, x, y, s) {
     play.later(at, () => sound.fly());
@@ -447,25 +386,6 @@ const COMES = {
         g.strokeStyle = INK; g.lineWidth = 7; g.lineCap = 'round';
         g.beginPath(); g.moveTo(px, py); g.lineTo(bx + s * 0.3 * dir, by - s * 0.9); g.stroke();
         if (!paintProp(g, 'ball', bx, by, s * 3, 0.45, 0.66, dir > 0)) { g.fillStyle = INK; g.beginPath(); g.arc(bx, by, s, 0, 7); g.fill(); }
-      },
-    });
-  },
-  /** Two jaws, one from above and one from below. */
-  mouse(play, at, T, x, y, s) {
-    play.later(at, () => sound.creak());
-    play.fly({
-      wait: at, life: (T + 340) / 1000, front: true,
-      draw(g, t) {
-        const ms = t * 1000;
-        const shut = ms < T ? clamp((ms - T * 0.5) / (T * 0.5), 0, 1) ** 2 : 1 - clamp((ms - T - 90) / 250, 0, 1);
-        g.globalAlpha = Math.min(1, ms / 140) * (ms > T + 200 ? clamp((T + 340 - ms) / 140, 0, 1) : 1);
-        for (const d of [-1, 1]) {
-          const edge = y + d * s * (0.12 + 1.9 * (1 - shut));
-          g.fillStyle = '#ff8fc8'; g.strokeStyle = INK; g.lineWidth = s * 0.09; g.lineJoin = 'round';
-          g.beginPath(); g.roundRect(x - s * 1.75, d < 0 ? edge - s * 0.95 : edge, s * 3.5, s * 0.95, s * 0.42); g.fill(); g.stroke();
-          g.fillStyle = '#fff';
-          for (let k = -3; k <= 3; k++) { const tx = x + k * s * 0.46; g.beginPath(); g.moveTo(tx - s * 0.2, edge); g.lineTo(tx, edge - d * s * 0.42); g.lineTo(tx + s * 0.2, edge); g.closePath(); g.fill(); g.stroke(); }
-        }
       },
     });
   },
@@ -556,15 +476,17 @@ function parade(play, all) {
   };
 }
 
-/** Where the King's feet are when `i` is the top left one of his four squares. */
-const feet = (play, i) => { const [x, y] = play.spot(i); return [x + play.css / 2, y + play.css * 1.43]; };
+/** Where the feet are of somebody who stands on `wide` by `wide` squares. `i` is the top left one of them. */
+export const feet = (play, i, wide = 2) => { const [x, y] = play.spot(i); return [x + (play.css * (wide - 1)) / 2, y + play.css * (wide - 0.57)]; };
 /**
  * He leaves the board and goes back into his picture, after `wait` ms: with a jump, or head over heels if he was `struck`.
- * It gives the time this takes.
+ * `who`: what he was on the board, and `i` his square there. It gives the time this takes.
  */
-export function goHome(play, i, struck, wait = 0) {
+export function goHome(play, who, i, struck, wait = 0) {
   const { face } = play.node;
-  const [x, y] = feet(play, i);
+  const { id, high, wide } = OUT[who];
+  const tall = who === 'king' ? high : wide * 1.24; // how high his own picture is, out there
+  const [x, y] = feet(play, i, wide);
   const s = play.css;
   const T = struck ? 760 : 520;
   const [x1, y1] = middle(face);
@@ -573,11 +495,11 @@ export function goHome(play, i, struck, wait = 0) {
     life: (wait + T) / 1000, front: true,
     draw(g, t) {
       const p = clamp((t * 1000 - wait) / T, 0, 1);
-      if (!p) { drawKing(g, x, y, s); return; }
-      const img = (struck && picture('bosses/kingdazed')) || picture('bosses/king');
-      const h = s * 2.42 + (small - s * 2.42) * p;
+      if (!p) { drawOut(g, who, x, y, s); return; }
+      const img = (struck && picture(`bosses/${id}dazed`)) || picture(`bosses/${id}`);
+      const h = s * tall + (small - s * tall) * p;
       const w = img ? (h * img.naturalWidth) / img.naturalHeight : h;
-      g.translate(x + (x1 - x) * p, y - s * 1.2 + (y1 - y + s * 1.2) * p - Math.sin(Math.PI * p) * (struck ? 110 : 60));
+      g.translate(x + (x1 - x) * p, y - (s * tall) / 2 + (y1 - y + (s * tall) / 2) * p - Math.sin(Math.PI * p) * (struck ? 110 : 60));
       g.rotate(struck ? -TAU * out(p) : -0.25 * Math.sin(Math.PI * p));
       if (img) g.drawImage(img, -w / 2, -h / 2, w, h);
     },
@@ -589,27 +511,28 @@ export function goHome(play, i, struck, wait = 0) {
 
 // ---- which one it is
 
+/** How the marks arrive that only a last boss has: `(play, list)` gives a plan like the others here. finals.js fills it in. */
+export const SHOWS = {};
 /** Which show brings these marks: by what they are, and whose. `list`: those that belong together. */
 function showOf(play, list) {
   const [{ way, d }] = list;
   const { id, boss } = play.actor;
   if (d) return parade;
+  if (SHOWS[way]) return SHOWS[way];
   switch (way) {
     case 'foot': return foot;
     case 'grab': return grab;
-    case 'bite': return bite;
     case 'ooze': return ooze;
     case 'nap': return nap;
     case 'stretch': return stretch;
     default:
   }
-  if (id === 'rivet' && way === 'row') return crane;
   if (id === 'stoplight' && way === 'row') return slideIn;
   if (!boss || D.isHim(play)) return fall; // nobody has seen him throw anything
   return list.length > 1 && way !== 'mirror' ? toss : lob;
 }
 /** What the arena behind the game does about it. */
-const CUES = { foot: 'champSay', row: 'champHook', bite: 'champEat', gum: 'champLove', drip: 'champLove', splat: 'champPaint', nap: 'champNap', stretch: 'champStretch' };
+const CUES = { foot: 'champSay', burrow: 'champEat', half: 'champLove', gum: 'champLove', drip: 'champLove', swat: 'champSwat', splat: 'champPaint', nap: 'champNap', stretch: 'champStretch' };
 
 /** Brings what was marked to the board, each boss his own way. */
 export function land(play, e) {
@@ -629,7 +552,7 @@ export function land(play, e) {
 // ================================================================ the tricks that move everything
 
 /** A square that goes over the edge, turning. `a`: which way it was pushed. */
-function topple(play, i, cell, a, wait = 0) {
+export function topple(play, i, cell, a, wait = 0) {
   if (!cell) return;
   const [x, y] = play.spot(i);
   const s = play.css;
@@ -638,7 +561,7 @@ function topple(play, i, cell, a, wait = 0) {
   play.fx.add({ life: 0.9, wait, draw(g, t, p) { g.globalAlpha = p > 0.7 ? (1 - p) / 0.3 : 1; g.translate(x + vx * t, y + vy * t + 780 * t * t); g.rotate(turn * t); g.drawImage(art, -s / 2, -s / 2, s, s); } }, true);
 }
 /** One of the moves to come has come. */
-const done = (play, k) => { const v = play.view; if (v.moves) { const n = v.moves.findIndex((m) => m.k === k); if (n >= 0) v.moves = v.moves.filter((_, i) => i !== n); } };
+export const done = (play, k) => { const v = play.view; if (v.moves) { const n = v.moves.findIndex((m) => m.k === k); if (n >= 0) v.moves = v.moves.filter((_, i) => i !== n); } };
 /** The whole board turns around itself, or left and right change places. `way`: how, on a board of this shape. */
 function whirl(play, k, way) {
   const dur = { quarter: 660, half: 760, flip: 600 }[way];
@@ -661,13 +584,20 @@ function whirl(play, k, way) {
   });
 }
 
-const GOLDEN = { color: '#ffb31a', lite: '#fff6a8' };
+export const GOLDEN = { color: '#ffb31a', lite: '#fff6a8' };
 /** What it is called when guards, or the King, are in a line that pops: the word, and what happened. For play.js as well. */
-export const strikeWords = (guards, king) => [king ? 'King down!' : 'Strike!', king ? 'Right off his feet' : `${plural(guards, 'guard')} bowled over`];
+const strikeWords = (guards, king) => [king ? 'King down!' : 'Strike!', king ? 'Right off his feet' : `${plural(guards, 'guard')} bowled over`];
+/** The same for whoever sat on the board, by their squares there. Null if nobody did. */
+export function strikeOf(men) {
+  if (!men.length) return null;
+  const who = men.find((cell) => cell.k !== 'guard')?.k;
+  if (who === 'mouse') return ['Gotcha!', 'Now it all comes back out'];
+  if (who === 'loaf') return ['Purrfect!', 'If it fits, he sits'];
+  return strikeWords(men.length, who === 'king');
+}
 
 /** What the screen shows for each of these events. play.js looks here for everything it has no show of its own for. */
 export const ON = {
-  spin(play, e) { whirl(play, 'spin', e.way); },
   flip(play, e) { whirl(play, 'flip', e.way); },
 
   /**
@@ -761,7 +691,7 @@ export const ON = {
         const cell = { c: -1, k: 'king', d: king.d };
         for (const i of king.from) v.board[i] = null;
         for (const i of king.to) v.board[i] = cell;
-        [play.kingAt] = king.to;
+        [play.outAt] = king.to;
       }
       play.paintLine();
       if (fast) return;
@@ -792,13 +722,14 @@ export const ON = {
       sound.level(2);
     });
   },
-  /** Guards who are still there when the next ones come turn to stone. And where the King stood there is a statue of him. */
+  /** Guards who are still there when the next ones come turn to stone. Where the King stood there is a statue of him, and where Mochi sat a cat of stone. */
   dig(play, { cells }) {
     play.step(play.out ? 540 : 340, (fast) => {
       const { view: v, fx, css: s } = play;
-      const king = cells.some((i) => v.board[i]?.k === 'king');
-      if (king && !fast) goHome(play, play.kingAt, false);
-      for (const i of cells) v.board[i] = play.stoneAt({});
+      const boss = cells.map((i) => v.board[i]).find((cell) => OUT[cell?.k]);
+      if (boss && !fast) goHome(play, boss.k, Math.min(...cells.filter((i) => v.board[i]?.k === boss.k)), false);
+      const bed = boss?.k === 'loaf' ? { s: 'cat', w: boss.w } : {};
+      for (const i of cells) v.board[i] = { ...play.stoneAt({}), ...bed };
       play.paintLine();
       if (fast) return;
       cells.forEach((i, k) => {
@@ -820,10 +751,10 @@ export const ON = {
         const cell = { c: -1, k: 'king', d };
         for (const i of cells) v.board[i] = cell;
         done(play, 'king');
-        play.kingAt = Math.min(...cells);
+        play.outAt = Math.min(...cells);
         play.paintLine();
       };
-      play.out = true;
+      play.out = 'king';
       face.style.opacity = 0;
       if (fast) { stand(); return; }
       const at = Math.min(...cells);
@@ -956,30 +887,6 @@ export const ON = {
     });
   },
 
-  /** A new floor comes up from below, and everything goes up one. */
-  floor(play, { gaps }) {
-    play.step(760, (fast) => {
-      const { view: v, map: { cols } } = play;
-      const was = v.board;
-      v.board = was.slice();
-      cols.forEach((line, c) => line.forEach((i, k) => { v.board[i] = k + 1 < line.length ? was[line[k + 1]] : gaps.includes(c) ? null : { c: -1, s: 'floor' }; }));
-      done(play, 'floor');
-      if (fast) return;
-      play.anims.clear();
-      cols.forEach((line, c) => {
-        line.forEach((i, k) => { if (v.board[i]) play.start('shift', i, 520, { dx: 0, dy: k + 1 < line.length ? G.rowOf(line[k + 1]) - G.rowOf(i) : 1, wait: c * 14 }); });
-        topple(play, line[0], was[line[0]], -Math.PI / 2, 60);
-        const [x, y] = play.spot(line[line.length - 1]);
-        play.fx.stars(x, y + play.css / 2 - 6, 2, { power: 0.9, size: 14, colors: ['#e6e9ef', '#c7ccd6', '#fff'], fall: 60 });
-      });
-      swing(play.node.wrap, Array.from({ length: 9 }, (_, k) => ({ transform: k === 0 || k === 8 ? 'none' : `translate(${k % 2 ? 3 : -3}px, ${k % 3 ? 2 : -2}px)` })), { duration: 480, easing: 'linear' });
-      sound.crane();
-      play.later(420, () => { sound.thud(); play.punch(5); });
-      buzz.go([20, 20, 20, 20, 40]);
-      arena.cue('champRise');
-    });
-  },
-
   /** Lines that can't pop from now on. */
   freeze(play, e) {
     const some = e.rows.length + e.cols.length > 0;
@@ -1027,9 +934,11 @@ export const ON = {
       const { view: v, fx, node } = play;
       v.bar = e.bar;
       v.left = e.left;
+      if (e.duo && v.duo) v.duo.left = e.duo;
       if (fast) { play.paintBars(); return; }
       const [tx, ty] = middle(node.bars.children[e.bar] || node.bars);
-      e.cells.forEach((i, k) => fx.orb(...play.spot(i), tx, ty, { color: play.actor.id === 'bandit' ? '#ff8a9e' : '#63d6ff', size: 20, life: 0.34, wait: k * 40 }));
+      const his = e.from === 'his'; // these are on his screen by now
+      e.cells.slice(0, his ? 6 : 64).forEach((i, k) => fx.orb(...(his ? middle(node.face) : play.spot(i)), tx, ty, { color: his ? '#b58cff' : '#63d6ff', size: 20, life: 0.34, wait: k * 40 }));
       play.later(e.cells.length ? 330 : 60, () => {
         play.paintBars();
         bump(node.bars, 1.05, 300);
@@ -1142,66 +1051,3 @@ export const ON = {
     });
   },
 };
-
-// ================================================================ Bandit's reels
-
-const SYMBOL = {
-  rocks: (g, s) => g.drawImage(square({ c: -1, k: 'stone', s: 'lead' }, s), -s / 2, -s / 2, s, s),
-  gum: (g, s) => g.drawImage(gumArt('gum', s), -s * 0.6, -s * 0.56, s * 1.2, s * 1.2),
-  chips: (g, s) => g.drawImage(artOf({ actor: { id: 'bandit' } }, { way: 'drip' }, s), -s / 2, -s / 2),
-  spin: (g, s) => { for (const [wide, color] of [[0.26, INK], [0.14, '#a34ffc']]) { g.strokeStyle = color; g.lineWidth = s * wide; g.lineCap = 'round'; g.beginPath(); g.arc(0, 0, s * 0.3, -0.6, 4); g.stroke(); g.beginPath(); g.moveTo(s * 0.08, -s * 0.34); g.lineTo(s * 0.27, -s * 0.16); g.lineTo(s * 0.4, -s * 0.38); g.stroke(); } },
-  theft: (g, s) => { g.drawImage(square({ c: 3 }, s), -s * 0.62, -s * 0.4, s * 0.7, s * 0.7); g.drawImage(square({ c: -1, k: 'stone' }, s), -s * 0.08, -s * 0.24, s * 0.7, s * 0.7); },
-  foot: (g, s) => paintProp(g, 'boots', 0, 0, s * 1.05),
-  push: (g, s) => paintProp(g, 'car', 0, 0, s * 0.72, 0.55, 0.5),
-  confetti: (g, s) => { [[-0.3, -0.24, 0], [0.24, -0.3, 1], [0, 0.06, 2], [-0.3, 0.32, 3], [0.32, 0.26, 4]].forEach(([x, y, c]) => g.drawImage(square({ c }, s), (x - 0.18) * s, (y - 0.18) * s, s * 0.36, s * 0.36)); },
-};
-/** His reels go round over the board, and stop one after another on what comes next. */
-export function spinReels(play, ids) {
-  const [FIRST, MORE, SHOW] = [620, 330, 480];
-  const total = FIRST + (ids.length - 1) * MORE + SHOW;
-  play.step(total, (fast) => {
-    if (fast) return;
-    const { fx } = play;
-    const [cx, cy] = play.center();
-    const s = Math.min(play.css * 2.7, innerWidth * 0.33);
-    const all = Object.keys(SYMBOL);
-    const strips = ids.map((id) => [...G.shuffled({ rng: Math.floor(Math.random() * 1e9) }, all.filter((x) => x !== id)).slice(0, 5), id]);
-    play.fly({
-      life: total / 1000, front: true,
-      draw(g, t) {
-        const ms = t * 1000;
-        const pop = spring(clamp(ms / 260, 0, 1)) * (1 - clamp((ms - total + 160) / 160, 0, 1) ** 2);
-        g.translate(cx, cy); g.scale(pop, pop);
-        ids.forEach((id, n) => {
-          const stop = FIRST + n * MORE;
-          const x = (n - (ids.length - 1) / 2) * s * 1.12;
-          const p = clamp(ms / stop, 0, 1);
-          const far = 5 * (1 + n) * out(p);
-          g.save();
-          g.translate(x, ms > stop ? -Math.sin(clamp((ms - stop) / 220, 0, 1) * Math.PI) * s * 0.06 : 0);
-          g.fillStyle = INK; g.beginPath(); g.roundRect(-s * 0.4, -s * 0.44, s * 0.8, s * 0.88, s * 0.12); g.fill();
-          g.save();
-          g.beginPath(); g.roundRect(-s * 0.35, -s * 0.39, s * 0.7, s * 0.78, s * 0.08); g.clip();
-          g.fillStyle = '#fffdf4'; g.fillRect(-s, -s, s * 2, s * 2);
-          // The strip ends on its last picture, however many times it goes round.
-          const at = 5 * (1 + n) - far;
-          for (let k = Math.floor(at) - 1; k <= at + 1.5; k++) {
-            const sym = strips[n][(((5 - k) % 6) + 6) % 6];
-            g.save(); g.translate(0, (at - k) * s * 0.74); SYMBOL[sym](g, s * 0.5); g.restore();
-          }
-          g.restore();
-          if (!paintProp(g, 'reel', 0, 0, s * 1.06)) { g.strokeStyle = '#ffc41c'; g.lineWidth = s * 0.08; g.beginPath(); g.roundRect(-s * 0.4, -s * 0.44, s * 0.8, s * 0.88, s * 0.12); g.stroke(); }
-          if (ms > stop) {
-            const { name } = G.REELS.find((r) => r.id === id);
-            g.font = `${s * 0.25}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
-            g.strokeStyle = INK; g.lineWidth = s * 0.09; g.strokeText(name, 0, s * 0.66); g.fillStyle = '#ffe14a'; g.fillText(name, 0, s * 0.66);
-          }
-          g.restore();
-        });
-      },
-    });
-    sound.reel(12 + ids.length * 5);
-    ids.forEach((id, n) => play.later(FIRST + n * MORE, () => { sound.ding(); sound.knock(); buzz.go(16); fx.stars(cx + (n - (ids.length - 1) / 2) * s * 1.12, cy, 8, { power: 1.2, size: 16, five: true, colors: ['#ffe14a', '#fff'] }); }));
-    arena.cue('champSpin', { tricks: ids });
-  });
-}

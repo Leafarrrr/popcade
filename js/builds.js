@@ -307,7 +307,7 @@ export const ON = {
       if (fast) return;
       const lamps = $('.lamps', play.node.combo);
       bump(lamps, 1.3, 320);
-      if (play.calmed) return; // saying it once a fight is enough
+      if (play.calmed || e.red) return; // saying it once a fight is enough, and on a red light it isn't the crown's doing
       play.calmed = true;
       const [x, y] = middle(lamps);
       play.fx.label(x - 8, y + 20, 'Steady!', { size: 20, colors: ['#fff', '#e2c8ff', '#b98bff'], life: 0.9, rise: -8 });
