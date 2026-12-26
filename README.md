@@ -25,8 +25,8 @@ Runs are saved on your phone. On an iPhone, the home screen app and Safari keep 
 - Every pop fills the **bar**. A full bar wins the level. There is no clock, and no trays to count.
 - Lines popped together pay more, and every crown adds points of its own. Your **combo** multiplies the lot, for as long as you keep popping.
 - When no block fits, you lose a **heart**, and the stones on the board crumble. You have three hearts for the whole run.
-- Trouble is always shown on the board **one tray ahead**. Cover a mark with a block, and nothing lands there. A stone keeps its row and column from popping until a line beside it pops, and big blocks carry a **hammer** that crushes the stones they land on.
-- Every third fight is a **boss**, with three bars and a trick of its own. The last one on each map is that map's **champion**, with five bars, its own song and a moving background. One pop never breaks more than one bar.
+- You always see trouble **one tray ahead**: it hangs over the board, right where it will come down. Put a block under it, and it can't land. A stone keeps its row and column from popping until a line beside it pops, and big blocks carry a **hammer** that crushes the stones they land on.
+- Every third fight is a **boss**, with three bars and a trick of its own. One tips the whole board over, another makes everything land twice. Beat some of them at their own trick, and they are **knocked out**: for a moment, every pop counts double. The last one on each map is that map's **champion**, with five bars, its own song and a moving background. One pop never breaks more than one bar.
 - Don't like a block? Tap **Swap**, then tap the block to trade it. You usually get three swaps a fight, and each one left pays a coin.
 - **Boosters** are one-time helpers, such as a hammer that smashes a hole in the board. Two fit beside your crowns.
 

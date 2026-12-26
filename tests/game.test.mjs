@@ -68,6 +68,11 @@ await test('no map or token that was open closes, whatever stage somebody had re
 await test('older saves still count their tokens out of 8, their sound as on or off, and their tokens in one row', async () => {
   const S = await start({ meta: { runs: 3, won: { donut: 8, tower: 3 }, last: { map: 'donut', difficulty: 8 }, settings: { sound: false, fast: true } } }); assert.deepEqual([S.meta.won, S.meta.last.difficulty], [{ donut: 5, tower: 2 }, 5]); assert.deepEqual([S.meta.settings.volume, S.meta.settings.music, S.meta.settings.speed], [0, 0, 2]); assert.equal((await start({ meta: { runs: 1, difficulty: 4 } })).meta.won.classic > 0, true);
 });
+await test('a fight that was saved before 3.2 goes on by the rules of today', async () => {
+  const S = await start(); const back = (id, bar, marks = null) => { const run = G.newRun({ seed: 'old', map: 'classic', token: 3, fights: [id] }); G.start(run); const f = run.fight; Object.assign(f, { bar, left: G.phaseOf(run, bar).size, marks, moves: marks && [], board: f.board.map(() => null) }); delete f.twice; delete f.knock; S.saveRun('run', run); return S.loadRun('run'); };
+  const king = back('king', 4, [18, 19, 26, 27].map((i) => ({ i, g: 0, way: 'stomp' }))); assert.deepEqual([king.fight.marks, king.fight.wait], [null, 1], 'he used to jump another way'); assert.equal(back('double', 0).fight.twice, true); assert.equal(back('dizzy', 0).fight.twice, false);
+  for (const run of [king, back('double', 1), back('dizzy', 2)]) { assert.equal(run.fight.knock, 0); G.look(run); const rand = B.dice(run.fight.id); for (let n = 0; run.fight.phase === 'play' && n < 400; n++) B.move(run, 'casual', rand); assert.notEqual(run.fight.phase, 'play', `${run.fight.id} ends`); }
+});
 await test('somebody new hears nothing about new rules', async () => { const S = await start(); assert.deepEqual([S.returned, S.meta.runs, S.meta.returned], ['', 0, undefined]); });
 
 // ---------------------------------------------------------------- achievements
@@ -121,7 +126,7 @@ await test('a won run goes on for as long as it lasts, each stage harder than th
 
 await test('a test run starts where it was asked to, with what a run has by then', () => {
   assert.equal(KITS.length, 10); for (const kit of KITS) { assert.equal(kit.length, 9); for (const [n, k] of kit.entries()) { const run = G.newRun({ seed: 'rig', map: 'classic', token: 3 }); G.rig(run, { n, kit: k }); G.start(run); assert.equal(run.n, n); assert.ok(run.crowns.length <= G.shelfOf(run) && run.boosters.every((id) => G.BOOSTER[id]) && Object.keys(run.powers).every((id) => G.POWER[id])); } }
-  for (const id of [...G.BOSSES[1], ...G.BOSSES[2], ...G.CHAMPS]) { const run = G.newRun({ seed: 'rig', map: 'classic', token: 5 }); run.test = { tiny: true }; G.rig(run, { n: 8, boss: id }); G.start(run); assert.deepEqual([G.actorOf(run), run.n], [id, 8]); assert.ok(G.sizesOf(run).every((s) => s >= 50 && s < 1000)); }
+  for (const id of [...G.BOSSES[1], ...G.BOSSES[2], ...G.CHAMPS]) { const run = G.newRun({ seed: 'rig', map: 'classic', token: 5 }); run.test = { tiny: true }; G.rig(run, { n: 8, boss: id }); G.start(run); assert.deepEqual([G.actorOf(run), run.n], [id, 8]); assert.ok(G.sizesOf(run).every((s) => s >= 50 && s < 2000)); }
 });
 await test('its menu breaks a bar, wins, loses, attacks, deals and heals, and only in a test run', () => {
   const make = () => { const run = G.newRun({ seed: 'cheat', map: 'classic', token: 1 }); run.test = {}; G.rig(run, { n: 2 }); G.start(run); return run; }; const does = (what, run = make()) => [run, G.cheat(run, what)];

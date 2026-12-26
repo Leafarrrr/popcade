@@ -1,5 +1,5 @@
 // What is kept on the phone: the runs in progress, records, unlocks and settings.
-import { BOOSTER, CROWNS, FIGHTS, LAST, MAP, MAPS, POWER, mapOf, openTo, reachOf, stageAt } from './rules.js';
+import { BOOSTER, CROWNS, FIGHTS, LAST, MAP, MAPS, POWER, mapOf, mend, openTo, reachOf, stageAt } from './rules.js';
 
 const PREFIX = 'popcade.';
 const memory = {};   // holds what could not be saved, for example in a private window
@@ -106,7 +106,7 @@ const isRun = (run) => run?.v === 6 && !!MAP[run.map] && run.fights?.length > 0 
 
 export function loadRun(slot) {
   const run = read(slot);
-  return isRun(run) ? run : null;
+  return isRun(run) ? mend(run) : null;
 }
 export const saveRun = (slot, run) => write(slot, run);
 export const dropRun = (slot) => erase(slot);

@@ -6,14 +6,19 @@
 // and `trick` a rule that holds all the time. Where Easy, Normal and Hard differ there are three values. `does` tells
 // the player, and `what` comes next. `again`: how full the last bar gets once more, the first time it is empty.
 //
+// `knock` says how a trick is beaten. Whoever is beaten at his own trick is knocked out for a tray: he does nothing, and
+// everything that pops counts double.
+//
 // Every boss works on the board or on the tray, never on crowns. And everyone throws some stones, so a player who lives
 // off stones is never left with nothing.
 
 /** What the parts of an attack are: how a player meets them. */
 export const PARTS = {
   // On a free square: a block there stops it.
-  one: 'cover', pair: 'cover', clump: 'cover', slab: 'cover', col: 'cover', row: 'cover', stomp: 'cover',
+  one: 'cover', pair: 'cover', clump: 'cover', slab: 'cover', col: 'cover', row: 'cover',
   gold: 'cover', bill: 'cover', ooze: 'cover', dust: 'cover', splat: 'cover', drip: 'cover', nap: 'cover', stretch: 'cover', play: 'cover', p2: 'cover', take: 'cover',
+  // Two stones, each the other's mirror image. And the King's guards: `guard` comes in from above, `flank` from a side.
+  mirror: 'cover', guard: 'cover', flank: 'cover',
   // On one of your squares: pop it in time.
   gum: 'pop', grab: 'pop', bite: 'pop', lift: 'pop',
   // A place: what is there when it comes down turns to stone.
@@ -21,7 +26,7 @@ export const PARTS = {
   // A block of your tray: place it first.
   snatch: 'tray',
   // The board itself, or the glass over it.
-  spin: 'move', flip: 'move', push: 'move', floor: 'move', light: 'move', slam: 'move', print: 'move',
+  spin: 'move', flip: 'move', push: 'move', floor: 'move', light: 'move', slam: 'move', print: 'move', tumble: 'move', king: 'move',
   // What is around the board. Each of these has a way to stop it: see `STOP`.
   rew: 'move', bin: 'move', trade: 'move',
 };
@@ -112,7 +117,7 @@ export const FIGHTS = Object.fromEntries([
       { every: [1, 1, 1], attack: ['one', 'one*2', 'one*2'], does: ['A stone lands {trays}', '2 stones land {trays}', '2 stones land {trays}'], what: ['A stone', 'Stones', 'Stones'] },
       { every: [1, 1, 1], attack: ['one*2', 'one*3', 'one*3'], does: ['2 stones land {trays}', '3 stones land {trays}', '3 stones land {trays}'], what: 'Stones' },
     ]),
-  boss('thief', 'Color Thief', 'Steals one color: marked squares turn to stone, unless you pop them first.',
+  boss('thief', 'Color Thief', 'Steals one color: the shaking squares turn to stone, unless you pop them first.',
     { hello: 'Ooh, I’ll take that color!', mark: ['Mine, all mine!', 'What a pretty color!', 'Yoink!'], blocked: 'My colors!', gloat: 'So grey. So lovely.', wins: 'The whole rainbow is mine!', bye: 'Fine, have your colors back!' },
     [
       { every: EVERY, attack: 'grab:3 one', does: 'Turns 3 of a color to stone', what: 'A theft' },
@@ -133,13 +138,13 @@ export const FIGHTS = Object.fromEntries([
       { every: EVERY, attack: 'one*4', trick: { hide: 2 }, does: 'Hides 2 blocks of your tray', what: 'Stones' },
       { every: EVERY, attack: 'pair*3', trick: { hide: 2 }, does: 'Hides 2 blocks, throws pairs', what: 'Pairs' },
     ]),
-  boss('dizzy', 'Dizzy', 'Turns the whole board, again and again. The arrows show when.',
+  boss('dizzy', 'Dizzy', 'Spins the whole board. Everything tumbles down, and what falls furthest turns to stone.',
     { hello: 'Round and round we go!', mark: ['Wheee!', 'Hold on tight!', 'Spin, spin, spin!'], blocked: 'My head…', gloat: 'Dizzy yet?', wins: 'And round it goes!', bye: 'Whoa… the room is spinning…' },
     [
-      { every: EVERY, attack: 'spin one*3', does: 'The board turns {trays}', what: 'A turn' },
-      { every: [2, 2, 2], attack: 'spin one*3', does: 'The board turns {trays}', what: 'A turn' },
-      { every: [2, 1, 1], attack: 'spin one*2', does: 'The board turns {trays}', what: 'A turn' },
-    ]),
+      { every: FAST, attack: 'tumble:4', does: 'Spins the board {trays}', what: 'Spins' },
+      { every: FAST, attack: 'tumble:5', does: 'Spins the board {trays}', what: 'Spins' },
+      { every: FAST, attack: 'tumble:7', does: 'Spins the board {trays}', what: 'Spins' },
+    ], { tune: 1.06, knock: 'Let nothing turn to stone, and he is [k:knocked out]!' }),
 
   // ---- bosses of the second stage
   boss('bigshot', 'Big Shot', 'Throws gold bars. They take one hit more than a stone, and pay a coin when they break.',
@@ -156,19 +161,19 @@ export const FIGHTS = Object.fromEntries([
       { every: EVERY, attack: 'light one*4', trick: { sides: 2 }, does: '2 framed sides can’t pop', what: 'The frame moves' },
       { every: EVERY, attack: 'light pair*2', trick: { sides: 4 }, does: 'The 4 sides can’t pop', what: 'The frame lifts' },
     ]),
-  boss('double', 'Double Trouble', 'Trays have 1 block less, and stones come in pairs.',
-    { hello: 'Less for you, more for me!', mark: ['Two for you!', 'Double, double!', 'Twice the fun!'], blocked: 'Not twice!', gloat: 'Two against one!', wins: 'Double win!', bye: 'Double trouble? No trouble.' },
+  boss('double', 'Double Trouble', 'Every block you place lands twice, once as its mirror image. So do their stones.',
+    { hello: 'Seeing double? We’re the real ones!', mark: ['Two for you!', 'Double, double!', 'Twice the fun!'], blocked: 'Not twice!', gloat: 'Two against one!', wins: 'Double win!', bye: 'Double trouble? No trouble.' },
     [
-      { every: [3, 3, 3], attack: 'pair*2', trick: { less: 1 }, does: '1 block less, 2 pairs of stones', what: 'Pairs' },
-      { every: [3, 3, 2], attack: 'pair*3', trick: { less: 1 }, does: '1 block less, 3 pairs of stones', what: 'Pairs' },
-      { every: [3, 2, 2], attack: ['pair*4', 'pair*3', 'pair*4'], trick: { less: 1 }, does: ['1 block less, 4 pairs of stones', '1 block less, 3 pairs of stones', '1 block less, 4 pairs of stones'], what: 'Pairs' },
-    ], { tune: 1.06 }),
-  boss('leaky', 'Leaky', 'Water drips on the marks. Cover them, or each drip refills his bar a little.',
+      { every: [2, 2, 2], attack: 'mirror', trick: { twice: 1 }, does: 'Everything lands twice', what: 'Twin stones' },
+      { every: [2, 1, 1], attack: 'mirror', trick: { twice: 1 }, does: 'Everything lands twice', what: 'Twin stones' },
+      { every: [2, 2, 2], attack: 'mirror*2', trick: { twice: 1 }, does: 'Everything lands twice', what: '2 pairs of stones' },
+    ], { tune: 2.4, even: true, knock: 'Block all of their stones, and they are [k:knocked out]!' }),
+  boss('leaky', 'Leaky', 'Water drips onto your board. Block the drops, or each one refills his bar a little.',
     { hello: 'Free refills today!', mark: ['Drip… drip…', 'Got a bucket?', 'Here comes the rain!'], blocked: 'All plugged up!', gloat: 'What a mess!', wins: 'Washed away!', bye: 'Drip… drip… done.' },
     [
-      { every: EVERY, attack: 'drip*2 one*2', does: 'Uncovered drips refill his bar', what: 'Drips' },
-      { every: EVERY, attack: 'drip*3 one*2', does: 'Uncovered drips refill his bar', what: 'Drips' },
-      { every: EVERY, attack: 'drip*4 one*3', does: 'Uncovered drips refill his bar', what: 'Drips' },
+      { every: EVERY, attack: 'drip*2 one*2', does: 'Drips that land refill his bar', what: 'Drips' },
+      { every: EVERY, attack: 'drip*3 one*2', does: 'Drips that land refill his bar', what: 'Drips' },
+      { every: EVERY, attack: 'drip*4 one*3', does: 'Drips that land refill his bar', what: 'Drips' },
     ], { tune: 0.9 }),
   boss('giant', 'The Giant', 'Steps on the board. Squares under his foot turn to stone, so pop them or keep out.',
     { hello: 'Think bigger, tiny!', mark: ['Fee, fi, fo…', 'Watch your toes!', 'Big step!'], blocked: 'Ow! My toe!', gloat: 'Tiny problem?', wins: 'Fum!', bye: 'The bigger they are…' },
@@ -177,7 +182,7 @@ export const FIGHTS = Object.fromEntries([
       { every: EVERY, attack: 'foot one*3', does: 'Steps on 9 squares, stones too', what: 'His foot' },
       { every: EVERY, attack: 'foot*2 one*2', does: 'Steps with both feet', what: 'Both feet' },
     ], { tune: 0.94 }),
-  boss('taxman', 'Taxman', 'Beating him pays 12 coins, but each bill that lands takes 1 off. Cover them!',
+  boss('taxman', 'Taxman', 'Beating him pays 12 coins, but each bill that lands takes 1 off. Block them!',
     { hello: 'There’s a prize. After taxes.', mark: ['Tax day!', 'Sign here, please!', 'And one for me!'], blocked: 'Tax fraud!', gloat: 'It all adds up!', wins: 'Paid in full!', bye: 'Keep the change!' },
     [
       { every: EVERY, attack: 'bill*2 one', does: 'Each bill costs 1 coin', what: 'Bills' },
@@ -214,15 +219,15 @@ export const FIGHTS = Object.fromEntries([
     ]),
 
   // ---- the champions
-  champ('king', 'The Block King', 'His guards march in: down columns, along rows, in squads. In the end he jumps in himself.',
-    { hello: 'Bow before the Block King!', mark: ['Guards! March!', 'Squad, attack!', 'By royal command!'], blocked: 'Impossible!', gloat: 'Kneel! Kneel, I say!', wins: 'Long live me!', bye: 'My crown! My beautiful crown!' },
+  champ('king', 'The Block King', 'His guards march over your board, one step for every block you place. Trap them in full lines before they turn to stone!',
+    { hello: 'Bow before the Block King!', mark: ['Guards! March!', 'Left, right! Left, right!', 'From both sides!', 'Squad, attack!', 'Make way for the King!'], blocked: 'Impossible!', gloat: 'Kneel! Kneel, I say!', wins: 'Long live me!', bye: 'My crown! My beautiful crown!' },
     [
-      { every: FAST, attack: 'col', does: 'Guards march down a column', what: 'Guards', shout: 'Guards, march!' },
-      { every: FAST, attack: 'row one', does: 'Guards march along a row', what: 'Guards', shout: 'To the left! March!' },
-      { every: FAST, attack: 'col row', does: 'Guards march both ways', what: 'Guards', shout: 'From all sides!' },
-      { every: FAST, attack: 'clump*2 one', does: 'Guards drop in squads', what: 'Guards', shout: 'Send in the squads!' },
-      { every: [2, 2, 1], attack: 'stomp one*2', does: 'He jumps on the board himself!', what: 'The King', shout: 'Must I do it all myself?!' },
-    ], { tune: 1.04, skin: 'knight', board: ['........', '........', '........', '1..11..1', '1..11..1', '11.11.11', '1011.131', '1111.111'] }),
+      { every: FAST, attack: 'guard*4', does: 'His guards march down your board', what: 'Guards', shout: 'Guards, march!' },
+      { every: FAST, attack: 'flank*4', does: 'His guards march in from the side', what: 'Guards', shout: 'From the side! March!' },
+      { every: FAST, attack: 'guard*3 flank*2', does: 'His guards come from two sides', what: 'Guards', shout: 'Now from two sides!' },
+      { every: FAST, attack: 'guard*6', does: 'His guards come in squads', what: 'A squad', shout: 'Send in the squads!' },
+      { every: [2, 2, 2], attack: 'king', does: 'He walks your board himself!', what: 'The King', shout: 'Must I do it all myself?!' },
+    ], { tune: 1.22, skin: 'knight', knock: 'Get every guard, and he is [k:knocked out]!', board: ['........', '........', '........', '1..11..1', '1..11..1', '11.11.11', '1011.131', '1111.111'] }),
   champ('rivet', 'Rivet', 'He’s building a tower, right on your board: girders, new floors and a wrecking ball.',
     { hello: 'Mind your head! Big build today!', mark: ['Heads up!', 'Coming down!', 'Safety first!'], blocked: 'Who put that there?', gloat: 'Another floor, done and dusted!', wins: 'Tower’s finished!', bye: 'Clocking out! Ow, my bolts…' },
     [
@@ -247,7 +252,7 @@ export const FIGHTS = Object.fromEntries([
       { every: FAST, attack: 'pair*2 one', does: 'Throws candy hearts in pairs', what: 'Candy hearts', shout: 'Candy for you!' },
       { every: FAST, attack: 'gum*5 one*2', does: 'Her kisses stick to your squares', what: 'Kisses', shout: 'Mwah!' },
       { every: FAST, attack: 'pair*2 one', trick: { tie: 1 }, does: 'Holds a block until you pop', what: 'Candy hearts', shout: 'Hold my hand!' },
-      { every: FAST, attack: 'drip*3 one*3', does: 'Uncovered tears refill her bar', what: 'Tears', shout: 'Waaah!' },
+      { every: FAST, attack: 'drip*3 one*3', does: 'Tears that land refill her bar', what: 'Tears', shout: 'Waaah!' },
       { every: FAST, attack: 'drip*2 pair*2 one', trick: { tie: 1 }, does: 'Don’t go: hearts, tears, a hug', what: 'Hearts and tears', shout: 'Don’t go!' },
     ], { tune: 0.94, skin: 'candy' }),
   champ('stoplight', 'Stoplight', 'Lines at a red light can’t pop, and cars push squares along your board.',
@@ -281,7 +286,7 @@ export const FIGHTS = Object.fromEntries([
     { hello: 'Step right up! The odds are fair!', mark: ['Place your bets!', 'Lucky seven!', 'Round they go!'], blocked: 'You cheated!', gloat: 'The house always wins!', wins: 'Jackpot! For me!', bye: 'Okay, okay, you hit the jackpot!' },
     [
       { every: FAST, attack: 'one*5', does: 'Drops lead coins', what: 'Lead coins', shout: 'Heads up!' },
-      { every: FAST, attack: 'drip*3 one*3', does: 'Uncovered chips refill his bar', what: 'Chips', shout: 'Cash out!' },
+      { every: FAST, attack: 'drip*3 one*3', does: 'Chips that land refill his bar', what: 'Chips', shout: 'Cash out!' },
       { every: FAST, reels: 1, does: 'His reels pick the attack', what: 'The reels', shout: 'Spin!' },
       { every: EVERY, reels: 2, does: 'His reels pick two attacks', what: 'The reels', shout: 'Loaded reels!' },
       { every: [2, 2, 1], reels: 2, does: 'Spin to win: faster and faster!', what: 'The reels', shout: 'Spin to win!' },
@@ -359,7 +364,7 @@ export function gameOf(acts) {
  * The first steps, for somebody who has never played: one block at a time, and each has one place to go. It goes by a
  * script, but on the same rules as every other fight. It is in nobody's list, so it only comes when it is asked for by name.
  *   s, c   the block and its color          at     the row and the column of its place
- *   mark   a red mark that comes along      rows, cols, also    what matters: the rest of the board goes dark
+ *   mark   a stone that hangs over there    rows, cols, also    what matters: the rest of the board goes dark
  *   name, rule, says   what it is called, what there is to know, and what to do
  */
 Object.defineProperty(FIGHTS, 'lesson', { value: {
@@ -369,7 +374,7 @@ Object.defineProperty(FIGHTS, 'lesson', { value: {
   steps: [
     { s: 'h2', c: 3, at: [5, 3], rows: [5], name: 'Fill a row', rule: 'A full row or column pops', says: 'Drag the block into the gap!' },
     { s: 'q2', c: 2, at: [5, 3], rows: [6], cols: [3, 4], name: 'Pop big', rule: 'Pops fill the yellow bar', says: 'This one pops <b>3 lines at once</b>. That pays much more!' },
-    { s: 'q2', c: 1, at: [1, 2], mark: [1, 2], rows: [1, 2], name: 'Block the stone', rule: 'Red marks show what comes next', says: 'Put your block on the <b>red mark</b>, so no stone can land there!' },
+    { s: 'q2', c: 1, at: [1, 2], mark: [1, 2], rows: [1, 2], name: 'Block the stone', rule: 'A stone is about to come down', says: 'Put your block <b>under the stone</b>, and it can’t land!' },
     { s: 'q2', c: 0, at: [1, 4], rows: [1, 2], also: [[3, 1]], name: 'Break the stone', rule: 'A stone stops its row and column', says: 'Pop the lines <b>right beside</b> the stone, and it breaks!' },
   ],
 } });

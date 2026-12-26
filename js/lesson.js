@@ -28,8 +28,11 @@ export function enter(play) {
 function title(play, n = G.stepOf(play.run) ? play.fight.no - 1 : 0) {
   const { steps } = play.foe;
   const { name, rule } = steps[n];
+  const { does } = play.node;
   play.node.name.textContent = name;
-  play.node.does.textContent = rule;
+  play.lined = null; // a real fight writes something else there
+  does.className = does.style.cssText = '';
+  does.textContent = rule;
   const dots = $('.teachbar .dots', play.root);
   dots.setAttribute('aria-label', `Step ${n + 1} of ${steps.length}`);
   $$('i', dots).forEach((dot, k) => { dot.className = k < n ? 'done' : k === n ? 'on' : ''; });
@@ -115,7 +118,7 @@ function show(play, g, now) {
   const t = ((now - me.from) % LOOP) / 1000;
   const [came, press, way, drop, gone] = [part(t, 0, 0.25), part(t, 0.25, 0.45), ease(part(t, 0.45, 1.5)), part(t, 1.75, 1.95), part(t, 2.05, 2.4)];
   // A real finger holds the block from below, so that it doesn't hide it.
-  const lift = finger.matches ? 58 + (h * css) / 2 : 0;
+  const lift = finger.matches ? play.lift + (h * css) / 2 : 0;
   const [fx1, fy1] = [gx, finger.matches ? (gy + lift + 0.24 * sy) / 1.24 : gy];
   const [px, py] = [sx + (fx1 - sx) * way, sy + (fy1 - sy) * way];
   const up = (lift + (finger.matches ? (sy - py) * 0.24 : 0)) * ease(press);

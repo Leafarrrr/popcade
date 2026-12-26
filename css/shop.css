@@ -300,8 +300,6 @@ body[data-arena] #shelf > div { background: rgba(15, 20, 84, .62); }
 .tiny #told:has(hr) small { margin-top: 3px; }
 .tiny #told:has(hr) hr { margin: 8px 0 7px; }
 #told .use { pointer-events: auto; margin: 11px 0 5px 3px; min-width: 120px; font-size: 19px; }
-/* How many blocks of this tray are still to be placed */
-#say > .need { padding: 5px 13px 7px; font-size: 15px; background: rgba(15, 20, 84, .62); box-shadow: inset 0 2px 0 rgba(255, 255, 255, .14); }
 
 /* ---------------------------------------------------------------- the shop */
 

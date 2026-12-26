@@ -81,9 +81,37 @@ function health(b, s, tidy, t) {
   return v;
 }
 
+/** How a row of bits looks in the mirror, for a boss with whom everything lands twice. `over`: and up is down there. */
+const mirrors = {};
+const mirrorOf = (m) => (mirrors[m.id] ||= { over: m.flips === 'half', bits: Array.from({ length: 256 }, (_, n) => { let out = 0; for (let c = 0; c < m.w; c++) if (n >> c & 1) out |= 1 << (m.w - 1 - c); return out; }) });
+/**
+ * A board of bits after Dizzy's spin: everything has gone to one side, and the `n` squares that went the furthest are
+ * stones now. It isn't turned here, as that makes no difference for how good it is.
+ */
+function tumbled(b, s, side, n) {
+  const [nb, ns] = [map.off.slice(), new Array(map.h).fill(0)];
+  const long = [];
+  for (let r = 0; r < map.h; r++) {
+    const lane = side === 'right' ? map.rows[r].slice().reverse() : map.rows[r];
+    let k = 0;
+    for (const i of lane) {
+      const c = i & 7;
+      if (!(b[r] >> c & 1)) continue;
+      const to = lane[k++] & 7;
+      nb[r] |= 1 << to;
+      if (s[r] >> c & 1) ns[r] |= 1 << to; else if (Math.abs(to - c) >= G.FAR) long.push([Math.abs(to - c), r, to]);
+    }
+  }
+  long.sort((x, y) => y[0] - x[0]);
+  for (const [, r, to] of long.slice(0, n)) ns[r] |= 1 << to;
+  return { b: nb, s: ns, stones: Math.min(n, long.length) };
+}
+
 /** What a block that is kept for later is worth to them: they only use it where it does more than that. */
 const HOLD = { careful: 4, normal: 4, casual: 5.5, hasty: 5.5 };
 const PLAYERS = { careful: { beam: 10, slip: 0, wise: 1, keep: 1 }, normal: { beam: 4, slip: 5, wise: 1, keep: 1 }, casual: { beam: 0, slip: 8, wise: 0.5, keep: 1 }, hasty: { beam: 0, slip: 6, sees: 0.5, tidy: 0.35, marks: 2.4, wise: 0, keep: 0 } };
+/** How much each of them thinks of a boss's trick: of what comes of it after this block, and of knocking him out. */
+const TRICKS = { careful: { leans: 0.6, out: 7 }, normal: { leans: 0.5, out: 6 }, casual: { leans: 0.35, out: 4 }, hasty: { leans: 0.15, out: 2 } };
 /** What the player likes about a board with these crowns, as much as this kind of player thinks of it. */
 function taste(run, wise) {
   const n = (...ids) => ids.filter((id) => G.has(run, id)).length * wise;
@@ -113,7 +141,7 @@ function guess(run, node, rowBits, colBits, more, form, last, full, left) {
     tones: [squares / tones, 0, 0, 0, 0], top, age: squares * 2.2, bombed: top >= G.N.bombFrom ? left / tones : 0, beside: 6,
     size: form.size, sides: form.size * 1.5, colors: G.has(run, 'easel') ? 2 : tones === 2 ? 2 : 3.6, again: node.again, calm: f.calm, green: f.no % G.N.green === 0, low: f.left - node.got <= G.phaseOf(run).size / 2,
     coins: run.coins, hearts: run.hearts, crowns: run.crowns.length,
-  }).gain;
+  }).gain * (f.knock ? 2 : 1);
 }
 
 /** The move a player would make: { slot, r, c, turns }. */
@@ -146,6 +174,10 @@ export function plan(run, how, rand) {
   const held = f.tray.flatMap((p, i) => (p?.held ? [i] : []));
   const kept = f.kept || [];
   // What the tricks of their builds let them do: lines that wait, a combo that can't run out, and pockets.
+  const { leans, out: prize } = TRICKS[how];
+  const twice = f.twice ? mirrorOf(map) : null;
+  const spin = f.moves?.find((m) => m.k === 'tumble');
+  const beats = !!G.foeOf(run).knock;
   const [waits, part, hold] = [G.setOf(run, 'bigpop', G.T.waits), G.setOf(run, 'brink', G.T.brim), HOLD[how]];
   const brim = part ? Math.ceil(map.cells.length / part) : 99;
   const count = (bits) => bits.reduce((sum, x, k) => sum + POP[x & map.bits[k]], 0);
@@ -172,6 +204,7 @@ export function plan(run, how, rand) {
           const nb = node.b.slice();
           const ns = node.s.slice();
           for (let k = 0; k < form.h; k++) { const bits = form.rows[k] << c; nb[r + k] |= bits; ns[r + k] &= ~bits; }
+          if (twice) for (let k = 0; k < form.h; k++) { const y = twice.over ? high - 1 - r - k : r + k; const bits = twice.bits[form.rows[k] << c]; nb[y] |= bits; if (form.big) ns[y] &= ~bits; }
           const nh = node.h ? node.h.slice() : null;
           const ng = node.g ? node.g.slice() : null;
           let [rows, cols] = linesOf(nb, ns, still);
@@ -220,21 +253,47 @@ export function plan(run, how, rand) {
             }
             combo++; lit = lamps; dry = 0; armed = false; heat++; cone++; again++;
           } else { dry++; if (combo && (brim > 64 || count(nb) < brim) && --lit <= 0) { if (endless) lit = lamps; else { combo = glue ? combo >> 1 : 0; if (combo) lit = lamps; } } }
+          // The King and his guards: who is still there takes a step, and may fill a line with it.
+          let { men } = node;
+          let joy = 0;
+          if (men.length) {
+            const there = (i) => nb[i >> 3] >> (i & 7) & 1;
+            const alive = (list) => list.filter((m) => { const on = m.big ? G.throne(m.i) : [m.i]; if (on.every(there)) return true; for (const i of on) nb[i >> 3] &= ~(1 << (i & 7)) | map.off[i >> 3]; got += m.big ? G.KING : G.STRIKE; joy += m.big ? 2 : 1; return false; });
+            men = alive(men.map((m) => ({ ...m })));
+            if (!wait) {
+              G.walk(men, there, (m, to) => { for (const i of m.big ? G.throne(m.i) : [m.i]) nb[i >> 3] &= ~(1 << (i & 7)); for (const i of m.big ? G.throne(to) : [to]) { nb[i >> 3] |= 1 << (i & 7); ns[i >> 3] &= ~(1 << (i & 7)); } m.i = to; });
+              const [r2, c2] = linesOf(nb, ns, still);
+              if (r2 || c2) { const full = count(nb); clear(nb, ns, nh, ng, r2, c2, gong); got += guess(run, { ...node, combo }, r2, c2, 0, form, last, full, count(nb)); combo++; lit = lamps; men = alive(men); }
+            }
+            if (!men.length && beats) joy += prize; // the last one: he is knocked out
+            joy -= (f.marks ? 1 : 0.4) * t.stone * men.reduce((sum, m) => sum + (m.big ? 3 : 1), 0); // the next ones come, and these are stones
+          }
+          // What the board is like after Dizzy's spin, the more so the nearer it is.
+          let turn = 0;
+          if (spin) {
+            const next = tumbled(look ? look[0] : nb, look ? look[1] : ns, spin.side, spin.n);
+            const [r2, c2] = linesOf(next.b, next.s, still);
+            const pays = r2 || c2 ? (9 * guess(run, { ...node, combo }, r2, c2, 0, form, false, count(next.b), 0)) / unit : 0;
+            if (r2 || c2) clear(next.b, next.s, null, null, r2, c2, gong);
+            const far = node.left - (extra ? 0 : 1) <= 0 ? 1 : leans;
+            turn = far * (health(next.b, next.s, tidy, t) - health(...(look || [nb, ns]), tidy, t) + pays + (next.stones || !beats ? 0 : prize));
+          }
           // The marks: covered, popped in time, or kept clear. And the block he wants goes first.
           let met = tape && (rows || cols) ? 1.5 : 0;
           for (let k = 0; k < high; k++) met += POP[cover[k] & nb[k]] + 0.8 * POP[popped[k] & ~nb[k]] - 1.2 * POP[clears[k] & nb[k] & ~ns[k]];
+          if (beats && cover.some(Boolean) && cover.every((row, k) => !(row & ~nb[k]))) joy += prize; // nothing gets through: he is knocked out
           for (const x of wholes) if (nb.some((row, k) => (x.cover[k] & row) || (x.pop[k] & ~row))) met += x.v;
           if (want >= 0) { if (!depth && i !== want) for (let k = 0; k < high; k++) met -= 1.6 * POP[thrown[k] & ~nb[k]]; want = -1; }
-          const v = health(...(look || [nb, ns]), tidy, t) + (9 * Math.min(got + soon, f.left + unit * 2)) / unit + likes * t.mark * met + node.lost + t.combo * Math.min(6 + 4 * wise, combo + (soon ? 1 : 0)) - owe + (rand() - 0.5) * slip;
+          const v = health(...(look || [nb, ns]), tidy, t) + (9 * Math.min(got + soon, f.left + unit * 2)) / unit + likes * t.mark * met + joy + turn + node.lost + t.combo * Math.min(6 + 4 * wise, combo + (soon ? 1 : 0)) - owe + (rand() - 0.5) * slip;
           const lost = !depth && node.want >= 0 && i !== node.want ? -3 : node.lost;
-          out.push({ b: nb, s: ns, h: nh, g: ng, combo, lamps: lit, got, dry, armed, hot: heat, cone, open, want, lost, again, ripe, owe, room: node.room, left: node.left - (extra ? 0 : 1), used: node.used | bit, first: node.first || { slot: i, r, c, turns: form.turns, pops: got > 0 }, v });
+          out.push({ b: nb, s: ns, h: nh, g: ng, men, combo, lamps: lit, got, dry, armed, hot: heat, cone, open, want, lost, again, ripe, owe, room: node.room, left: node.left - (extra ? 0 : 1), used: node.used | bit, first: node.first || { slot: i, r, c, turns: form.turns, pops: got > 0 }, v });
         }
       }
     }
     return out;
   };
   const h0 = f.board.some((cell) => cell?.hp > 1) ? bitsOf(f.board.flatMap((cell, i) => (cell?.hp > 1 ? [i] : []))) : null;
-  let nodes = [{ b, s, h: h0, g: gum.length ? bitsOf(gum) : null, combo: f.combo, lamps: f.lamps, got: 0, dry: f.dry, armed: f.armed, hot, cone: run.crowns.find((me) => me.id === 'scoops')?.n, again: f.again || 0, open: false, want: wanted, lost: 0, used: 0, first: null, ripe: f.ripe || 0, owe: 0, room: G.pocketRoom(run), left: f.need }];
+  let nodes = [{ b, s, h: h0, g: gum.length ? bitsOf(gum) : null, men: G.menOf(f.board), combo: f.combo, lamps: f.lamps, got: 0, dry: f.dry, armed: f.armed, hot, cone: run.crowns.find((me) => me.id === 'scoops')?.n, again: f.again || 0, open: false, want: wanted, lost: 0, used: 0, first: null, ripe: f.ripe || 0, owe: 0, room: G.pocketRoom(run), left: f.need }];
   let best = null;
   let end = null; // the best way to finish the tray
   const goes = Math.min(f.need, f.tray.filter((p) => p && !p.hid).length);

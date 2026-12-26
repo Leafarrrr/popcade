@@ -92,9 +92,9 @@
       <div id="till" class="coins" hidden><img class="icon coin" src="img/icons/coin.webp" loading="lazy" alt="" draggable="false"><b></b></div>
       <div id="who" data-ask="foe">
         <div id="face"><img alt=""></div>
-        <div class="what"><b id="name"></b><small id="does"></small></div>
+        <div class="what"><b id="name"></b><small id="does" role="status" aria-live="polite"></small></div>
         <div id="combo" data-ask="combo" aria-label="Combo"><span><small>Combo</small><b>×1</b></span><span class="lamps"><i></i><i></i><i></i></span></div>
-        <q id="talk" hidden></q>
+        <div id="tip" role="status" hidden></div>
       </div>
       <div id="bars" data-ask="bar"></div>
       <div id="shelf" class="shelf" aria-label="Your crowns and boosters"></div>
@@ -107,7 +107,6 @@
       <footer id="low" class="low">
         <button id="bin" class="candy blue" data-do="swap" aria-label="Swap a block"><span class="pic"></span><span>Swap</span><i id="swaps">3</i></button>
         <div id="side" aria-label="Your pockets and bonus blocks" hidden></div>
-        <div id="next" data-ask="next"></div>
       </footer>
     </section>
 

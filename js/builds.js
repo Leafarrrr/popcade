@@ -93,7 +93,7 @@ export function tapPlace(play, node) {
 /** An empty pocket was tapped: the next block that is tapped goes into it. Dragging one onto the board works all the same. */
 function askPocket(play, node) {
   if (play.aim?.pocket) { play.setAim(null); return; }
-  play.setAim({ name: 'Pocket', ask: 'Tap the block you want to keep.', tray: true, pocket: true, go: (slot, at) => put(play, slot, node, at) });
+  play.setAim({ name: 'Pocket', ask: 'Tap the block to keep.', tray: true, pocket: true, go: (slot, at) => put(play, slot, node, at) });
 }
 /** A block of the tray flies into a pocket, from where the finger let go of it: `at` is that place, and its size there. */
 function put(play, slot, node, at) {
@@ -249,7 +249,7 @@ export const ON = {
   /** A block goes into a pocket. When there was one in it already, the two trade places. */
   stash(play, e) {
     const { view: v } = play;
-    play.step(130, () => { v.tray[e.slot] = null; if (!e.back) v.need--; play.paintSay(); });
+    play.step(130, () => { v.tray[e.slot] = null; if (!e.back) v.need--; play.paintLine(); });
     play.step(150, (fast) => {
       v.kept[e.to - G.KEPT] = { ...e.piece, pocket: 1 };
       if (e.back) { v.tray[e.slot] = { ...e.back }; v.born[e.slot] = fast ? 0 : performance.now(); }
@@ -282,13 +282,14 @@ export const ON = {
 
   /** A stone was crushed, and no line popped with it: it blows up all the same. */
   blast(play, e, next) {
+    play.wordy = false;
     const gain = next?.t === 'hit' && next.from === 'boom' ? next.gain : 0;
     play.step(420, (fast) => {
       const { view: v } = play;
       const had = new Map([...e.blown, ...e.broke].map((i) => [i, v.board[i]]));
       for (const i of had.keys()) v.board[i] = null;
       play.spare(e.saved);
-      play.paintSay();
+      play.paintLine();
       if (fast) return;
       const wait = () => 40;
       blast(play, [...e.from, ...e.broke], e.blown, (i) => had.get(i), wait);

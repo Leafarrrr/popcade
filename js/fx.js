@@ -279,13 +279,14 @@ export class FX {
   }
 
   /** A flash of light along a row or column, growing out of (ox, oy). */
-  beam(x, y, w, h, ox, oy, color, wait = 0) {
+  beam(x, y, w, h, ox, oy, color, wait = 0, tilt = 0) {
     const flat = w > h;
     this.add({
       life: 0.42, wait,
       draw(g, t, p) {
         const grow = out(clamp(p / 0.35, 0, 1));
         const thin = 1 - clamp((p - 0.2) / 0.8, 0, 1) ** 1.6;
+        if (tilt) { g.translate(ox, oy); g.rotate(tilt); g.translate(-ox, -oy); }
         const bar = (extra, fill, alpha) => {
           let [a, b, c, d] = [x, y, w, h];
           if (flat) { a = ox + (x - ox) * grow; c = w * grow; d = h * thin * extra; b = y + (h - d) / 2; } else { b = oy + (y - oy) * grow; d = h * grow; c = w * thin * extra; a = x + (w - c) / 2; }

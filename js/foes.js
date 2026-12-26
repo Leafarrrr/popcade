@@ -21,23 +21,29 @@ export function enter(play) {
   if (play.foe.last) { play.later(260, () => sound.fanfare()); arena.cue('champHail'); }
 }
 
-/** Marks have appeared. He says something about them, once for each of his bars. */
+/** Something of his is on its way: he looks at it, and rubs his hands. */
 export function taunt(play) {
+  if (!play.foe.boss) return;
+  move(play.node.face, [{ transform: 'none' }, { transform: 'translate(2px, -6px) rotate(-8deg) scale(1.08)', offset: 0.35 }, { transform: 'translate(2px, -4px) rotate(-5deg) scale(1.06)', offset: 0.7 }, { transform: 'none' }], { duration: 620, easing: 'ease-in-out' });
+}
+/** And there it comes. He has words to go with it, others for each of his bars. */
+export function attacks(play) {
   if (!play.foe.boss) return;
   const { bar } = play.view;
   const { mark } = play.foe.talk;
-  move(play.node.face, [{ transform: 'none' }, { transform: 'translate(-3px, -7px) rotate(-10deg) scale(1.12)', offset: 0.35 }, { transform: 'translate(-3px, -5px) rotate(-7deg) scale(1.1)', offset: 0.7 }, { transform: 'none' }], { duration: 620, easing: 'ease-in-out' });
-  if (play.spoke.has(bar)) return;
+  const first = !play.spoke.has(bar);
+  if (!first && D.isHim(play)) return; // he types, and that takes a while
   play.spoke.add(bar);
-  play.talk(mark[bar % mark.length]);
+  play.talk(mark[bar % mark.length], 1300, first);
 }
 
 /** Points hit him. `share`: how much of a bar they were. */
 export function hurt(play, share) {
   const p = clamp(share, 0, 1);
   const { face } = play.node;
-  const [x, y] = middle(face);
+  const [x, y] = play.faceSpot();
   const far = 5 + p * 16;
+  if (play.out) play.start('jelly', `m${play.kingAt}`, 460); // out there it is him who gets it, not his picture
   move(face, [
     { transform: 'none' },
     { transform: `translate(${-far}px, ${far * 0.3}px) rotate(${-10 - p * 22}deg) scale(${1 - p * 0.18}, ${1 + p * 0.1})`, offset: 0.2 },
@@ -70,7 +76,7 @@ export function broke(play, e) {
   play.later(480, () => sound.rage());
   // A champion says what is next.
   const { shout } = foe.phases[e.bar];
-  if (shout) { play.later(700, () => play.talk(shout, 1900)); play.spoke.add(e.bar); }
+  if (shout) play.later(700, () => play.talk(shout, 1900));
   arena.cue('champBan');
   temper(play, e.bar);
 }

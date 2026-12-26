@@ -251,6 +251,7 @@ export const endsOf = (way, line) => { const all = spansOf(way, line); return [a
 /** Ways to turn a board. Not all of them put every square of a map on a square again. */
 const TURNS = {
   quarter: (r, c, h) => [c, h - 1 - r],
+  back: (r, c, h, w) => [w - 1 - c, r], // a quarter the other way
   half: (r, c, h, w) => [h - 1 - r, w - 1 - c],
   flip: (r, c, h, w) => [r, w - 1 - c],
 };

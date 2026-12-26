@@ -481,12 +481,14 @@ export const sayTime = (lines, per, hold) => lines.reduce((t, line, k) => t + li
 export function say(play, line, ms = 1300) {
   const { row } = him(play);
   hush(play);
-  const box = $('.what', play.node.who).getBoundingClientRect();
+  const { who, name, combo } = play.node;
+  const [box, left] = [who.getBoundingClientRect(), name.getBoundingClientRect().left];
+  const wide = combo.getBoundingClientRect().left - left - 8; // the combo stays where it is
   if (!box.width) return;
   const per = calm() ? 0 : 44;
-  const px = fitText(line, box.width - 4, box.height + 8, 2.6, 1.2);
-  play.node.who.classList.add('typing');
-  row.place(box.left + 3, box.top + box.height / 2, px, box.width - 4, 'left').type(line, per).wait(ms).fade(200);
+  const px = fitText(line, wide, box.height + 6, 2.6, 1.2);
+  who.classList.add('typing');
+  row.place(left + 2, box.top + box.height / 2, px, wide, 'left').type(line, per).wait(ms).fade(200);
   play.talking = setTimeout(() => hush(play), line.length * per + ms + 220);
 }
 export function hush(play) {
@@ -535,7 +537,7 @@ export function dress(play) {
   if (who) $('img', face).src = `img/bosses/${who.id}.webp`;
   name.textContent = who ? who.name : his ? G.FIGHTS[HE].name : '';
   name.classList.toggle('long', name.textContent.length > 13);
-  face.style.opacity = guest === '' ? 0 : '';
+  face.style.opacity = guest === '' || play.out ? 0 : ''; // nobody there yet, or the King is out on the board
 }
 /** What the row says about whoever stands there. */
 export const doesOf = (play) => (play.guest ? G.FIGHTS[play.guest].phases[0].does : '');
@@ -663,8 +665,7 @@ export function comes(play) {
   shot(play, (again ? 120 : 240) + n * bulb, (fast) => {
     play.guest = '';
     dress(play);
-    play.paintDoes();
-    play.paintNext();
+    play.paintLine();
     dim(true);
     if (!guest) music.ready(HE);
     if (fast) { arena.show(null); return; }
@@ -692,7 +693,7 @@ export function comes(play) {
     play.guest = null;
     play.scene = 0;
     dress(play);
-    play.paintDoes();
+    play.paintLine();
     if (fast) return;
     const now = performance.now();
     const q = pace(play);
@@ -714,7 +715,7 @@ function taken(play, id, again) {
   const words = CUT[id] || G.FIGHTS[id].talk.hello.slice(0, 12);
   const quick = calm();
   const z = again ? 0.76 : 1; // quicker for somebody who has seen it
-  const speak = (text) => { node.talk.textContent = text; node.talk.hidden = false; node.combo.classList.add('under'); };
+  const speak = (text) => play.quote(text);
   const hold = 40;
   shot(play, quick ? 620 : again ? 460 : words.length * hold + 60, (fast) => {
     if (fast) return;
@@ -821,7 +822,7 @@ function drop(play, list) {
   const v = play.view;
   v.marks = v.marks?.filter((m) => !list.some((x) => x.i === m.i && x.way === m.way)) || null;
   if (!v.marks?.length) v.marks = null;
-  play.paintSay();
+  play.paintLine();
 }
 const groups = (all) => [...new Set(all.map((m) => m.g))].map((g) => all.filter((m) => m.g === g));
 
@@ -908,7 +909,7 @@ function brings(play, list) {
   });
 }
 /** With a White Glove his hand is on the player's side: it brings a block in color, and sets it down where it pops the most. */
-export function helps(play, { k, cells, c, crushed }) {
+export function helps(play, { k, cells, twin = [], c, crushed }) {
   const { hand } = him(play);
   const art = cellsArt(play, cells, cells.map(() => ({ c })));
   const still = calm();
@@ -931,7 +932,7 @@ export function helps(play, { k, cells, c, crushed }) {
   });
   shot(play, 170, (fast) => {
     if (crushed.length) play.crumble(crushed, fast);
-    for (const i of cells) { play.view.board[i] = { c }; if (!fast) play.start('drop', i, 380); }
+    for (const i of [...cells, ...twin]) { play.view.board[i] = { c }; if (!fast) play.start('drop', i, 380); }
     play.from = { c: cells.reduce((s, i) => s + G.colOf(i) + 0.5, 0) / cells.length, r: cells.reduce((s, i) => s + G.rowOf(i) + 0.5, 0) / cells.length, color: c };
     if (fast) return;
     if (at) letsGo(play, hand, pace(play));
@@ -1105,23 +1106,23 @@ export const live = (play, now) => now < (play.until || 0) || play.fists?.length
 
 /** What the player is told about each of his moves, the first time it comes. */
 export const HINTS = {
-  play: 'His own block lands in the red frame after this tray. Cover one square of it and he can’t!',
-  lift: 'He wants to move your block along the arrow. Pop it, or fill its new place, and he can’t!',
-  print: 'After this tray his hand leaves a print there. It hides the squares under it for 2 trays.',
-  slam: 'After this tray he slams that side, and everything slides away from it!',
-  held: 'He holds a block of your tray. Place another one first, and he lets go.',
-  held2: 'He holds two blocks of your tray. Place another one first, and he lets one go.',
-  rew: 'He records this tray, and then your blocks go back. Pop a line, and he can’t!',
-  take: 'He wants your crown on the board, in the red frame. Cover that square and he can’t!',
-  bin: 'After this tray he throws your <b>Swap</b> away. Use a swap now, and he can’t!',
-  p2: 'Player 2 puts a dark block in the red frame. Each of its squares takes 10% off a pop. Cover one!',
-  trade: 'He trades the red block for a worse one as soon as you place another. Place the red one first!',
+  play: 'His block lands there after this tray. Cover one square of it to stop it!',
+  lift: 'He moves that block of yours. Pop it, or fill its new place!',
+  print: 'His hand leaves a print there. It hides those squares for 2 trays.',
+  slam: 'He slams that side after this tray. Everything slides away from it!',
+  held: 'He holds a block of yours. Place another one, and he lets go.',
+  held2: 'He holds two of your blocks. Place the other one, and he lets one go.',
+  rew: 'He records this tray, and takes it back. Pop a line to stop him!',
+  take: 'He puts your crown on the board, there. Cover that square to stop him!',
+  bin: 'He throws your <b>Swap</b> away after this tray. Use a swap to stop him!',
+  p2: 'Player 2’s dark block lands there. Its squares take 10% off a pop. Cover one!',
+  trade: 'He trades the shaking block for a worse one. Place it first!',
 };
-/** The red line under the board, for what only he does: what comes, and what stops it. */
+/** The line beside him, for what only he does: what comes, and what stops it. */
 export const WARN = {
   rew: 'He rewinds this tray: pop a line!',
   bin: 'He wants your Swap: use one now!',
-  trade: 'He wants the red block: use it first!',
+  trade: 'He wants that block: use it first!',
 };
 /** What he was up to is off: the tape has stopped, or he lets go of the Swap button. */
 export function foiled(play, k) {
@@ -1231,8 +1232,7 @@ export const ON = {
     shot(play, 620, (fast) => {
       const { view: v } = play;
       v.marks = v.moves = null;
-      play.paintSay();
-      play.paintNext();
+      play.paintLine();
       if (fast) return;
       const q = pace(play);
       const s = handSize(play) * 1.15;
@@ -1287,7 +1287,7 @@ export const ON = {
       const had = cells.map((i) => board[i]);
       settle(play, 'rew');
       for (const i of cells) board[i] = null;
-      play.paintSay();
+      play.paintLine();
       if (fast) return;
       const q = pace(play);
       if (at) hand.set({ press: true }).to({ sq: 0.12 }, 80 / q, 'out').to({ sq: 0 }, 160 / q, 'out').to({ press: false }, 700 / q);
@@ -1339,7 +1339,7 @@ export const ON = {
       settle(play, 'bin');
       play.view.binned = true;
       play.paintBin();
-      play.paintSay();
+      play.paintLine();
       if (fast) return;
       once(play, 'bin', 'no swaps this time.');
       sound.swat();
@@ -1396,7 +1396,7 @@ export const ON = {
     shot(play, still ? 200 : 140, (fast) => {
       play.view.tray[slot] = piece;
       play.view.born[slot] = fast || a ? 0 : performance.now();
-      play.paintSay();
+      play.paintLine();
       if (fast) return;
       if (a) letsGo(play, hand, pace(play));
       sound.place(3);
@@ -1427,8 +1427,7 @@ export const ON = {
       Object.assign(play.view, { who: lent, fog: null, marks: null, moves: null, frozen: { rows: [], cols: [] } });
       play.remap(G.MAP[on]);
       dress(play);
-      play.paintDoes();
-      play.paintNext();
+      play.paintLine();
       setting(play);
       if (fast) return;
       play.fx.flash(0.45, '#c8cde0');
@@ -1446,7 +1445,7 @@ export const ON = {
       const { fx } = play;
       Object.assign(play.view, { marks: null, moves: null, bar: play.foe.phases.length, left: 0 });
       play.paintBars();
-      play.paintSay();
+      play.paintLine();
       music.sink(); // as if it were over
       if (fast) return;
       const q = pace(play);
@@ -1510,8 +1509,7 @@ export const ON = {
     shot(play, 0, (fast) => {
       Object.assign(play.view, { left, marks: null, moves: null });
       play.paintBars();
-      play.paintSay();
-      play.paintNext();
+      play.paintLine();
       play.scene = performance.now() + 60000;
       if (!fast) handsOff(true);
     });
@@ -1672,7 +1670,7 @@ function closeFake() {
 }
 
 /** In his own game he knocks off everything but the board, the blocks, the bars, the hearts and the way out. */
-const BREAKS = ['#shelf', '.top .knob', '#next', '#bin'];
+const BREAKS = ['#shelf', '.top .knob', '#bin'];
 function breakHud(play) {
   const { hand } = him(play);
   const parts = BREAKS.map((q) => $(q, play.root));
@@ -1802,8 +1800,7 @@ export function undone(play, e) {
     play.root.classList.remove('danger', 'angry');
     play.paintHearts();
     play.paintBars();
-    play.paintSay();
-    play.paintNext();
+    play.paintLine();
     music.cut();
     if (fast) return;
     play.scene = performance.now() + 2800;

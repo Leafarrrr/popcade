@@ -11,8 +11,9 @@
   --text: ui-rounded, "SF Pro Rounded", "Segoe UI", system-ui, sans-serif;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
-  /* The parts around the board, on a tall phone */
+  /* The parts around the board, on a tall phone. A boss is as tall as the row with his name and his bars together */
   --gap: 8px; --head: 48px; --who: 64px; --bar: 30px; --shelf: 46px; --say: 40px; --rack: 128px; --foot: 46px;
+  --face: min(108px, calc(var(--who) + var(--gap) * 2 + var(--bar) + 3px));
 }
 body {
   background: var(--s3); color: #fff;
@@ -57,40 +58,70 @@ img { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 #hearts .lost .shine, #hearts .lost .full { opacity: 0; }
 .danger #hearts svg:not(.lost) { animation: beat .8s ease-in-out infinite; }
 @keyframes beat { 0%, 60%, 100% { transform: none; } 15% { transform: scale(1.17); } 30% { transform: scale(.96); } 42% { transform: scale(1.09); } }
-#who { flex: none; position: relative; display: flex; align-items: center; gap: 10px; height: var(--who); }
-#face { flex: none; width: var(--who); height: var(--who); display: none; }
+/* Who it is, and big. And beside him all the words there are in a fight: his name, and one line */
+#who { flex: none; position: relative; display: flex; align-items: center; height: var(--who); }
+#face { position: absolute; left: -3px; top: -3px; z-index: 1; width: var(--face); height: var(--face); display: none; }
 .foe #face { display: grid; place-items: center; }
-#face img { display: block; width: 104%; height: 104%; object-fit: contain; filter: drop-shadow(0 3px 0 rgba(10, 14, 60, .5)); animation: idle 1.5s ease-in-out infinite alternate; }
-@keyframes idle { from { transform: translateY(2px) rotate(-2deg) scale(1, .98); } to { transform: translateY(-3px) rotate(2.5deg) scale(1, 1.02); } }
-.angry #face img { animation-duration: .42s; filter: drop-shadow(0 3px 0 rgba(10, 14, 60, .5)) drop-shadow(0 0 7px #ff3b1e); }
-#who .what { flex: 1; min-width: 0; padding-left: 3px; }
-#who .what b { display: block; font-size: min(21px, 5.4vw); line-height: 1; white-space: nowrap; }
-#who .what b.long { font-size: min(19.5px, 5vw); }
-#who .what small { white-space: pre-line; text-wrap: balance; display: block; margin-top: 6px; font-size: 14px; line-height: 1.15; text-shadow: 0 1px 1px rgba(10, 14, 60, .45); }
-#who .what small.fresh { animation: fresh 1.3s ease-out; }
-/* On a champion's bright stage the words get the thick dark edge the numbers have */
-body[data-arena] #who .what b { -webkit-text-stroke: 4.5px var(--ink); paint-order: stroke fill; }
-body[data-arena] #who .what small { -webkit-text-stroke: 3.5px var(--ink); paint-order: stroke fill; text-shadow: none; }
-@keyframes fresh { 0% { transform: scale(1); color: #fff; } 15% { transform: scale(1.12); color: #ffe14a; } 60% { transform: scale(1.04); color: #ffe14a; } 100% { transform: none; } }
-#combo { flex: none; display: grid; justify-items: end; gap: 6px; padding-right: 3px; transition: opacity .25s; }
-#combo > span:first-child { font: 400 26px/1 var(--display); color: #ffe14a; white-space: nowrap; -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; }
-#combo small { margin-right: 5px; font: 400 17px/1 var(--display); color: #fff; }
+#face img { display: block; width: 102%; height: 102%; object-fit: contain; filter: drop-shadow(0 4px 0 rgba(10, 14, 60, .5)); transform-origin: 50% 92%; animation: idle 1.5s ease-in-out infinite alternate; }
+@keyframes idle { from { transform: translateY(1px) rotate(-2deg) scale(1.01, .97); } to { transform: translateY(-2px) rotate(2.5deg) scale(.99, 1.02); } }
+.angry #face img { animation-duration: .42s; filter: drop-shadow(0 4px 0 rgba(10, 14, 60, .5)) drop-shadow(0 0 7px #ff3b1e); }
+/* Knocked out: he sways, and stars go round his head, half of the time behind it */
+#face.dazed img { filter: drop-shadow(0 4px 0 rgba(10, 14, 60, .5)); animation: p-woozy .85s ease-in-out infinite alternate; }
+@keyframes p-woozy { from { transform: rotate(-10deg) translateX(-2px); } to { transform: rotate(10deg) translateX(2px); } }
+.seeing { --r: calc(var(--face) * .44); position: absolute; inset: 0; pointer-events: none; }
+.seeing i { position: absolute; left: 50%; top: 14%; width: calc(var(--face) * .25); translate: -50% -50%; animation: p-orbit 1.6s linear infinite; }
+.seeing i:nth-child(2) { animation-delay: -.4s; }
+.seeing i:nth-child(3) { animation-delay: -.8s; }
+.seeing i:nth-child(4) { animation-delay: -1.2s; }
+.seeing svg { display: block; width: 100%; overflow: visible; fill: #ffd23a; stroke: var(--ink); stroke-width: 4; stroke-linejoin: round; paint-order: stroke fill; }
+@keyframes p-orbit {
+  0%, 100% { transform: translate(var(--r), 0); z-index: 1; }
+  12.5% { transform: translate(calc(var(--r) * .71), calc(var(--r) * .2)) scale(1.1); }
+  25% { transform: translate(0, calc(var(--r) * .28)) scale(1.16); }
+  37.5% { transform: translate(calc(var(--r) * -.71), calc(var(--r) * .2)) scale(1.1); }
+  50% { transform: translate(calc(var(--r) * -1), 0); z-index: 1; }
+  51% { z-index: -1; }
+  62.5% { transform: translate(calc(var(--r) * -.71), calc(var(--r) * -.2)) scale(.86); }
+  75% { transform: translate(0, calc(var(--r) * -.28)) scale(.8); }
+  87.5% { transform: translate(calc(var(--r) * .71), calc(var(--r) * -.2)) scale(.86); }
+  99% { z-index: -1; }
+}
+/* What the Taxman's prize is down to */
+#face[data-prize]::after { content: attr(data-prize); position: absolute; right: -4px; bottom: 1px; padding: 3px 8px 4px 23px; border-radius: 11px; background: var(--ink) url(../img/icons/coin.webp) 4px 50% / 16px auto no-repeat; box-shadow: 0 0 0 2px #fff; font: 400 15px/1 var(--display); }
+#who .what { flex: 1; min-width: 0; padding-left: 5px; }
+#who.foe .what { padding-left: calc(var(--face) + 6px); }
+#who .what b { display: block; font-size: min(21px, 5.4vw); line-height: 1; white-space: nowrap; -webkit-text-stroke: 4.5px var(--ink); paint-order: stroke fill; }
+#who .what b.long { font-size: min(18.5px, 4.8vw); }
+/* The line: white while nothing presses, yellow when something comes after this tray, green when it can't do anything any more */
+#does { display: block; margin-top: 7px; padding-right: 48px; font: 400 17px/1.08 var(--display); color: #fff; text-wrap: balance; -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; transform-origin: 0 50%; }
+#does.soon, #does.out { color: #ffe14a; }
+#does.safe { color: #9dff8a; }
+#does:is(.soon, .safe, .out, .says, .new) { animation: p-line .34s var(--bounce); }
+#does.out { animation: p-line .34s var(--bounce), blink .42s .34s steps(1) infinite; }
+@keyframes p-line { from { transform: scale(.86); opacity: .2; } }
+@keyframes blink { 50% { color: #fff; } }
+/* A hint, over all of it */
+#tip { position: absolute; left: 0; right: 0; top: 50%; z-index: 3; display: grid; place-items: center; min-height: calc(100% + 2px); padding: 5px 13px 6px; border-radius: 15px; background: #fff; color: var(--ink); text-align: center; box-shadow: 0 0 0 3px var(--ink), 0 4px 0 3px rgba(20, 24, 74, .4); translate: 0 -50%; animation: p-rise .3s var(--bounce); }
+#tip[hidden] { display: none; }
+.foe #tip { left: calc(var(--face) + 5px); }
+#tip span { font: 800 15px/1.17 var(--text); text-wrap: balance; }
+#tip .link { margin-left: 2px; padding: 5px 4px; font: inherit; color: #d81c3c; text-decoration: underline; }
+#combo { position: absolute; right: 4px; top: 0; bottom: 0; display: grid; align-content: center; justify-items: end; gap: 7px; transition: opacity .25s; }
+#combo > span:first-child { font: 400 24px/1 var(--display); color: #ffe14a; white-space: nowrap; -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; }
+#combo small { margin-right: 5px; font: 400 16px/1 var(--display); color: #fff; }
 #combo b { display: inline-block; }
 #combo.none { opacity: .55; }
-#combo.under { opacity: 0; transition-duration: .08s; }
 #combo.none b { color: #fff; }
 /* A Double Up or a Midas Touch waits for the next pop */
-#combo[data-next="x2"]::before, #combo[data-next="coins"]::before { content: "Next: double"; white-space: nowrap; position: absolute; right: 0; top: -3px; padding: 3px 8px 4px; border-radius: 8px; background: #ff8d1a; font: 400 12px/1 var(--display); box-shadow: 0 0 0 2px var(--ink); animation: p-rise .3s var(--bounce), p-nudge .5s .3s ease-in-out infinite alternate; }
-#combo[data-next="coins"]::before { content: "Next: coins"; background: #ffc41c; color: var(--ink); }
-#combo[data-next="x2"], #combo[data-next="coins"] { position: relative; padding-top: 17px; }
+#combo:is([data-next="x2"], [data-next="coins"]) small { display: none; }
+#combo:is([data-next="x2"], [data-next="coins"]) > span:first-child::before { content: "Double"; display: inline-block; margin-right: 6px; padding: 3px 7px 4px; vertical-align: 3px; border-radius: 8px; background: #ff8d1a; font: 400 12px/1 var(--display); color: #fff; -webkit-text-stroke: 0; box-shadow: 0 0 0 2px var(--ink); animation: p-rise .3s var(--bounce), p-nudge .5s .3s ease-in-out infinite alternate; }
+#combo[data-next="coins"] > span:first-child::before { content: "Coins"; background: #ffc41c; color: var(--ink); }
 .lamps { display: inline-flex; gap: 5px; }
 .lamps i { width: 11px; height: 11px; border-radius: 50%; background: var(--ink); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .25); }
 .lamps i.on { background: #ffe14a; box-shadow: 0 0 7px #ffd83a, 0 0 0 2px var(--ink), inset 0 2px 1px #fff; }
-#talk { position: absolute; left: calc(var(--who) + 12px); top: 50%; z-index: 3; max-width: calc(100% - var(--who) - 18px); padding: 9px 15px 11px; border-radius: 17px; background: #fff; color: var(--ink); font: 400 18px/1.12 var(--display); quotes: none; box-shadow: 0 0 0 3px var(--ink), 0 4px 0 3px rgba(20, 24, 74, .4); transform: translateY(-50%); transform-origin: 0 60%; animation: talk .3s var(--bounce); }
-#talk::before { content: ""; position: absolute; left: -9px; top: 50%; width: 15px; height: 15px; margin-top: -6px; background: #fff; box-shadow: -3px 3px 0 0 var(--ink); transform: rotate(45deg); border-radius: 2px; }
-@keyframes talk { from { transform: translateY(-50%) scale(.3); opacity: 0; } }
 /* One bar for a level, three for a boss, five for a last fight */
 #bars { flex: none; position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; height: var(--bar); margin: 0 3px; }
+#bars.foe { margin-left: calc(var(--face) + 8px); }
 .seg { position: relative; border-radius: 12px; background: var(--ink); overflow: hidden; box-shadow: 0 0 0 3px var(--ink), 0 2px 0 3px rgba(255, 255, 255, .22); }
 .seg > i { position: absolute; inset: 0; border-radius: 10px; transform: translateX(calc(-100% + var(--full, 0) * 1%)); }
 .seg .fill { overflow: hidden; background: linear-gradient(#ff9aa8, #fb3b50 48%, #d81c3c); transition: transform .16s ease-out; }
@@ -106,34 +137,32 @@ body[data-arena] #who .what small { -webkit-text-stroke: 3.5px var(--ink); paint
 .seg.gone { opacity: .75; }
 #wrap { flex: 1; min-height: 0; position: relative; display: grid; place-items: center; }
 #board { position: relative; display: block; touch-action: none; }
+/* It leans to the side it is about to tumble to, and the glow around it does too */
+#board, #halo, #alarm { rotate: var(--lean, 0rad); scale: var(--wide, 1) var(--high, 1); }
+#wrap.swung { z-index: 4; }
 /* The fever glow, behind the board */
-#halo { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); opacity: 0; transition: opacity .3s; pointer-events: none; }
+#halo { position: absolute; left: 50%; top: 50%; translate: -50% -50%; opacity: 0; transition: opacity .3s; pointer-events: none; }
 #halo.on { animation: glow .7s ease-in-out infinite alternate; }
 #halo.rainbow { animation: glow .5s ease-in-out infinite alternate, hue 1.6s linear infinite; }
 @keyframes glow { from { opacity: .62; } to { opacity: 1; } }
 @keyframes hue { to { filter: hue-rotate(360deg); } }
 /* It is getting crowded: a red glow around the board */
-#alarm { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); opacity: 0; transition: opacity .4s; pointer-events: none; }
+#alarm { position: absolute; left: 50%; top: 50%; translate: -50% -50%; opacity: 0; transition: opacity .4s; pointer-events: none; }
 .danger #alarm { animation: alarm .8s ease-in-out infinite; }
 @keyframes alarm { 0%, 100% { opacity: .28; } 20% { opacity: .95; } }
-/* What the player should know right now: red, what lands after this tray. White, a hint */
-#say { flex: none; position: relative; z-index: 2; display: grid; place-items: center; height: var(--say); pointer-events: none; }
-#say > div { max-width: 100%; padding: 7px 16px 9px; border-radius: 15px; font: 400 min(17px, 4.4vw)/1.05 var(--display); text-align: center; box-shadow: 0 0 0 3px var(--ink), 0 3px 0 3px var(--ink); }
-#say .warn { background: linear-gradient(#ff6a78, #ee2745); animation: p-rise .3s var(--bounce), p-nudge .5s .3s ease-in-out infinite alternate; }
-#say .long { padding-inline: 11px; font-size: min(15px, 3.62vw); white-space: nowrap; }
-#say .link { pointer-events: auto; margin-left: 2px; padding: 6px 4px; font: inherit; color: #d81c3c; text-decoration: underline; }
-#say .safe { background: linear-gradient(#7eea74, #22b448); animation: p-rise .3s var(--bounce); }
-#say small { display: block; margin-top: 4px; font: 700 13px/1.15 var(--text); }
-#say .tip { background: #fff; color: var(--ink); font: 800 15px/1.2 var(--text); text-wrap: balance; animation: p-rise .3s var(--bounce), p-nudge .6s .3s ease-in-out infinite alternate; }
+/* The first steps have their words under the board, where the block to drag is */
+#say { display: none; flex: none; position: relative; z-index: 2; place-items: center; height: var(--say); pointer-events: none; }
+#say > div { max-width: 100%; border-radius: 15px; text-align: center; box-shadow: 0 0 0 3px var(--ink), 0 3px 0 3px var(--ink); }
+#say .tip { position: relative; top: -6px; background: #fff; color: var(--ink); font: 800 15px/1.2 var(--text); text-wrap: balance; animation: p-rise .3s var(--bounce); }
 #say .tip b { font-size: 1.05em; }
-#say .tip { position: relative; top: -6px; } /* rather over the board's edge than over the blocks */
 @keyframes p-rise { from { transform: translateY(12px) scale(.8); opacity: 0; } }
 @keyframes p-nudge { to { translate: 0 -4px; } }
 #rack { flex: none; position: relative; height: var(--rack); }
 #tray { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
-#notice { position: absolute; left: 0; right: 0; bottom: calc(100% + 2px); z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 13px; padding: 8px 12px 11px 16px; border-radius: 18px; background: var(--ink); box-shadow: 0 0 0 3px rgba(255, 255, 255, .9); animation: p-rise .25s var(--bounce); }
+/* Which block will it be? What to do is said below them, where the buttons are that don't matter now */
+#notice { position: absolute; left: 0; right: 0; top: calc(100% + var(--gap) - 3px); z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 13px; min-height: calc(var(--foot) + 3px); padding: 4px 9px 5px 15px; border-radius: 16px; background: var(--ink); box-shadow: 0 0 0 3px rgba(255, 255, 255, .9); animation: p-rise .25s var(--bounce); }
 /* The board is what counts: it lies over the tray instead */
-#notice.over { bottom: auto; top: 50%; translate: 0 -50%; }
+#notice.over { top: 50%; min-height: 0; padding: 8px 12px 11px 16px; border-radius: 18px; translate: 0 -50%; }
 #notice b { display: block; font-size: 18px; line-height: 1.1; }
 #notice small { font-size: 14px; line-height: 1.25; color: #d9e2ff; }
 /* Coins made in a fight are counted here for a moment */
@@ -149,10 +178,6 @@ body[data-arena] #who .what small { -webkit-text-stroke: 3.5px var(--ink); paint
 @keyframes need { from { transform: scale(1); } to { transform: scale(1.12) rotate(-2deg); } }
 #bin.off .pic { filter: none; }
 #bin.off i { background: rgba(20, 24, 74, .5); }
-#next { display: flex; align-items: center; gap: 8px; height: calc(var(--foot) - 7px); margin: 0 3px 4px; padding: 0 13px 1px 9px; border-radius: 14px; background: rgba(15, 20, 84, .62); font: 400 17px/1 var(--display); box-shadow: inset 0 2px 0 rgba(255, 255, 255, .14); white-space: nowrap; }
-#next canvas, #next img { flex: none; }
-#next img { width: 27px; height: 27px; object-fit: contain; }
-#next.soon { background: #ee2745; box-shadow: 0 0 0 3px var(--ink), inset 0 2px 0 rgba(255, 255, 255, .35); }
 /* Beside the tray: the pockets of a Juggle build, and the bonus blocks of a Streak build */
 #side { flex: 1 0 auto; display: flex; align-items: center; justify-content: center; gap: 9px; height: calc(var(--foot) - 7px); margin-bottom: 5px; }
 #side[hidden] { display: none; }
@@ -179,8 +204,6 @@ body[data-arena] #who .what small { -webkit-text-stroke: 3.5px var(--ink); paint
 .lean { gap: 6px; }
 .lean #side { gap: 7px; }
 .lean #bin > span:nth-child(2) { display: none; }
-.leaner #next { padding-inline: 7px; gap: 5px; font-size: 14px; }
-.leaner #next canvas { width: 19px !important; height: 19px !important; }
 /* Before a fight a Paint build picks its color */
 #hues { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; pointer-events: none; }
 #hues[hidden] { display: none; }
@@ -206,9 +229,9 @@ body[data-arena] #who .what small { -webkit-text-stroke: 3.5px var(--ink); paint
 .teachbar .dots i.done { background: linear-gradient(#a6f96f, #3fd04f 48%, #1cae43); }
 .teachbar button { justify-self: end; margin-right: 3px; min-height: 36px; padding-inline: .9em; }
 .teach #who .what b { font-size: min(28px, 6.7vw); }
-.teach #who .what small { font-size: 15px; }
+.teach #does { padding-right: 0; font-size: 17px; }
 .teach #combo.none { opacity: 0; }
-.teach #say { height: calc(var(--say) + var(--foot) + var(--gap)); }
+.teach #say { display: grid; height: calc(var(--say) + var(--foot) + var(--gap)); }
 .teach #say .tip { max-width: 340px; padding: 10px 18px 12px; font-size: 18px; line-height: 1.22; }
 :is(.short, .tiny) .teach #say .tip { padding: 6px 14px 8px; font-size: 15.5px; }
 /* Smaller parts around the board, so the board itself can stay as wide as the screen */
@@ -220,21 +243,22 @@ body[data-arena] #who .what small { -webkit-text-stroke: 3.5px var(--ink); paint
 :is(.short, .tiny) .level small { margin-bottom: 1px; font-size: 9px; }
 :is(.short, .tiny) .candy.knob { width: 38px; height: 38px; font-size: 20px; }
 .tiny .candy.knob { width: 34px; height: 34px; font-size: 18px; }
-:is(.short, .tiny) #who .what :is(b, b.long) { font-size: 18px; }
-:is(.short, .tiny) #who .what small { margin-top: 2px; font-size: 12.5px; line-height: 1.08; }
+:is(.short, .tiny) #who .what :is(b, b.long) { font-size: 17px; }
+:is(.short, .tiny) #does { margin-top: 5px; font-size: 16px; }
 .tiny #who .what :is(b, b.long) { font-size: 15.5px; }
-.tiny #who .what small { margin-top: 1px; font-size: 11px; line-height: 1.04; }
-:is(.short, .tiny) #combo { gap: 4px; }
-:is(.short, .tiny) #combo > span:first-child { font-size: 22px; }
-:is(.short, .tiny) #combo small { font-size: 15px; }
+.tiny #does { margin-top: 4px; font-size: 15px; }
+:is(.short, .tiny) #tip { padding: 3px 11px 4px; border-radius: 13px; }
+:is(.short, .tiny) #tip span { font-size: 14px; }
+:is(.short, .tiny) #combo { gap: 5px; }
+:is(.short, .tiny) #combo > span:first-child { font-size: 21px; }
+:is(.short, .tiny) #combo small { font-size: 14px; }
 :is(.short, .tiny) .lamps i { width: 9px; height: 9px; }
 :is(.short, .tiny) .seg span { font-size: 15px; }
-:is(.short, .tiny) #say > div { padding: 5px 13px 7px; font-size: min(15px, 4.4vw); }
-:is(.short, .tiny) #say > .long { padding-inline: 10px; font-size: min(15px, 3.62vw); }
-:is(.short, .tiny) #say .tip { font-size: 13.5px; }
-:is(.short, .tiny) #say small { margin-top: 2px; font-size: 13px; }
-:is(.short, .tiny) #bin, :is(.short, .tiny) #next { font-size: 16px; }
-:is(.short, .tiny) #talk { font-size: 16px; padding: 7px 13px 9px; }
+:is(.short, .tiny) #bin { font-size: 16px; }
+:is(.short, .tiny) #notice:not(.over) { gap: 9px; padding: 2px 6px 3px 13px; border-radius: 14px; }
+:is(.short, .tiny) #notice:not(.over) b { font-size: 15px; }
+:is(.short, .tiny) #notice:not(.over) small { font-size: 12.5px; line-height: 1.1; }
+:is(.short, .tiny) #notice:not(.over) .candy { min-height: 32px; font-size: 15px; }
 
 /* ---------------------------------------------------------------- sheets: a panel with a sign on top */
 
@@ -307,7 +331,7 @@ body[data-arena] #who .what small { -webkit-text-stroke: 3.5px var(--ink); paint
 #who.typing .what { visibility: hidden; } /* he types in its place (demo.js) */
 /* An old screen with nothing on it: he has no picture */
 .tube { position: relative; display: block; flex: none; width: 58px; aspect-ratio: 1; overflow: hidden; border-radius: 27%; background: #191c2e; box-shadow: 0 0 0 3px #a3abc4, 0 0 0 6px var(--ink), 0 4px 0 6px rgba(20, 24, 74, .45); }
-#face .tube { width: calc(var(--who) - 14px); }
+#face .tube { width: calc(var(--face) - 17px); }
 #cover:is(.deal, .won, .ready) .tube.hero { width: min(32vw, 140px); height: auto; margin: 6px 0 8px; filter: none; }
 .tube canvas { position: absolute; }
 .tube .snow { left: 0; top: 0; width: 600%; height: 100%; opacity: .34; image-rendering: pixelated; animation: snow .4s steps(6) infinite; }
@@ -334,10 +358,13 @@ body[data-arena] #who .what small { -webkit-text-stroke: 3.5px var(--ink); paint
 @media (max-width: 350px) {
   #combo > span:first-child { font-size: 21px; }
   #combo small { display: none; }
+  .teach #does { padding-right: 56px; font-size: 13px; }
+  #combo[data-next="x2"] > span:first-child::before { content: "×2"; margin-right: 4px; padding-inline: 5px; }
 }
 /* Less motion */
 @media (prefers-reduced-motion: reduce) {
-  #sky .spin, #sky .drift, #cover:is(.deal, .won, .ready) .rays, #face img, .tube .snow, .tube .mark, #say .warn, #say .tip, #bin.need, #halo.on, .danger #hearts svg { animation: none !important; }
+  #sky .spin, #sky .drift, #cover:is(.deal, .won, .ready) .rays, #face img, .tube .snow, .tube .mark, #does.out, #bin.need, #halo.on, .danger #hearts svg { animation: none !important; }
   #halo.on { opacity: .85; }
+  .seeing i { animation-play-state: paused; }
   .danger #alarm { animation: none; opacity: .7; }
 }

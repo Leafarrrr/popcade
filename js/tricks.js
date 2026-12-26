@@ -1,17 +1,17 @@
-// How an attack arrives: each boss brings it his own way. And what the tricks do that move the whole board, or take a
-// block of the tray.
+// How an attack arrives: a boss brings it himself, each his own way, and on a level it falls out of the sky. And what the
+// tricks do that move the whole board, walk over it, or take a block of the tray.
 //
 // A show for marks is planned first and played later: `show(play, list)` returns how long it takes, and what to do when
 // it starts. Whatever is on its way, `arrive` puts it on the screen's board at the end, also when the show is skipped.
 import * as G from './rules.js';
 import * as arena from './arena.js';
-import { FONT, INK, drawn, paintOf, paintProp, picture, prop, square } from './art.js';
+import { FONT, INK, paintOf, paintProp, picture, prop, square } from './art.js';
 import * as D from './demo.js';
 import { calm, clamp, out, rnd, spring, tempo } from './fx.js';
-import { gumArt, markArt, pusher, teeth, whatOf } from './marks.js';
+import { artOf, drawGuard, drawKing, gumArt, pusher, teeth } from './marks.js';
 import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
-import { bump, fmt, middle, move } from './ui.js';
+import { bump, fmt, middle, move, plural } from './ui.js';
 
 const TAU = Math.PI * 2;
 export const groupsOf = (all) => [...new Set(all.map((m) => m.g))].map((g) => all.filter((m) => m.g === g));
@@ -23,13 +23,6 @@ function shade(g, x, y, s, k) {
   g.fillStyle = INK;
   g.beginPath(); g.ellipse(x, y + s * 0.06, s * (0.16 + 0.36 * k), s * (0.1 + 0.28 * k), 0, 0, 7); g.fill();
   g.globalAlpha = 1;
-}
-/** What is in the air, `s` canvas pixels wide: a square, a drop, a chip, a blob of gum. */
-function flying(play, m, s) {
-  if (m.way === 'gum') return gumArt(play.gum, s);
-  const what = whatOf(play, m);
-  if (typeof what !== 'string') return square(what, s);
-  return drawn(`icon|${what}|${what === 'paw' && prop('paw') ? 1 : 0}`, s, s, (g) => { const a = markArt(what, false, s); const off = (a.width - s) / 2; g.beginPath(); g.rect(s * 0.17, s * 0.13, s * 0.66, s * 0.74); g.clip(); g.drawImage(a, -off, -off); });
 }
 /** A body that moves with what it does, and as fast. */
 const swing = (node, frames, opts) => move(node, frames, { ...opts, duration: opts.duration / tempo.q });
@@ -55,13 +48,20 @@ export function arrive(play, m, fast) {
     else if (m.way === 'bite') v.board[m.i] = null;
     else if (m.way === 'lift') { v.board[m.i] = null; v.board[m.to] = was; }
     else if (m.way === 'nap' || m.way === 'stretch') v.board[m.i] = { ...play.stoneAt({}), s: 'cat', w: play.fight.link };
+    else if (m.d) v.board[m.i] = { c: -1, k: 'guard', d: m.d };
     else if (m.c != null) v.board[m.i] = { c: m.c };
     else if (m.way !== 'drip') v.board[m.i] = play.stoneAt(m);
   }
-  play.paintSay();
+  play.paintLine();
   if (fast) return;
   const [x, y] = play.spot(m.i);
   if (m.open) {
+    if (m.d) {
+      play.start('drop', `m${m.i}`, 320);
+      fx.stars(x, y + css * 0.45, 3, { power: 0.7, size: 12, colors: ['#eef1f8', '#c9d0e0', '#fff'], spread: css * 0.3 });
+      if (!m.quiet) { sound.stomp(); play.punch(3); buzz.go([14, 20, 14]); }
+      return;
+    }
     if (m.way === 'gum') {
       play.start('jelly', m.i, 520);
       fx.stars(x, y, 4, { power: 0.8, size: 12, colors: play.gum === 'kiss' ? ['#ff8fb8', '#fff'] : ['#ffa3dc', '#fff'], spread: css * 0.3 });
@@ -70,7 +70,7 @@ export function arrive(play, m, fast) {
     }
     if (m.way === 'grab') {
       play.start('jelly', m.i, 460);
-      fx.orb(x, y, ...middle(play.node.face), { color: paintOf(was?.c).lite, size: 22, life: 0.42 });
+      fx.orb(x, y, ...play.faceSpot(), { color: paintOf(was?.c).lite, size: 22, life: 0.42 });
       fx.cubes(x, y, css * 0.7, was?.c ?? 3, 3, 0.7);
       sound.square(m.k || 0); buzz.go(10);
       return;
@@ -111,28 +111,26 @@ export function arrive(play, m, fast) {
 /** It bounces off the block that lay on its mark. */
 function bounce(play, m, x, y) {
   const s = play.css;
-  if (m.way === 'stomp' || m.way === 'nap') return;
+  if (m.way === 'nap') return;
   const side = x < innerWidth / 2 ? -1 : 1;
   const [vx, vy, spin] = [rnd(90, 210) * side, rnd(-430, -340), rnd(7, 11) * side];
-  const guards = play.actor.id === 'king';
-  const art = guards ? null : flying(play, m, s * play.fx.dpr);
+  const art = m.d ? null : artOf(play, m, s * play.fx.dpr);
   play.fx.add({
     life: 0.85,
     draw(g, t, p) {
       g.globalAlpha = p > 0.75 ? (1 - p) * 4 : 1;
       g.translate(x + vx * t, y + vy * t + 900 * t * t);
       g.rotate(spin * t);
-      if (guards) guard(g, 0, 0, s * 0.95, 0); else g.drawImage(art, -s * 0.42, -s * 0.42, s * 0.84, s * 0.84);
+      if (m.d) drawGuard(g, 0, s * 0.62, s, m.d, { air: true }); else g.drawImage(art, -s * 0.42, -s * 0.42, s * 0.84, s * 0.84);
     },
   }, true);
 }
 
 // ================================================================ how things arrive
 
-/** Out of the sky, one after another. What belongs together comes down together. Paper and confetti take their time. */
+/** Out of the sky, one after another. What belongs together comes down together. */
 export function fall(play, all) {
-  const light = (m) => m.way === 'dust' || !!m.bill;
-  const T = play.actor.id === 'speedy' ? 300 : all.some(light) ? 620 : 400;
+  const T = 400;
   const groups = groupsOf(all).sort((a, b) => mean(a.map((m) => G.colOf(m.i))) - mean(b.map((m) => G.colOf(m.i))));
   const GAP = groups.length > 6 ? 55 : groups.length > 4 ? 75 : 100;
   groups.forEach((list, k) => { for (const m of list) m.k = k; });
@@ -143,21 +141,14 @@ export function fall(play, all) {
       const s = play.css;
       for (const m of all) {
         const [x, y] = play.spot(m.i);
-        const art = flying(play, m, s * play.fx.dpr);
-        const turn = m.way === 'drip' && play.actor.id !== 'bandit' ? 0 : rnd(1.4, 2.6) * (m.k % 2 ? 1 : -1);
-        const flutter = light(m);
-        const phase = rnd(0, TAU);
+        const art = artOf(play, m, s * play.fx.dpr);
+        const turn = rnd(1.4, 2.6) * (m.k % 2 ? 1 : -1);
         play.fly({
           wait: at + m.k * GAP, life: T / 1000, front: true,
           draw(g, t, p) {
-            const q = flutter ? 0.8 * p + 0.2 * p * p : p * p;
+            const q = p * p;
             shade(g, x, y, s, q);
-            const [cy, k] = [-s + (y + s) * q, flutter ? 1.25 - 0.25 * q : 1.7 - 0.7 * q];
-            if (flutter) {
-              g.translate(x + Math.sin(t * 9 + phase) * s * 0.7 * (1 - p), cy); g.rotate(Math.cos(t * 9 + phase) * 0.6 * (1 - p)); g.scale(k * (0.55 + 0.45 * Math.abs(Math.cos(t * 7 * (1 - p)))), k);
-              g.drawImage(art, -s / 2, -s / 2, s, s);
-              return;
-            }
+            const [cy, k] = [-s + (y + s) * q, 1.7 - 0.7 * q];
             // The air rushing past it
             g.strokeStyle = '#fff'; g.lineCap = 'round';
             for (const [dx, len, w] of [[-0.3, 1.5, 3], [0.05, 2.3, 4], [0.34, 1.2, 3]]) {
@@ -183,12 +174,12 @@ function toss(play, all) {
     ms: WIND + T + (groups.length - 1) * GAP,
     go(start) {
       const s = play.css;
-      const { fx, node } = play;
-      const [x0, y0] = middle(node.face);
+      const { fx } = play;
+      const [x0, y0] = play.faceSpot();
       groups.forEach((list, n) => {
         const at = start + n * GAP;
         const spots = list.map((m) => play.spot(m.i));
-        const arts = list.map((m) => flying(play, m, s * fx.dpr));
+        const arts = list.map((m) => artOf(play, m, s * fx.dpr));
         const [cx, cy] = [mean(spots.map((p) => p[0])), mean(spots.map((p) => p[1]))];
         play.later(at, () => throws(play, WIND * 2.2));
         play.later(at + WIND, () => { if (play.actor.id === 'mochi') sound.meow(); sound.throw(); });
@@ -205,15 +196,17 @@ function toss(play, all) {
           },
         });
         list.forEach((m, k) => { m.k = k; m.quiet = true; play.must(at + WIND + T, () => arrive(play, m, false)); });
-        if (list.some((m) => m.open)) play.later(at + WIND + T, () => { sound.thud(); sound.stone(1); fx.ring(cx, cy, s * 0.6, s * 2.3, { color: '#dfe5f2', width: 11 }); play.punch(6); buzz.go([20, 14, 30]); });
+        if (list.some((m) => m.open)) play.later(at + WIND + T, () => { const big = Math.min(1, list.length / 4); sound.thud(); sound.stone(1); fx.ring(cx, cy, s * 0.6, s * (1.3 + big), { color: '#dfe5f2', width: 11 }); play.punch(6 * big); buzz.go([20, 14, 30]); });
       });
     },
   };
 }
 
-/** Thrown one by one from his hands, in a high arc: gum, kisses, paint, gold, sugar, candy. */
+/** Thrown one after another from his hands, in a high arc. Paper flutters down like leaves. Who has two heads throws with both at once. */
 function lob(play, all) {
-  const [WIND, T] = [150, 430];
+  const leaf = (m) => m.way === 'dust' || !!m.bill;
+  const quick = play.actor.id === 'speedy';
+  const [WIND, T] = [quick ? 90 : 150, quick ? 290 : all.some(leaf) ? 680 : 430];
   const groups = groupsOf(all);
   const GAP = groups.length > 6 ? 60 : 85;
   groups.forEach((list, k) => { for (const m of list) m.k = k; });
@@ -221,7 +214,8 @@ function lob(play, all) {
     ms: WIND + T + (groups.length - 1) * GAP,
     go(at) {
       const s = play.css;
-      const [x0, y0] = middle(play.node.face);
+      const [fx0, y0] = play.faceSpot();
+      const [mx] = play.center();
       throws(play, Math.max(420, WIND + groups.length * GAP + 160));
       if (play.gum === 'kiss' && all[0].way === 'gum') play.later(at, () => sound.pick());
       groups.forEach((list, n) => {
@@ -229,17 +223,26 @@ function lob(play, all) {
         play.later(start, () => sound.throw());
         for (const m of list) {
           const [x, y] = play.spot(m.i);
-          const art = flying(play, m, s * play.fx.dpr);
+          const x0 = m.way === 'mirror' ? fx0 + play.node.face.offsetWidth * (x < mx ? -0.24 : 0.24) : fx0;
+          const art = artOf(play, m, s * play.fx.dpr);
           const high = 40 + s + Math.abs(x - x0) * 0.12;
-          const turn = m.way === 'gum' ? 0.4 : TAU * (x > x0 ? 1 : -1);
+          const turn = m.way === 'gum' ? 0.4 : m.way === 'drip' && play.actor.id !== 'bandit' ? 0 : TAU * (x > x0 ? 1 : -1);
+          const phase = rnd(0, TAU);
+          const flat = leaf(m);
           play.fly({
             wait: start, life: T / 1000, front: true,
             draw(g, t, p) {
-              const [cx, cy] = [x0 + (x - x0) * p, y0 + (y - y0) * (0.4 * p + 0.6 * p * p) - Math.sin(Math.PI * p) * high];
               shade(g, x, y, s, p * p);
               const wob = m.way === 'gum' ? 0.16 * Math.sin(t * 40) : 0;
-              const k = 0.4 + 0.6 * out(clamp(p * 2, 0, 1)) + 0.45 * Math.sin(Math.PI * p);
-              g.translate(cx, cy); g.rotate(turn * (1 - p)); g.scale(k * (1 + wob), k * (1 - wob));
+              const k = 0.4 + 0.6 * out(clamp(p * 2, 0, 1)) + (flat ? 0.2 : 0.45) * Math.sin(Math.PI * p);
+              if (flat) {
+                const swing = 1 - p;
+                g.translate(x0 + (x - x0) * out(clamp(p * 1.5, 0, 1)) + Math.sin(t * 9 + phase) * s * 0.6 * swing, y0 + (y - y0) * p * p - Math.sin(Math.PI * p ** 0.6) * high);
+                g.rotate(Math.cos(t * 9 + phase) * 0.6 * swing); g.scale(k * (0.5 + 0.5 * Math.abs(Math.cos(t * 7 * swing))), k);
+              } else {
+                g.translate(x0 + (x - x0) * p, y0 + (y - y0) * (0.4 * p + 0.6 * p * p) - Math.sin(Math.PI * p) * high);
+                g.rotate(turn * (1 - p)); g.scale(k * (1 + wob), k * (1 - wob));
+              }
               g.drawImage(art, -s / 2, -s / 2, s, s);
             },
           });
@@ -309,7 +312,7 @@ function crane(play, all) {
         const at = start + n * GAP;
         const spots = list.map((m) => play.spot(m.i));
         const [cx, cy] = [mean(spots.map((p) => p[0])), mean(spots.map((p) => p[1]))];
-        const arts = list.map((m) => flying(play, m, s * play.fx.dpr));
+        const arts = list.map((m) => artOf(play, m, s * play.fx.dpr));
         play.later(at, () => sound.crane());
         play.fly({
           wait: at, life: (T + 420) / 1000, front: true,
@@ -354,7 +357,7 @@ function slideIn(play, all) {
       for (const { m, side, wait, ms } of runners) {
         const [x, y] = play.spot(m.i);
         const from = side > 0 ? -s : innerWidth + s;
-        const art = flying(play, m, s * play.fx.dpr);
+        const art = artOf(play, m, s * play.fx.dpr);
         play.fly({
           wait: at + wait, life: ms / 1000, front: true,
           draw(g, t, p) {
@@ -523,180 +526,87 @@ function stretch(play, all) {
 
 // ---- the King
 
-/** A royal guard on his feet at (x, y), `s` tall. `step` counts his steps; `side` 1 or -1 lets him run that way. */
-function guard(g, x, y, s, step, side = 0) {
-  const img = prop(side ? 'march' : 'guard') || prop('guard');
-  g.save();
-  g.translate(x, y);
-  g.globalAlpha *= 0.28; g.fillStyle = INK;
-  g.beginPath(); g.ellipse(0, s * 0.42, s * 0.3, s * 0.08, 0, 0, 7); g.fill();
-  g.globalAlpha /= 0.28;
-  g.translate(0, -Math.abs(Math.sin(step * Math.PI)) * s * 0.16);
-  g.rotate(Math.sin(step * Math.PI) * 0.09);
-  if (side < 0) g.scale(-1, 1);
-  if (img) { const h = s * 1.12; const w = (h * img.naturalWidth) / img.naturalHeight; g.drawImage(img, -w * 0.45, s * 0.46 - h, w, h); } else { g.fillStyle = '#fb3b50'; g.beginPath(); g.roundRect(-s * 0.25, -s * 0.4, s * 0.5, s * 0.8, s * 0.2); g.fill(); }
-  g.restore();
-}
-
-/** The King's guards: down a column, along a row, or out of the sky by parachute. */
-function march(play, all) {
-  // Work out when each of them arrives, before anything moves: the step has to know how long it takes.
-  const walkers = [];
-  groupsOf(all).forEach((list, n) => {
-    const { way } = list[0];
-    const start = n * 170;
-    if (way === 'col') {
-      list.sort((a, b) => G.rowOf(b.i) - G.rowOf(a.i)).forEach((m, k) => walkers.push({ m, way, wait: start + k * 140, ms: (G.rowOf(m.i) + 1.4) * 74 }));
-    } else if (way === 'row') {
-      const side = sideOf(play, list);
-      const far = (m) => (side > 0 ? G.colOf(m.i) : play.map.w - 1 - G.colOf(m.i));
-      list.sort((a, b) => far(b) - far(a)).forEach((m, k) => walkers.push({ m, way, side, wait: start + k * 140, ms: (far(m) + 1.6) * 74 }));
-    } else list.sort((a, b) => G.rowOf(b.i) - G.rowOf(a.i) || a.i - b.i).forEach((m, k) => walkers.push({ m, way: 'chute', wait: start + k * 85, ms: 760 }));
-  });
-  walkers.sort((a, b) => a.wait + a.ms - b.wait - b.ms).forEach((w, k) => { w.m.k = k % 5; });
-  const total = Math.max(...walkers.map((w) => w.wait + w.ms));
+/** His guards hop in over the edge of the board, all of them in step. Whoever finds a block in his way flies off again. */
+function parade(play, all) {
+  const T = 660;
+  const list = [...all].sort((a, b) => a.i - b.i);
+  list.forEach((m, k) => { m.k = k % 5; m.quiet = k > 0; });
   return {
-    ms: total,
+    ms: T,
     go(at) {
       const s = play.css;
-      play.later(at, () => { if (walkers.some((w) => w.way === 'chute')) sound.chute(); else sound.fanfare(); });
-      swing(play.node.face, [{ transform: 'none' }, { transform: 'translate(-4px, -9px) rotate(-14deg) scale(1.18)', offset: 0.3 }, { transform: 'translate(12px, 8px) rotate(13deg) scale(1.22)', offset: 0.55 }, { transform: 'none' }], { duration: 560, easing: 'ease-in-out' });
-      const [, top] = play.fromBoard(0, 0);
-      for (const { m, way, side, wait, ms } of walkers) {
+      play.later(at, () => sound.fanfare());
+      swing(play.node.face, [{ transform: 'none' }, { transform: 'translate(-4px, -9px) rotate(-14deg) scale(1.14)', offset: 0.3 }, { transform: 'translate(12px, 8px) rotate(13deg) scale(1.16)', offset: 0.55 }, { transform: 'none' }], { duration: 600, easing: 'ease-in-out' });
+      for (const m of list) {
+        const [dr, dc] = G.STEP[m.d];
         const [x, y] = play.spot(m.i);
-        const phase = rnd(0, 6);
         play.fly({
-          wait: at + wait, life: ms / 1000, front: true,
+          wait: at, life: T / 1000, front: true,
           draw(g, t, p) {
-            if (way === 'chute') {
-              // He floats down swinging, and folds his parachute just before he lands.
-              const open = clamp((1 - p) / 0.14, 0, 1);
-              const swing = Math.sin(t * 6 + phase) * 0.16 * (1 - p);
-              shade(g, x, y, s, p);
-              g.translate(x + Math.sin(t * 3 + phase) * 9 * (1 - p), -s * 2 + (y + s * 2) * (0.85 * p + 0.15 * p * p));
-              g.rotate(swing);
-              const img = prop('chute');
-              if (img) { const h = s * 1.25; const w = (h * img.naturalWidth) / img.naturalHeight; g.save(); g.translate(0, -s * 0.42); g.scale(0.3 + 0.7 * open, 0.5 + 0.5 * open); g.globalAlpha = clamp(open * 2.5, 0, 1); g.drawImage(img, -w / 2, -h * 0.967, w, h); g.restore(); }
-              guard(g, 0, 0, s, 0);
-              return;
-            }
-            const step = (p * ms) / 105;
-            const grow = clamp(p * 6, 0, 1);
-            g.globalAlpha = grow;
-            if (way === 'col') guard(g, x, top - s * 0.4 + (y - top + s * 0.4) * p, s * (0.5 + 0.5 * grow), step);
-            else { const from = side > 0 ? -s : innerWidth + s; guard(g, from + (x - from) * p, y, s, step, side); }
+            const far = 1.7 * (1 - p) * s;
+            const step = p * 3 * Math.PI;
+            g.globalAlpha = Math.min(1, p * 5);
+            drawGuard(g, x - dc * far, y + s * 0.43 - dr * far, s, m.d, { up: 0.3 * Math.abs(Math.sin(step)), turn: 0.09 * Math.sin(step) });
           },
         });
-        play.must(at + wait + ms, () => arrive(play, m, false));
+        play.must(at + T, () => arrive(play, m, false));
       }
-      if (walkers.some((w) => w.way !== 'chute')) for (let t = 90; t < total - 60; t += 130) play.later(at + t, () => sound.stomp());
+      for (const k of [1, 2]) play.later(at + (T * k) / 3, () => sound.stomp());
     },
   };
 }
 
-/** His last bar: the King leaves his picture, jumps out of sight and comes down on the board himself. */
-function stomp(play, all, { perfect }) {
-  const [UP, HANG, DOWN, STAND, HOME] = [330, 380, 150, 170, 460];
-  const hit = UP + HANG + DOWN;
-  return {
-    ms: hit + 130,
-    go(at) {
-      const { fx, node } = play;
-      const { face } = node;
-      const s = play.css;
-      const [rows, cols] = [all.map((m) => G.rowOf(m.i)), all.map((m) => G.colOf(m.i))];
-      const [ax, ay] = play.spot(G.at(Math.min(...rows), Math.min(...cols)));
-      const [bx, by] = play.spot(G.at(Math.max(...rows), Math.max(...cols)));
-      const [cx, cy] = [(ax + bx) / 2, (ay + by) / 2];
-      const [x0, y0] = middle(face);
-      const small = face.offsetHeight * 1.04;
-      const big = s * 3.5;
-      const [king, dazed] = [picture('bosses/king'), picture('bosses/kingdazed')];
-      if (king) play.later(at, () => { face.style.opacity = 0; });
-      play.fly({
-        wait: at, life: (hit + STAND + HOME) / 1000, front: true,
-        draw(g, t) {
-          const ms = t * 1000;
-          const pic = (img, x, y, h, turn = 0, sx = 1, sy = 1) => {
-            if (!img) return;
-            const w = (h * img.naturalWidth) / img.naturalHeight;
-            g.translate(x, y); g.rotate(turn); g.scale(sx, sy); g.drawImage(img, -w / 2, -h, w, h);
-          };
-          if (ms < UP) {
-            // Down in the knees, then up and away
-            const p = ms / UP;
-            const q = clamp((p - 0.35) / 0.65, 0, 1);
-            const low = p < 0.35 ? Math.sin((Math.PI * p) / 0.7) : 1 - q;
-            pic(king, x0 + 14 * q, y0 + small / 2 - q * q * (y0 + small * 3), small * (1 + q * 0.8), 0, 1 + 0.2 * low, 1 - 0.26 * low);
-          } else if (ms < hit) {
-            const p = (ms - UP) / (HANG + DOWN);
-            const q = clamp((ms - UP - HANG) / DOWN, 0, 1);
-            // Only his shadow, bigger and bigger
-            g.globalAlpha = 0.18 + 0.4 * p; g.fillStyle = INK;
-            g.beginPath(); g.ellipse(cx, cy + s * 0.5, s * (0.4 + 1.5 * p), s * (0.3 + 1.1 * p), 0, 0, 7); g.fill();
-            g.globalAlpha = 1;
-            if (q > 0) pic(king, cx, -20 + (cy + s * 1.5 + 20) * q, big, 0, 0.86, 1.2);
-          } else {
-            const p = ms - hit;
-            if (perfect) {
-              // Blocked, by every square: he bounces off, and sees stars
-              const q = clamp(p / (STAND + HOME), 0, 1);
-              const y = cy + s * 1.5 + (y0 + small / 2 - cy - s * 1.5) * q - Math.sin(Math.PI * q) * 90;
-              pic(dazed || king, cx + (x0 - cx) * q, y, big + (small - big) * q, -TAU * q);
-            } else if (p < STAND) {
-              const k = Math.exp(-p / 60) * Math.cos(p / 26);
-              pic(king, cx, cy + s * 1.5, big, 0, 1 + 0.3 * k, 1 - 0.36 * k);
-            } else {
-              const q = clamp((p - STAND) / HOME, 0, 1);
-              const e = q * q * (3 - 2 * q);
-              pic(king, cx + (x0 - cx) * e, cy + s * 1.5 + (y0 + small / 2 - cy - s * 1.5) * e - Math.sin(Math.PI * q) * 80, big + (small - big) * e, -0.25 * Math.sin(Math.PI * q));
-            }
-          }
-        },
-      });
-      play.later(at, () => sound.throw());
-      play.later(at + UP * 0.35, () => sound.grow());
-      play.later(at + UP + 60, () => sound.fly());
-      all.forEach((m, k) => { m.k = k; m.quiet = true; play.must(at + hit, () => arrive(play, m, false)); });
-      play.must(at + hit, () => {
-        fx.ring(cx, cy + s * 0.4, s, s * 5.2, { width: 20, life: 0.55 });
-        fx.ring(cx, cy + s * 0.4, s, s * 3.6, { width: 9, color: '#ffe14a', life: 0.45, wait: 60 });
-        for (let k = 0; k < 7; k++) fx.cubes(cx + rnd(-1.6, 1.6) * s, cy + s * rnd(0.6, 1.5), s * 0.9, 'knight', 2, 1.25);
-        fx.stars(cx, cy + s, 18, { power: 1.7, size: 18, colors: ['#eef1f8', '#c9d0e0', '#fff'], spread: s, fall: 60 });
-        fx.flash(0.3);
-        play.waves.push({ x: (cx - ax) / s + Math.min(...cols) + 0.5, y: (cy - ay) / s + Math.min(...rows) + 0.5, t0: performance.now(), power: 0.62 });
-        play.punch(12);
-        sound.smash();
-        buzz.go([60, 30, 60]);
-        if (perfect) fx.label(cx, cy - s, 'Ow!', { size: 40, colors: ['#fff', '#ffc41c'], life: 0.9, rise: 40, tilt: -0.1 });
-      });
-      play.must(at + hit + STAND + HOME - 20, () => { face.style.opacity = ''; bump(face, 1.3, 280); });
+/** Where the King's feet are when `i` is the top left one of his four squares. */
+const feet = (play, i) => { const [x, y] = play.spot(i); return [x + play.css / 2, y + play.css * 1.43]; };
+/**
+ * He leaves the board and goes back into his picture, after `wait` ms: with a jump, or head over heels if he was `struck`.
+ * It gives the time this takes.
+ */
+export function goHome(play, i, struck, wait = 0) {
+  const { face } = play.node;
+  const [x, y] = feet(play, i);
+  const s = play.css;
+  const T = struck ? 760 : 520;
+  const [x1, y1] = middle(face);
+  const small = face.offsetHeight;
+  play.fly({
+    life: (wait + T) / 1000, front: true,
+    draw(g, t) {
+      const p = clamp((t * 1000 - wait) / T, 0, 1);
+      if (!p) { drawKing(g, x, y, s); return; }
+      const img = (struck && picture('bosses/kingdazed')) || picture('bosses/king');
+      const h = s * 2.42 + (small - s * 2.42) * p;
+      const w = img ? (h * img.naturalWidth) / img.naturalHeight : h;
+      g.translate(x + (x1 - x) * p, y - s * 1.2 + (y1 - y + s * 1.2) * p - Math.sin(Math.PI * p) * (struck ? 110 : 60));
+      g.rotate(struck ? -TAU * out(p) : -0.25 * Math.sin(Math.PI * p));
+      if (img) g.drawImage(img, -w / 2, -h / 2, w, h);
     },
-  };
+  });
+  if (struck) play.later(wait, () => { sound.clang(); play.fx.stars(x, y - s, 12, { power: 1.4, size: 18, five: true, colors: ['#ffe14a', '#fff'], spread: s }); });
+  play.must(wait + T, () => { play.out = play.leaving = false; face.style.opacity = ''; bump(face, 1.3, 280); });
+  return wait + T;
 }
 
 // ---- which one it is
 
-const BIG_ONES = new Set(['clump', 'slab', 'stomp']);
-/** Which show brings these marks: by what they are, and whose. */
-function showOf(play, { way }) {
+/** Which show brings these marks: by what they are, and whose. `list`: those that belong together. */
+function showOf(play, list) {
+  const [{ way, d }] = list;
   const { id, boss } = play.actor;
+  if (d) return parade;
   switch (way) {
     case 'foot': return foot;
-    case 'gum': case 'gold': case 'splat': return lob;
     case 'grab': return grab;
     case 'bite': return bite;
     case 'ooze': return ooze;
     case 'nap': return nap;
     case 'stretch': return stretch;
-    case 'drip': case 'dust': case 'bill': return fall;
     default:
   }
-  if (id === 'king') return way === 'stomp' ? stomp : march;
   if (id === 'rivet' && way === 'row') return crane;
   if (id === 'stoplight' && way === 'row') return slideIn;
-  if (id === 'mouse' || id === 'sweetheart') return lob;
-  return boss && BIG_ONES.has(way) ? toss : fall;
+  if (!boss || D.isHim(play)) return fall; // nobody has seen him throw anything
+  return list.length > 1 && way !== 'mirror' ? toss : lob;
 }
 /** What the arena behind the game does about it. */
 const CUES = { foot: 'champSay', row: 'champHook', bite: 'champEat', gum: 'champLove', drip: 'champLove', splat: 'champPaint', nap: 'champNap', stretch: 'champStretch' };
@@ -706,7 +616,7 @@ export function land(play, e) {
   let all = [...e.came.map((m) => ({ ...m, open: true })), ...e.met.filter((m) => !m.off).map((m) => ({ ...m, open: false }))].sort((a, b) => a.g - b.g);
   if (D.isHim(play)) { all = D.land(play, all); if (!all.length) { play.step(60, () => { play.view.marks = null; }); return; } } // what he does by hand
   const shows = new Map();
-  for (const list of groupsOf(all)) { const show = showOf(play, list[0]); shows.set(show, [...(shows.get(show) || []), ...list]); }
+  for (const list of groupsOf(all)) { const show = showOf(play, list); shows.set(show, [...(shows.get(show) || []), ...list]); }
   const plans = [...shows].map(([show, list], n) => ({ at: n * 180, cue: CUES[list[0].way], ...show(play, list, e) }));
   const total = Math.max(0, ...plans.map((p) => p.at + p.ms));
   play.step(total + 130, (fast) => {
@@ -718,8 +628,8 @@ export function land(play, e) {
 
 // ================================================================ the tricks that move everything
 
-/** A square that goes over the edge, tumbling. `a`: which way it was pushed. */
-function tumble(play, i, cell, a, wait = 0) {
+/** A square that goes over the edge, turning. `a`: which way it was pushed. */
+function topple(play, i, cell, a, wait = 0) {
   if (!cell) return;
   const [x, y] = play.spot(i);
   const s = play.css;
@@ -751,10 +661,262 @@ function whirl(play, k, way) {
   });
 }
 
+const GOLDEN = { color: '#ffb31a', lite: '#fff6a8' };
+/** What it is called when guards, or the King, are in a line that pops: the word, and what happened. For play.js as well. */
+export const strikeWords = (guards, king) => [king ? 'King down!' : 'Strike!', king ? 'Right off his feet' : `${plural(guards, 'guard')} bowled over`];
+
 /** What the screen shows for each of these events. play.js looks here for everything it has no show of its own for. */
 export const ON = {
   spin(play, e) { whirl(play, 'spin', e.way); },
   flip(play, e) { whirl(play, 'flip', e.way); },
+
+  /**
+   * Dizzy jumps, and swings the whole board round with him: what was its side is down now, and everything on it falls
+   * there. A board that can't be turned gets tipped over to that side, and back.
+   */
+  tumble(play, { side, way, falls, stones }) {
+    const turn = side === 'right' ? 1 : -1;
+    const far = ([i, to]) => Math.abs(G.colOf(i) - G.colOf(to)) + Math.abs(G.rowOf(i) - G.rowOf(to));
+    const time = (n) => 250 + 78 * n; // of a fall, with its landing
+    const long = falls.length ? time(Math.max(...falls.map(far))) : 0;
+    const still = calm();
+    const [WIND, SWING] = still ? [0, 0] : [300, way ? 540 : 340];
+    const [at, back] = [WIND + SWING, way || still ? 0 : 420];
+    const land = () => {
+      const { view: v, map } = play;
+      const was = v.board;
+      const board = way ? was.map(() => null) : was.slice();
+      if (way) for (const i of map.cells) board[map.ways[way][i]] = was[i];
+      const cells = falls.map(([i]) => board[i]);
+      for (const [i] of falls) board[i] = null;
+      falls.forEach(([, to], k) => { board[to] = cells[k]; });
+      const before = stones.map((i) => board[i]);
+      for (const i of stones) board[i] = play.stoneAt({});
+      v.board = board;
+      done(play, 'tumble');
+      return before;
+    };
+    play.step(at + long + back + 90, (fast) => {
+      const { fx, css: s, node, map } = play;
+      if (fast) { land(); play.unswing(); return; }
+      const { offsetWidth: w, offsetHeight: h } = node.board;
+      const [from] = play.lean;
+      const to = turn * (way ? Math.PI / 2 : 0.4);
+      // However it is turned, its corners stay on the screen.
+      const fit = (a) => { const [c, q] = [Math.abs(Math.cos(a)), Math.abs(Math.sin(a))]; return Math.min(1, (innerWidth - 8) / (w * c + h * q), (node.wrap.clientHeight + 110) / (w * q + h * c)); };
+      const soft = (p) => p * p * (3 - 2 * p);
+      const kick = (p) => { const q = 1 - p; return 1 - q * q * (2.1 * q - 1.1); }; // a bit too far, and back
+      if (!still) {
+        play.swingBy(at + (way ? 0 : long + back), (ms) => {
+          let a = to;
+          if (ms < WIND) a = from + (-0.17 * turn - from) * soft(ms / WIND);
+          else if (ms < at) a = -0.17 * turn + (to + 0.17 * turn) * kick((ms - WIND) / SWING);
+          else if (!way) a = to * (1 - kick(clamp((ms - at - long) / back, 0, 1)));
+          const k = fit(a);
+          return [a, k, k];
+        });
+        if (way) play.swing.turn = turn;
+        const high = node.face.offsetHeight * 0.5;
+        swing(node.face, [
+          { transform: 'none' }, { transform: 'translateY(4px) scale(1.14, .82)', offset: 0.16 },
+          { transform: `translateY(${-high}px) rotate(${turn * 170}deg) scale(.96, 1.08)`, offset: 0.52 },
+          { transform: `translateY(0) rotate(${turn * 360}deg)`, offset: 0.84 }, { transform: `translateY(4px) rotate(${turn * 360}deg) scale(1.16, .82)`, offset: 0.91 }, { transform: `rotate(${turn * 360}deg)` },
+        ], { duration: at + 60, easing: 'linear' });
+        sound.creak();
+        play.later(WIND, () => { sound.fly(); sound.swat(); });
+      }
+      play.must(at, () => {
+        const before = land();
+        if (way) play.unswing();
+        const times = new Set();
+        for (const [i, k] of falls) {
+          const n = far([i, k]);
+          const stone = stones.indexOf(k);
+          play.start('tumble', k, time(n), { dx: G.colOf(i) - G.colOf(k), dy: G.rowOf(i) - G.rowOf(k), ...(stone < 0 ? {} : { was: before[stone] }) });
+          const hit = time(n) * 0.72;
+          const [x, y] = way ? play.spot(k) : [0, 0];
+          if (way && (G.rowOf(k) === map.h - 1 || !map.on[G.at(G.rowOf(k) + 1, G.colOf(k))])) fx.stars(x, y + s * 0.42, 2, { power: 0.8, size: 13, colors: ['#fff', '#cfe6ff'], spread: s * 0.4, wait: hit });
+          if (stone >= 0 && way) fx.cubes(x, y, s * 0.6, -1, 2, 0.7, hit);
+          times.add(n);
+        }
+        for (const n of times) play.later(time(n) * 0.72, () => { sound.land(); play.punch(1.5 + n * 0.7); buzz.go(12); });
+        if (stones.length) play.later(long * 0.72, () => { sound.stone(1); sound.stone(2); });
+      });
+      if (!way && !still) play.must(at + long + back, () => play.unswing());
+      arena.cue('champPaint');
+    });
+  },
+
+  // ---- who walks on it
+
+  /** Everybody takes a step: who has room goes on, and the others run against whatever is in their way. */
+  march(play, { steps, stays, king }) {
+    play.step(king ? 440 : steps.length ? 330 : 250, (fast) => {
+      const { view: v, fx, css: s } = play;
+      const men = steps.map(([from]) => v.board[from]);
+      for (const [from] of steps) v.board[from] = null;
+      steps.forEach(([, to], k) => { v.board[to] = men[k]; });
+      const under = king ? king.crushed.map((i) => v.board[i]) : [];
+      if (king) {
+        const cell = { c: -1, k: 'king', d: king.d };
+        for (const i of king.from) v.board[i] = null;
+        for (const i of king.to) v.board[i] = cell;
+        [play.kingAt] = king.to;
+      }
+      play.paintLine();
+      if (fast) return;
+      const step = (a, b, more) => play.start('step', `m${b}`, king ? 420 : 320, { dx: G.colOf(a) - G.colOf(b), dy: G.rowOf(a) - G.rowOf(b), ...more });
+      for (const [a, b] of steps) step(a, b);
+      for (const i of stays) { const [dy, dx] = G.STEP[v.board[i]?.d] || [0, 0]; play.start('bump', `m${i}`, 320, { dx, dy }); }
+      if (steps.length || king) play.later(king ? 350 : 260, () => { sound.stomp(); play.punch(king ? 6 : 1.4); buzz.go(king ? 24 : 6); });
+      if (!king) return;
+      step(king.from[0], king.to[0], { high: G.rowOf(Math.min(king.from[0], king.to[0])) ? 0.7 : 0.25 }); // his crown needs the room
+      king.crushed.forEach((i, k) => {
+        play.start('lie', i, 350 / 0.72, { was: under[k] }); // until his feet are on it
+        fx.cubes(...play.spot(i), s * 0.9, under[k] ? under[k].s || under[k].c : -1, 6, 1.1, 350);
+      });
+      if (king.crushed.length) play.later(350, () => sound.smash());
+    });
+  },
+  /** They were in a line that popped, and flew off with it (play.js). Now the points for that. */
+  strike(play, e) {
+    const shown = play.wordy; // the pop had the word for it already
+    play.step(shown ? 240 : 560, (fast) => {
+      if (fast) return;
+      const { fx, css: s } = play;
+      const [x, y] = play.center();
+      const [word, sub] = strikeWords(e.guards, e.king);
+      if (!shown) fx.boom(x, y - s * 0.6, word, { ...GOLDEN, sub, size: Math.min(48, innerWidth / 8.2), life: 1 });
+      play.throwNumber(e.gain, x, y + s * 1.2, shown ? 0 : 90);
+      if (play.actor.id === 'king') play.talk(e.king ? 'Ow! My crown!' : 'My guards!', 1300);
+      sound.level(2);
+    });
+  },
+  /** Guards who are still there when the next ones come turn to stone. And where the King stood there is a statue of him. */
+  dig(play, { cells }) {
+    play.step(play.out ? 540 : 340, (fast) => {
+      const { view: v, fx, css: s } = play;
+      const king = cells.some((i) => v.board[i]?.k === 'king');
+      if (king && !fast) goHome(play, play.kingAt, false);
+      for (const i of cells) v.board[i] = play.stoneAt({});
+      play.paintLine();
+      if (fast) return;
+      cells.forEach((i, k) => {
+        const [x, y] = play.spot(i);
+        play.start('drop', i, 380, { wait: k * 30 });
+        fx.stars(x, y, 4, { power: 0.8, size: 14, colors: ['#eef1f8', '#c9d0e0', '#fff'], spread: s * 0.3, wait: k * 30 });
+        if (k < 3) play.later(k * 60, () => sound.stone(k));
+      });
+      buzz.go([16, 20, 16]);
+    });
+  },
+  /** The King has had enough: he leaves his picture, jumps out of sight and comes down on the board himself. There he stays. */
+  king(play, { cells, d, crushed }) {
+    const [UP, HANG, DOWN] = [330, 380, 150];
+    const hit = UP + HANG + DOWN;
+    play.step(hit + 420, (fast) => {
+      const { view: v, fx, node: { face }, css: s } = play;
+      const stand = () => {
+        const cell = { c: -1, k: 'king', d };
+        for (const i of cells) v.board[i] = cell;
+        done(play, 'king');
+        play.kingAt = Math.min(...cells);
+        play.paintLine();
+      };
+      play.out = true;
+      face.style.opacity = 0;
+      if (fast) { stand(); return; }
+      const at = Math.min(...cells);
+      const [cx, cy] = feet(play, at);
+      const [x0, y0] = middle(face);
+      const small = face.offsetHeight;
+      const king = picture('bosses/king');
+      play.fly({
+        life: hit / 1000, front: true,
+        draw(g, t) {
+          const ms = t * 1000;
+          const pic = (x, y, h, sx = 1, sy = 1) => {
+            if (!king) return;
+            const w = (h * king.naturalWidth) / king.naturalHeight;
+            g.translate(x, y); g.scale(sx, sy); g.drawImage(king, -w / 2, -h, w, h);
+          };
+          if (ms < UP) {
+            // Down in the knees, then up and away
+            const p = ms / UP;
+            const q = clamp((p - 0.35) / 0.65, 0, 1);
+            const low = p < 0.35 ? Math.sin((Math.PI * p) / 0.7) : 1 - q;
+            pic(x0 + 14 * q, y0 + small / 2 - q * q * (y0 + small * 2), small * (1 + q * 0.6), 1 + 0.2 * low, 1 - 0.26 * low);
+            return;
+          }
+          // Only his shadow, bigger and bigger, and then all of him
+          const p = (ms - UP) / (HANG + DOWN);
+          const q = clamp((ms - UP - HANG) / DOWN, 0, 1);
+          g.globalAlpha = 0.18 + 0.4 * p; g.fillStyle = INK;
+          g.beginPath(); g.ellipse(cx, cy - s * 0.2, s * (0.4 + 1 * p), s * (0.2 + 0.6 * p), 0, 0, 7); g.fill();
+          g.globalAlpha = 1;
+          if (q > 0) pic(cx, (cy + 20) * q - 20, s * 2.42, 0.86, 1.2);
+        },
+      });
+      sound.throw();
+      play.later(UP * 0.35, () => sound.grow());
+      play.later(UP + 60, () => sound.fly());
+      play.must(hit, () => {
+        const under = crushed.map((i) => v.board[i]);
+        stand();
+        play.start('drop', `m${at}`, 460);
+        fx.ring(cx, cy - s * 0.4, s * 0.8, s * 4.6, { width: 18, life: 0.55 });
+        fx.ring(cx, cy - s * 0.4, s * 0.8, s * 3.2, { width: 9, color: '#ffe14a', life: 0.45, wait: 60 });
+        crushed.forEach((i, k) => fx.cubes(...play.spot(i), s * 0.9, under[k] ? under[k].s || under[k].c : -1, 6, 1.25));
+        fx.stars(cx, cy, 16, { power: 1.6, size: 18, colors: ['#eef1f8', '#c9d0e0', '#fff'], spread: s, fall: 60 });
+        fx.flash(0.3);
+        play.waves.push({ x: G.colOf(at) + 1, y: G.rowOf(at) + 1, t0: performance.now(), power: 0.62 });
+        play.punch(12);
+        sound.smash();
+        buzz.go([60, 30, 60]);
+      });
+      arena.cue('champHail');
+    });
+  },
+
+  // ---- beaten at his own trick
+
+  /** He is out for a tray, and everything that pops counts double. */
+  knock(play) {
+    play.step(1150, (fast) => {
+      const { view: v, fx, css: s, node } = play;
+      v.marks = v.moves = null;
+      v.knock = Math.max(1, play.fight.knock);
+      play.hush(); // that leaves him speechless
+      play.daze();
+      if (fast) return;
+      const [x, y] = play.center();
+      const [px, py] = play.faceSpot();
+      fx.boom(x, y - s * 0.6, 'Knocked out!', { ...GOLDEN, sub: 'Pops count double!', size: Math.min(50, innerWidth / 8.4), life: 1.6 });
+      fx.ring(px, py, 14, 120, { width: 15, color: '#fff' });
+      fx.ring(px, py, 10, 84, { width: 9, color: '#ffe14a', wait: 70 });
+      fx.stars(px, py, 14, { power: 1.4, size: 19, five: true, colors: ['#ffe14a', '#fff6b0', '#fff'] });
+      swing(node.face, [
+        { transform: 'none' }, { transform: 'translate(-10px, -16px) rotate(-24deg) scale(1.16)', offset: 0.16 }, { transform: 'translate(6px, 8px) rotate(20deg) scale(1.1, .82)', offset: 0.38 },
+        { transform: 'translate(-3px, 2px) rotate(-12deg) scale(1.03)', offset: 0.6 }, { transform: 'rotate(7deg)', offset: 0.8 }, { transform: 'none' },
+      ], { duration: 900, easing: 'ease-in-out' });
+      fx.flash(0.3);
+      play.punch(9);
+      sound.bossPop();
+      play.later(200, () => sound.level(3));
+      buzz.go([40, 30, 40, 30, 70]);
+      arena.cue('champBan');
+    });
+  },
+  /** And up again. */
+  wake(play) {
+    play.step(300, (fast) => {
+      play.view.knock = 0;
+      play.daze();
+      if (fast) return;
+      swing(play.node.face, Array.from({ length: 8 }, (_, k) => ({ transform: k === 0 || k === 7 ? 'none' : `translateX(${k % 2 ? 6 : -6}px) rotate(${k % 2 ? 9 : -9}deg) scale(1.06)` })), { duration: 420, easing: 'linear' });
+      sound.rattle();
+    });
+  },
 
   /** A car, or a paw, shoves a whole line one square on. */
   push(play, { way, by, lane }) {
@@ -783,7 +945,7 @@ export const ON = {
         // Each comes from the square before it, which may be on the other side of a hole.
         lane.forEach((i, k) => { if (k && v.board[i]) play.start('shift', i, SHOVE, { dx: G.colOf(lane[k - 1]) - G.colOf(i), dy: G.rowOf(lane[k - 1]) - G.rowOf(i) }); });
         const end = lane.length - 1;
-        tumble(play, lane[end], was[end], a);
+        topple(play, lane[end], was[end], a);
         const [ex, ey] = play.spot(lane[end]);
         if (was[end]) play.fx.stars(ex + ux * s * 0.5, ey + uy * s * 0.5, 6, { power: 1, size: 13 });
         sound.swat(); sound.land();
@@ -806,7 +968,7 @@ export const ON = {
       play.anims.clear();
       cols.forEach((line, c) => {
         line.forEach((i, k) => { if (v.board[i]) play.start('shift', i, 520, { dx: 0, dy: k + 1 < line.length ? G.rowOf(line[k + 1]) - G.rowOf(i) : 1, wait: c * 14 }); });
-        tumble(play, line[0], was[line[0]], -Math.PI / 2, 60);
+        topple(play, line[0], was[line[0]], -Math.PI / 2, 60);
         const [x, y] = play.spot(line[line.length - 1]);
         play.fx.stars(x, y + play.css / 2 - 6, 2, { power: 0.9, size: 14, colors: ['#e6e9ef', '#c7ccd6', '#fff'], fall: 60 });
       });
@@ -826,7 +988,7 @@ export const ON = {
       const same = JSON.stringify(v.frozen) === JSON.stringify({ rows: e.rows, cols: e.cols });
       v.frozen = { rows: e.rows, cols: e.cols };
       done(play, 'light');
-      play.paintDoes();
+      play.paintLine();
       if (fast || !some || same) return;
       const [x, y] = play.center();
       const { id } = play.actor;
@@ -848,7 +1010,7 @@ export const ON = {
       const { view: v, fx } = play;
       const { rows, cols } = v.frozen;
       v.frozen = { rows: [], cols: [] };
-      play.paintDoes();
+      play.paintLine();
       if (next?.t !== 'pop') return;
       play.from = play.middleOf();
       if (fast) return;
@@ -920,7 +1082,7 @@ export const ON = {
         const [x, y] = play.spot(i);
         play.fly({ wait: TAKE + HOLD, life: T / 1000, front: true, draw(g, t, p) { shade(g, x, y, s, p * p); g.translate(x1 + (x - x1) * p, y1 + (y - y1) * (0.35 * p + 0.65 * p * p) - Math.sin(Math.PI * p) * (40 + s)); g.rotate(TAU * (1 - p)); const k = 0.5 + 0.5 * p + 0.3 * Math.sin(Math.PI * p); g.scale(k, k); g.drawImage(stone, -s / 2, -s / 2, s, s); } });
       }
-      play.must(ms, () => { put(false); play.punch(5); play.paintSay(); buzz.go([20, 20, 30]); });
+      play.must(ms, () => { put(false); play.punch(5); play.paintLine(); buzz.go([20, 20, 30]); });
       arena.cue('champSteal');
     });
   },
@@ -932,7 +1094,7 @@ export const ON = {
       v.moves = v.moves?.filter((m) => m.k !== 'trade') || null;
       if (v.marks && !v.marks.length && !v.moves?.length) v.marks = null;
       v.tray = v.tray.map((p) => (p?.want ? { ...p, want: undefined } : p));
-      play.paintSay();
+      play.paintLine();
       if (fast || next?.from !== 'tray') return;
       const [x, y] = middle(play.node.face);
       play.fx.label(x + 46, y + 30, 'Too late!', { size: 24, colors: ['#fff', '#b8ff9a'], life: 1.1, rise: -10, tilt: -0.06 });
@@ -969,8 +1131,7 @@ export const ON = {
       const gone = v.marks || [];
       if (e.why !== 'skip') { v.marks = null; v.moves = null; v.tray = v.tray.map((p) => (p?.want ? { ...p, want: undefined } : p)); }
       v.wait = play.fight.wait;
-      play.paintNext();
-      play.paintSay();
+      play.paintLine();
       if (fast) return;
       for (const m of gone) { const [x, y] = play.spot(m.i); fx.ring(x, y, play.css * 0.5, play.css * 0.1, { color: '#7dffa0', width: 8 }); fx.stars(x, y, 2, { power: 0.7, size: 12, colors: ['#b8ffcb', '#fff'] }); }
       const [x, y] = play.center();
@@ -987,7 +1148,7 @@ export const ON = {
 const SYMBOL = {
   rocks: (g, s) => g.drawImage(square({ c: -1, k: 'stone', s: 'lead' }, s), -s / 2, -s / 2, s, s),
   gum: (g, s) => g.drawImage(gumArt('gum', s), -s * 0.6, -s * 0.56, s * 1.2, s * 1.2),
-  chips: (g, s) => { const a = markArt('chip', false, s); g.save(); g.beginPath(); g.arc(0, 0, s * 0.37, 0, TAU); g.clip(); g.drawImage(a, -a.width / 2, -a.height / 2); g.restore(); },
+  chips: (g, s) => g.drawImage(artOf({ actor: { id: 'bandit' } }, { way: 'drip' }, s), -s / 2, -s / 2),
   spin: (g, s) => { for (const [wide, color] of [[0.26, INK], [0.14, '#a34ffc']]) { g.strokeStyle = color; g.lineWidth = s * wide; g.lineCap = 'round'; g.beginPath(); g.arc(0, 0, s * 0.3, -0.6, 4); g.stroke(); g.beginPath(); g.moveTo(s * 0.08, -s * 0.34); g.lineTo(s * 0.27, -s * 0.16); g.lineTo(s * 0.4, -s * 0.38); g.stroke(); } },
   theft: (g, s) => { g.drawImage(square({ c: 3 }, s), -s * 0.62, -s * 0.4, s * 0.7, s * 0.7); g.drawImage(square({ c: -1, k: 'stone' }, s), -s * 0.08, -s * 0.24, s * 0.7, s * 0.7); },
   foot: (g, s) => paintProp(g, 'boots', 0, 0, s * 1.05),
