@@ -1,4 +1,4 @@
-// The new rules, checked one by one. Run it with node.
+// The rules, checked one by one. Run it with node. With `1/3` it does every third test only, so three can run side by side.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as G from '../js/rules.js';
@@ -7,8 +7,10 @@ import * as M from '../js/market.js';
 import * as B from './bot.mjs';
 
 let good = 0;
+let nth = 0;
+const [part, parts] = (process.argv[2] || '1/1').split('/').map(Number);
 const bad = [];
-function test(name, fn) { try { fn(); good++; } catch (e) { bad.push(`${name}\n    ${String(e.message).split('\n').slice(0, 6).join('\n    ')}`); } }
+function test(name, fn) { if (nth++ % parts !== part - 1) return; try { fn(); good++; } catch (e) { bad.push(`${name}\n    ${String(e.message).split('\n').slice(0, 6).join('\n    ')}`); } }
 const all = (ev, t) => ev.filter((e) => e.t === t);
 const one = (ev, t) => { const l = all(ev, t); assert.equal(l.length, 1, `one ${t}, not ${l.length}`); return l[0]; };
 
@@ -87,7 +89,6 @@ test('marks for falling things lie on free squares, on a quarter of them at most
     } });
   }
 });
-test('the King\'s guards stand in a line of four', () => { const run = G.newRun({ seed: 'king', fights: ['king'] }); G.start(run); const rand = B.dice('k'); let marks; while (!marks) { const m = B.plan(run, 'careful', rand); marks = all(G.place(run, m.slot, m.r, m.c), 'mark')[0]?.marks; } const cols = new Set(marks.map((m) => G.colOf(m.i))); assert.equal(cols.size, 1); assert.ok(marks.length >= 2); });
 
 // ---- the bar
 test('a full bar wins the level', () => { const run = set([E, E, E, E, E, E, '1.......', '.1111111'], { left: 80 }); const ev = G.place(run, 0, 7, 0); one(ev, 'won'); assert.equal(run.fight.phase, 'won'); assert.equal(all(ev, 'deal').length, 0); });
@@ -327,7 +328,7 @@ for (const [what, list] of [['any five crowns', sets(60, 'mix')], ['the crowns o
       if (see.gain) assert.deepEqual([p.gain, p.rows, p.cols, p.broke, p.cracked, p.bombed, p.blown, p.by], [see.gain, see.rows, see.cols, see.breaks, see.cracks, see.bombed, see.blown, see.by], crowns.join());
       const waits = all(ev, 'ripe')[0]; assert.deepEqual(waits ? { rows: waits.rows, cols: waits.cols, left: waits.left } : null, see.waits); const blast = all(ev, 'blast')[0]; if (!see.gain) assert.deepEqual([blast?.blown || [], blast?.broke || []], [see.blown, see.breaks]);
       if (f.no === no && f.phase === 'play') assert.equal(f.need, need - (m.slot < G.KEPT ? 1 : 0) - all(ev, 'snatch').length);
-      for (const q of all(ev, 'pop')) assert.equal(q.gain, Math.round((G.linesPay(q.n) + q.plus + q.boom + q.by.reduce((s, b) => s + b.add, 0)) * q.times));
+      for (const q of all(ev, 'pop')) assert.equal(q.gain, Math.round((G.linesPay(q.n) + q.plus + q.boom + q.by.reduce((s, b) => s + b.add, 0)) * q.times) * (q.knock ? 2 : 1));
       for (const e of ev) { if (e.t === 'hit') { assert.equal(e.was.left, left); left = e.left; } if (e.t === 'leak') { assert.equal(e.was, left); left = e.left; } if (e.t === 'bar' || e.t === 'shake') left = e.left; }
       points += all(ev, 'hit').reduce((s, h) => s + h.gain, 0); assert.equal(points, run.stats.points); assert.ok(f.bar - bar <= 1); for (const me of run.crowns) assert.ok(Number.isFinite(me.made) && Number.isFinite(me.up));
       assert.ok(f.board.every((x) => !x || x.k || (x.c >= -1 && x.c < 5)));
@@ -444,10 +445,100 @@ test('the first time his last bar is empty he shakes it until it is half full, a
   const run = set(ROW, { fight: G.LAST, bar: 4, left: 50, tray: 'dot dot dot', fog: { r: 0, c: 0, n: 1 }, marks: [{ i: 0, g: 0, way: 'one' }], moves: [] }); run.fight.tray[2].held = true; const { size: s } = G.phaseOf(run); const ev = G.place(run, 0, 7, 0); const x = one(ev, 'shake'); assert.deepEqual([x.left, run.fight.left, run.fight.bar, run.fight.phase, run.fight.marks, run.fight.fog], [s / 2, s / 2, 4, 'play', null, null]); assert.equal(all(ev, 'bar').length + all(ev, 'won').length, 0); assert.ok(!run.fight.tray.some((p) => p?.held));
   run.fight.left = 50; run.fight.board = set(ROW).fight.board; run.fight.tray = [{ s: 'dot', c: 0 }, { s: 'dot', c: 0 }, null]; const end = G.place(run, 0, 7, 0); assert.equal(all(end, 'shake').length, 0); one(end, 'won');
 });
-test('Double Trouble deals two blocks', () => { const run = G.newRun({ seed: 'two', fights: ['double'] }); G.start(run); assert.deepEqual([run.fight.tray.length, run.fight.need], [2, 2]); });
 test('Bandit has as many reels as his phase says, and each brings its own attack', () => { const seen = new Set(); for (let k = 0; k < 6; k++) { const run = G.newRun({ seed: 'reel' + k, fights: ['bandit'], hearts: 9 }); const rand = B.dice('reel'); G.start(run); let bar = 0; B.fight(run, 'casual', rand, (ev) => { for (const e of ev) { if (e.t === 'bar') bar = e.bar; if (e.t === 'mark') { assert.equal(e.reels.length, bar < 2 ? 0 : bar === 2 ? 1 : 2); e.reels.forEach((id) => seen.add(id)); } } }); } assert.ok(seen.size >= 4); });
 test('everybody says what they do in words that fit, for every phase, stage and difficulty', () => { for (const id of Object.keys(G.FIGHTS)) for (const level of ['easy', 'normal', 'hard']) for (const at of G.FIGHTS[id].stages?.length ? G.FIGHTS[id].stages.map((s) => `${s}-1`) : [undefined]) for (const powers of [{}, { extratray: true }]) { const run = G.newRun({ seed: 'say', fights: [at ? { id, at } : id], level }); run.powers = powers; run.fight = { id, bar: 0 }; for (let b = 0; b < barsOf(id); b++) { const p = G.phaseOf(run, b); for (const s of [p.does, p.what]) assert.ok(s && s.length <= 40 && !/[{}]|undefined|NaN/.test(s) && /^[A-Z0-9’]/.test(s), `${id} ${level} ${s}`); assert.ok(p.size > 500 && p.size % 50 === 0 && p.every >= 1); if (powers.extratray) assert.ok(!/every tray\b/.test(p.does)); } } });
 test('a new bar and a lost heart let the lines go, open the tray and call off what was coming', () => { const run = set(['.1111111', E, E, E, E, E, '1.......', '.1111111'], { fight: 'judge', left: 60, frozen: { rows: [], cols: [0, 1, 2, 3, 4, 5, 6, 7] }, marks: [{ i: 20, g: 0, way: 'one' }], moves: [] }); const ev = G.place(run, 0, 7, 0); one(ev, 'bar'); assert.equal(run.fight.marks, null); assert.equal(run.fight.wait, G.phaseOf(run).every - 1); });
+
+// ---- three bosses with a trick of their own, and the knock-out
+/** A board with people on it: v ^ > < is a guard who goes that way, and K the King. `see` draws one. */
+const GOES = { v: 'down', '^': 'up', '>': 'right', '<': 'left' };
+const stage = (lines, { king = 'down', ...rest } = {}) => { const run = set(lines.map((l) => l.replace(/[v^<>K]/g, '.')), rest); lines.forEach((l, r) => [...l].forEach((ch, c) => { if (GOES[ch]) run.fight.board[spot(r, c)] = { c: -1, k: 'guard', d: GOES[ch], n: 0 }; else if (ch === 'K') run.fight.board[spot(r, c)] = { c: -1, k: 'king', d: king, n: 0, w: -1 }; })); return run; };
+const see = (run) => Array.from({ length: G.mapOf(run).h }, (_, r) => run.fight.board.slice(r * 8, r * 8 + G.mapOf(run).w).map((x) => (!x ? '.' : x.k === 'guard' ? Object.keys(GOES).find((k) => GOES[k] === x.d) : x.k === 'king' ? 'K' : x.k ? 'o' : x.c)).join(''));
+const more = (run, tray = 'dot dot dot') => { run.fight.tray = tray.split(' ').map((s) => (s === '-' ? null : { s, c: 0 })); run.fight.need = run.fight.tray.filter(Boolean).length; };
+/** Some of the maps, one fight after another, with a test player: `each(run, events)` after every move. */
+const tour = (id, each, { n = 16, how = 'casual', maps = Object.keys(G.MAP).filter((m) => !G.MAP[m].proto), hearts = 9, crowns = [] } = {}) => { for (let k = 0; k < n; k++) { const run = G.newRun({ seed: `${id}${k}`, fights: [id], map: maps[k % maps.length], token: 1 + (k % 5), hearts, crowns }); const rand = B.dice(id + k); each(run, G.start(run)); B.fight(run, how, rand, (ev) => each(run, ev), 400); } };
+
+test('Dizzy spins the board: everything falls to the side it leaned to, which is down then', () => {
+  let x = lands(['1.2.....', E, E, E, E, E, E, '3......'.padEnd(8, '.')], [], { moves: [{ k: 'tumble', side: 'right', n: 0 }], fight: 'dizzy', r: 4, c: 7 }); assert.deepEqual(see(x.run), [E, E, E, E, E, E, '.......1', '3..0...2']);
+  x = lands(['1.2.....', E, E, E, E, E, E, E], [], { moves: [{ k: 'tumble', side: 'left', n: 0 }], fight: 'dizzy', r: 4, c: 0 }); assert.deepEqual(see(x.run), [E, E, E, E, E, E, '2.......', '1...0...']);
+  const e = one(x.ev, 'tumble'); assert.deepEqual([e.way, e.falls, e.stones], ['back', [[spot(5, 0), spot(6, 0)]], []]);
+});
+test('what falls the furthest turns to stone, and only from three squares on', () => {
+  const lines = ['1.......', '.2......', '..3.....', '....4...', '.....1..', E, E, E]; let x = lands(lines, [], { moves: [{ k: 'tumble', side: 'right', n: 2 }], fight: 'dizzy' }); assert.equal(see(x.run)[7], '0..143oo'); assert.equal(one(x.ev, 'tumble').stones.length, 2);
+  x = lands(lines, [], { moves: [{ k: 'tumble', side: 'right', n: 9 }], fight: 'dizzy' }); assert.equal(see(x.run)[7], '0..1oooo'); assert.equal(x.run.stats.stones, 4); x = lands(['o.......', E, E, E, E, E, E, E], [], { moves: [{ k: 'tumble', side: 'right', n: 9 }], fight: 'dizzy' }); assert.equal(one(x.ev, 'tumble').stones.length, 0);
+});
+test('a spin that turns nothing to stone knocks Dizzy out, and lines it fills pop', () => {
+  const lines = ['.....1..', '......1.', '......1.', '......1.', '......1.', '......1.', '......1.', E]; const { run, ev } = lands(lines, [], { moves: [{ k: 'tumble', side: 'right', n: 3 }], fight: 'dizzy', left: 1600 }); assert.deepEqual(one(ev, 'pop').rows, [7]); one(ev, 'knock'); assert.deepEqual([run.fight.knock, run.fight.marks], [1, null]);
+  run.fight.board = set(ROW).fight.board; more(run); const { gain } = G.preview(run, 0, 7, 0); const p = one(G.place(run, 0, 7, 0), 'pop'); assert.deepEqual([p.gain, p.knock, gain], [2 * Math.round(100 * p.times), true, p.gain]); G.place(run, 1, 0, 0); const next = G.place(run, 2, 0, 7); one(next, 'wake'); assert.equal(run.fight.knock, 0);
+  assert.equal(all(lands([E, E, E, E, E, E, E, E], [], { moves: [{ k: 'tumble', side: 'right', n: 3 }], fight: 'dizzy' }).ev, 'knock').length, 0);
+});
+test('a map that can’t be turned rocks to one side and back', () => { for (const map of ['tower', 'heart', 'jumbo']) { const run = G.newRun({ seed: map, fights: ['dizzy'], map }); G.start(run); const f = run.fight; const m = G.MAP[map]; f.board = m.on.map(() => null); const row = m.rows[4]; f.board[row[0]] = { c: 1 }; Object.assign(f, { marks: [], moves: [{ k: 'tumble', side: 'right', n: 0 }], need: 1 }); f.tray = [{ s: 'dot', c: 2 }, null, null]; const e = one(G.place(run, 0, 1, 1), 'tumble'); assert.equal(e.way, null); assert.equal(f.board[row[row.length - 1]].c, 1); } });
+test('a spin never brings more stones than its phase says, and there is a way to be rid of all of them', () => { let [n, clean] = [0, 0]; tour('dizzy', (run, ev) => { for (const e of all(ev, 'tumble')) { n++; if (!e.stones.length) clean++; assert.ok(e.stones.length <= 7); assert.ok(e.falls.every(([i, to]) => G.mapOf(run).on[i] && G.mapOf(run).on[to])); } }); assert.ok(n > 60 && clean > 3, `${n} ${clean}`); });
+
+test('the squares that look cracked before a spin are the ones that turn to stone', () => {
+  const rand = B.dice('cracks'); let [few, tied, none] = [0, 0, 0];
+  for (let k = 0; k < 900; k++) {
+    const thick = 0.03 + 0.42 * rand(); const lines = Array.from({ length: 8 }, (_, r) => Array.from({ length: 8 }, (_, c) => (r === c || rand() > thick ? '.' : rand() < 0.15 ? 'o' : '1')).join(''));
+    const move = { k: 'tumble', side: k % 2 ? 'left' : 'right', n: 1 + (k % 8), lot: k % 40 }; const { run, ev } = lands(lines, [], { moves: [move], fight: 'dizzy', r: 0, c: 0 }); const e = one(ev, 'tumble');
+    if (ev.slice(0, ev.indexOf(e)).some((x) => x.t === 'pop')) continue;
+    const before = set(lines, { fight: 'dizzy' }).fight.board; before[0] = { c: 1 }; const { falls, far, most } = G.tumbling(before, move.side); const to = Object.fromEntries(falls); const turn = G.mapOf(run).ways[e.way];
+    assert.deepEqual(G.doomed(before, move).map((i) => turn[to[i]]), e.stones); assert.equal(e.stones.length, Math.min(move.n, most, far.length));
+    if (!far.length) none++; else if (far.length <= e.stones.length) few++; else tied++;
+  }
+  assert.ok(few > 100 && tied > 100 && none > 5, `${few} ${tied} ${none}`);
+});
+test('a spin keeps to what it showed: a block that is out of the way changes nothing', () => {
+  const lines = ['1.......', '1.......', '1.......', '1.......', '1.......', E, E, E]; const shown = new Set();
+  for (let lot = 0; lot < 40; lot++) { const { fight } = set(lines, { fight: 'dizzy' }); const move = { side: 'right', n: 3, lot }; const was = G.doomed(fight.board, move); assert.equal(was.length, 3); fight.board[spot(7, 7)] = { c: 1 }; assert.deepEqual(G.doomed(fight.board, move), was); was.forEach((i) => shown.add(i)); }
+  assert.equal(shown.size, 5);
+});
+
+test('with Double Trouble every block lands twice, and the copy takes only what is free', () => {
+  const run = set(B0, { fight: 'double', tray: 'v3 dot h2', twice: true }); let e = one(G.place(run, 0, 2, 1), 'place'); assert.deepEqual([e.cells, e.twin], [[17, 25, 33], [22, 30, 38]]); run.fight.board[spot(7, 5)] = { c: 3 }; e = one(G.place(run, 1, 7, 2), 'place'); assert.deepEqual([e.cells, e.twin], [[58], []]); e = one(G.place(run, 2, 5, 3), 'place'); assert.deepEqual([e.cells, e.twin, see(run)[5]], [[43, 44], [], '...00...']);
+});
+test('half a row is a whole row there, and one block can pop two columns', () => {
+  let run = set([E, E, E, E, E, E, E, '..1111..'], { fight: 'double', tray: 'h2 dot dot', twice: true }); assert.deepEqual(G.preview(run, 0, 7, 0).rows, [7]); assert.deepEqual(one(G.place(run, 0, 7, 0), 'pop').rows, [7]);
+  run = set([E, '1......1', '1......1', '1......1', '1......1', '1......1', '1......1', '1......1'], { fight: 'double', tray: 'dot dot dot', twice: true }); const see0 = G.preview(run, 0, 0, 0); const p = one(G.place(run, 0, 0, 0), 'pop'); assert.deepEqual([p.cols, p.gain, see0.gain, see0.twin], [[0, 7], 250, 250, [7]]);
+});
+test('a copy covers its mark too, and all stones blocked knock them out', () => { const marks = [{ i: 1, way: 'mirror' }, { i: 6, way: 'mirror' }]; const run = set(B0, { fight: 'double', tray: 'dot - -', twice: true, marks: marks.map((m) => ({ g: 0, ...m })), moves: [] }); const ev = G.place(run, 0, 0, 1); assert.deepEqual(one(ev, 'place').covered.sort(), [1, 6]); assert.equal(one(ev, 'land').perfect, true); one(ev, 'knock'); assert.equal(all(ev, 'hit').length, 0); assert.equal(run.fight.knock, 1); });
+test('the copy of a block with a hammer crushes stones as well', () => { const run = set(['oo....oo', E, E, E, E, E, E, E], { fight: 'double', tray: 'q3 dot dot', twice: true }); const e = one(G.place(run, 0, 0, 0), 'place'); assert.deepEqual([e.crushed.sort((a, b) => a - b), e.twin.length], [[0, 1, 6, 7], 9]); });
+test('their board begins as its own mirror image, on every map and without a full line', () => { for (const map of G.MAPS) for (const pic of Object.keys(G.picsOf(map))) for (const token of [1, 3]) { const run = G.newRun({ seed: map.id + pic, fights: ['double'], map: map.id, token }); run.fights[0].pic = pic; G.start(run); const { board } = run.fight; const way = map.ways[map.flips]; if (!(run.map === 'zigzag' && token === 3)) assert.ok(map.cells.every((i) => !!board[i] === !!board[way[i]] && board[i]?.c === board[way[i]]?.c), `${map.id} ${pic}`); assert.equal([...map.rows, ...map.cols].filter((l) => l.every((i) => board[i] && !G.isStone(board[i]))).length, 0, `${map.id} ${pic}`); } });
+
+test('a guard takes one step with every block, and stops at what is in his way', () => {
+  const run = stage([E, '..v.....', E, '......<.', '..1.....', E, E, E], { fight: 'king', tray: 'dot dot dot' }); let e = one(G.place(run, 0, 7, 7), 'march'); assert.deepEqual(see(run).slice(1, 5), [E, '..v.....', '.....<..', '..1.....']); assert.deepEqual([e.steps.length, e.stays], [2, []]);
+  e = one(G.place(run, 1, 7, 6), 'march'); assert.deepEqual(see(run).slice(2, 5), [E, '..v.<...', '..1.....']); e = one(G.place(run, 2, 7, 5), 'march'); assert.deepEqual([see(run)[3], e.stays], ['..v<....', [spot(3, 2)]]);
+});
+test('guards behind each other all move, and one at the edge stays there', () => { const run = stage(['v.......', 'v.......', E, E, E, E, E, '.......v'], { fight: 'king', tray: 'dot dot dot' }); const e = one(G.place(run, 0, 4, 4), 'march'); assert.deepEqual([see(run)[0], see(run)[1], see(run)[2], see(run)[7]], [E, 'v.......', 'v.......', '.......v']); assert.deepEqual(e.stays, [63]); });
+test('a line with guards in it pops: a strike, and the last one down knocks the King out', () => {
+  const run = stage([E, E, E, E, E, '3.......', '3.......', '.v11v111'], { fight: 'king', tray: 'dot dot dot', left: 3000 }); const see0 = G.preview(run, 0, 7, 0); assert.deepEqual(see0.men.sort(), [57, 60]); const ev = G.place(run, 0, 7, 0); const s = one(ev, 'strike'); assert.deepEqual([s.guards, s.king, s.gain], [2, false, 2 * G.STRIKE]); one(ev, 'knock'); assert.equal(run.fight.knock, 2); assert.equal(run.fight.left, 3000 - 100 - 2 * G.STRIKE);
+  G.place(run, 1, 0, 0); assert.equal(all(G.place(run, 2, 0, 7), 'wake').length, 0); assert.equal(run.fight.knock, 1); more(run, 'dot - -'); one(G.place(run, 0, 3, 3), 'wake');
+  const two = stage([E, 'v.......', E, E, E, E, E, '.v111111'], { fight: 'king', tray: 'dot dot dot' }); assert.equal(all(G.place(two, 0, 7, 0), 'knock').length, 0);
+});
+test('a guard who walks into the last gap of a line pops it', () => { const run = stage([E, E, E, E, E, E, '...v....', '111.1111'], { fight: 'king', tray: 'dot dot dot' }); const ev = G.place(run, 0, 0, 0); assert.deepEqual(one(ev, 'pop').rows, [7]); one(ev, 'strike'); assert.deepEqual(ev.map((e) => e.t).filter((t) => ['march', 'pop', 'strike', 'knock'].includes(t)), ['march', 'pop', 'strike', 'knock']); });
+test('guards who are still there when the next ones come turn to stone', () => { const run = stage([E, E, E, '...v....', '...1....', E, E, E], { fight: 'king', tray: 'dot - -', marks: [{ i: 0, g: 0, way: 'guard', d: 'down' }, { i: 7, g: 1, way: 'guard', d: 'down' }], moves: [] }); const ev = G.place(run, 0, 7, 7); assert.deepEqual(one(ev, 'dig').cells, [27]); assert.deepEqual([see(run)[0], see(run)[3]], ['v......v', '...o....']); assert.equal(run.fight.board[27].s, 'knight'); });
+test('no way in for any of them knocks the King out too', () => { const run = stage(B0, { fight: 'king', tray: 'dot - -', marks: [{ i: 0, g: 0, way: 'guard', d: 'down' }], moves: [] }); const ev = G.place(run, 0, 0, 0); assert.equal(one(ev, 'land').perfect, true); one(ev, 'knock'); assert.equal(run.fight.board.some(G.walks), false); });
+test('the King walks 2 by 2 over whatever is there, and turns around at the edge', () => {
+  const run = stage([E, E, E, 'KK......', 'KK......', '1o......', E, E], { fight: 'king', bar: 4, tray: 'dot dot dot' }); let e = one(G.place(run, 0, 0, 7), 'march'); assert.deepEqual([e.king.crushed, see(run)[3], see(run)[4], see(run)[5]], [[40, 41], E, 'KK......', 'KK......']);
+  G.place(run, 1, 0, 6); G.place(run, 2, 0, 5); assert.equal(see(run)[7], 'KK......'); more(run); e = one(G.place(run, 0, 0, 4), 'march'); assert.deepEqual([e.king.d, see(run)[5], see(run)[7]], ['up', 'KK......', E]);
+});
+test('one line takes all of the King, and that is worth a lot', () => { const run = stage([E, E, E, E, E, E, 'KK......', 'KK.11111'], { fight: 'king', bar: 4, tray: 'dot dot dot', left: 5000 }); const ev = G.place(run, 0, 7, 2); const s = one(ev, 'strike'); assert.deepEqual([s.king, s.gain, s.men.length], [true, G.KING, 4]); one(ev, 'knock'); assert.equal(run.fight.board.some(Boolean), false); });
+test('the King comes down on what is there, and leaves a statue where he stood', () => { let x = lands([E, E, E, '..11....', E, E, E, E], [], { moves: [{ k: 'king', cells: [18, 19, 26, 27], d: 'down' }], fight: 'king', bar: 4 }); assert.deepEqual([one(x.ev, 'king').crushed, see(x.run)[2], see(x.run)[3]], [[26, 27], '..KK....', '..KK....']); const run = stage([E, 'KK......', 'KK......', E, E, E, E, E], { fight: 'king', bar: 4, tray: 'dot - -', marks: [], moves: [{ k: 'king', cells: [36, 37, 44, 45], d: 'up' }] }); one(G.place(run, 0, 0, 7), 'dig'); assert.equal(run.fight.board.filter((c) => c?.k === 'stone').length, 4); assert.equal(run.fight.board.filter((c) => c?.k === 'king').length, 4); });
+test('a broken bar and a lost heart send everyone who walks home', () => { let run = stage([E, 'v.......', E, E, E, E, '1.......', '.1111111'], { fight: 'king', left: 50 }); one(G.place(run, 0, 7, 0), 'bar'); assert.equal(run.fight.board.some(G.walks), false); run = stage(FULL.map((l, r) => (r ? l : l)), { fight: 'king', tray: 'dot q3 q3', swaps: 0 }); const i = run.fight.board.findIndex((x) => x); run.fight.board[i] = { c: -1, k: 'guard', d: 'up', n: 0 }; const ev = G.place(run, 0, 0, 0); one(ev, 'heart'); assert.equal(run.fight.board.some(G.walks), false); });
+test('a guard in a full line that waits is caught in it', () => { const run = stage([E, E, E, 'v111111.', E, E, E, E], { fight: 'king', tray: 'dot dot dot', crowns: 'megaphone scoops' }); assert.equal(one(G.place(run, 0, 3, 7), 'ripe').left, 2); assert.equal(see(run)[3], 'v1111110'); G.place(run, 1, 7, 7); assert.equal(see(run)[3], 'v1111110'); });
+test('guards come in at the edge, one lane each, and the King always has a place', () => { const seen = { down: 0, right: 0, left: 0, king: 0 }; tour('king', (run, ev) => { const map = G.mapOf(run); for (const e of all(ev, 'mark')) { for (const m of e.marks) { seen[m.d]++; const lane = m.d === 'down' ? map.cols[m.i & 7] : map.rows[m.i >> 3]; assert.equal(m.i, m.d === 'left' ? lane[lane.length - 1] : lane[0]); } assert.equal(new Set(e.marks.map((m) => m.i)).size, e.marks.length); for (const m of e.moves) { seen.king++; assert.equal(m.cells.length, 4); assert.ok(m.cells.every((i) => map.on[i])); } } for (const e of all(ev, 'march')) if (e.king) assert.ok(e.king.to.every((i) => map.on[i])); }); assert.ok(Object.values(seen).every((n) => n > 8), JSON.stringify(seen)); });
+test('the King is never cut in half: not by paint, by gravity, or by Demo', () => {
+  let run = stage([E, E, E, E, '.KK.....', '.KK.....', E, '.1111111'], { fight: 'king', bar: 4, tray: 'dot dot dot', crowns: 'chameleon' }); let e = one(G.place(run, 0, 7, 0), 'pop'); assert.ok(e.splash.every((i) => !G.walks(run.fight.board[i]))); assert.equal(run.fight.board.filter((x) => x?.k === 'king').length, 4);
+  run = stage([E, '.1......', '.KK.....', '.KK.....', E, '..1.....', E, E], { fight: 'king', bar: 4 }); run.boosters = ['gravity']; e = one(G.use(run, 0, null), 'gravity'); assert.deepEqual(see(run), [E, '.1......', '.KK.....', '.KK.....', E, E, E, '..1.....']); assert.deepEqual(e.falls, [[spot(5, 2), spot(7, 2)]]);
+  run = stage(['.KK.....', '.KK.....', E, E, E, E, E, E], { fight: 'king', bar: 4, tray: 'dot - -', marks: [], moves: [{ k: 'floor', gaps: [0, 5] }] }); assert.equal(one(G.place(run, 0, 4, 4), 'dig').cells.length, 4); assert.equal(run.fight.board.some((x) => x?.k === 'king'), false); // the statue of him is stone, and that may be cut
+  run = stage([E, E, '.KK.....', '.KK.....', E, E, E, E], { fight: 'king', bar: 4 }); run.fight.board[spot(2, 1)] = null; assert.equal(one(G.place(run, 0, 7, 7), 'dig').cells.length, 3); assert.equal(G.menOf(run.fight.board).length, 0);
+});
+test('a booster that takes the last guard knocks the King out as well', () => { const run = stage([E, E, '...v....', E, E, E, E, E], { fight: 'king' }); run.boosters = ['hammer']; const ev = G.use(run, 0, spot(2, 3)); assert.deepEqual(one(ev, 'smash').cells, [spot(2, 3)]); one(ev, 'knock'); });
+test('the preview says what the rules do, copies and guards too', () => { let n = 0; for (const id of ['double', 'king', 'dizzy']) tour(id, (run) => { const f = run.fight; if (f.phase !== 'play') return; const k = f.tray.findIndex((p) => p && !p.hid); if (k < 0 || f.asks) return; const m = G.mapOf(run); const spots = m.cells.filter((i) => G.fits(f.board, f.tray[k].s, i >> 3, i & 7, G.hammer(run, f.tray[k].s))); if (!spots.length) return; const i = spots[(n * 7) % spots.length]; const p = G.preview(run, k, i >> 3, i & 7); const copy = JSON.parse(JSON.stringify(run)); const ev = G.place(copy, k, i >> 3, i & 7); const e = one(ev, 'place'); assert.deepEqual([p.cells, p.twin], [e.cells, e.twin]); const pop = ev[ev.findIndex((x) => x.t === 'pop' || x.t === 'march' || x.t === 'deal')]; if (p.lines.length) { assert.deepEqual([p.rows, p.cols, p.gain], [pop.rows, pop.cols, pop.gain]); n++; } n++; }, { n: 8 }); assert.ok(n > 400, `${n}`); });
+test('a new tray is never a dead end, whatever walks or lands twice', () => {
+  // Every way to place the tray, until one works. It goes by the real rules, on copies of the run.
+  const works = (run) => { const { no } = run.fight; let left = 700; const go = (now) => { const f = now.fight; if (f.phase !== 'play' || f.no !== no) return true; for (const k of f.tray.flatMap((p, i) => (p ? [i] : []))) for (let i = 0; i < G.mapOf(now).on.length; i++) { const s = f.tray[k].s; if (!G.fits(f.board, s, i >> 3, i & 7, G.hammer(now, s))) continue; if (--left < 0) return null; const copy = JSON.parse(JSON.stringify(now)); const ev = G.place(copy, k, i >> 3, i & 7); if (ev.some((e) => e.t === 'tight' || e.t === 'heart')) continue; const end = go(copy); if (end !== false) return end; } return false; }; return go(run); };
+  let [n, open] = [0, 0]; for (const id of ['double', 'king', 'dizzy']) tour(id, (run, ev) => { const e = ev.findLast((x) => x.t === 'deal'); if (!e || e.small || run.fight.phase !== 'play' || run.fight.board.filter(Boolean).length < G.mapOf(run).cells.length * 0.45) return; const end = works(run); if (end === null) open++; else { n++; assert.equal(end, true, `${id} ${run.map} ${see(run).join('/')} ${e.tray.map((p) => p.s)}`); } }, { n: 8, how: 'hasty' }); assert.ok(n > 60, `${n} ${open}`);
+});
 
 // ---- boosters
 const using = (id, lines, at = null, rest = {}) => { const run = set(lines, { tray: 'dot q2 h3', ...rest }); run.boosters = [id]; const ev = G.use(run, 0, at); return { run, ev, f: run.fight }; };
