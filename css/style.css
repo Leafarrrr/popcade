@@ -611,7 +611,7 @@ body[data-arena="bandit"] { --s1: #ff7a6b; --s2: #d6213f; --s3: #6b0b2e; }
 /* The game in 3D: the board lies back, and its squares stand up (play.js). */
 #board { transform-origin: 50% 50%; transition: transform .35s ease-in; }
 #play.threed #board { transform: perspective(820px) rotateX(27deg) scale(.9); transition: transform .9s cubic-bezier(.3, 1.3, .5, 1); }
-#play.threed :is(#halo, #alarm) { transform: translate(-50%, -50%) perspective(820px) rotateX(27deg) scale(.9); }
+#play.threed :is(#halo, #alarm) { transform: perspective(820px) rotateX(27deg) scale(.9); }
 #play.snap #board { transition: none; }
 /* A last screen that isn't true gives itself away */
 #cover.fake.glitch { filter: grayscale(.75) contrast(1.25); }
