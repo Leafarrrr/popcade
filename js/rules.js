@@ -5,7 +5,8 @@
 //   2. No block fits: one of 3 hearts is gone, and three small blocks come. The board is never wiped.
 //   3. Every few trays something comes, on squares that were marked a tray before. There is always a way to stop it:
 //      cover a mark on a free square, and pop a mark on one of yours.
-//   4. Bosses have 3 bars, champions have 5, and with each bar they do more. One pop breaks one bar at most.
+//   4. Bosses have 3 bars, champions have 5, and with each bar they do more. One pop breaks one bar at most. Who is beaten
+//      at his own trick is knocked out for a tray, and then everything that pops counts double.
 //   5. Popping again and again builds a combo, and the combo multiplies every pop.
 //   6. Crowns, patterns and Blockprints add to a pop, or bend one of these rules (crowns.js, goods.js). Two crowns of one
 //      build switch on the trick of that build, and more of them make it better (sets.js).
@@ -35,6 +36,10 @@ export const lineOf = (way, n, on = map) => (way === 'row' ? on.rows : on.cols)[
 
 export const SWEEP = 300;                // the whole board empty after a pop
 export const BLOCKED = 200;              // every mark met in time
+
+export const FAR = 3;                    // a square that tumbles this far can turn to stone
+export const STRIKE = 80;                // a guard of the King who goes along with a line
+export const KING = 400;                 // and the King himself
 
 export const DRIP = 0.03;                // how much of a bar leaks out with each drip
 export const FOG = 2;                    // how many trays a handprint stays on the glass
@@ -166,6 +171,8 @@ const color = (run) => { const colors = colorsOf(run); return colors ? pick(run,
 
 export const isStone = (cell) => cell?.k === 'stone';
 const isSquare = (cell) => !!cell && !isStone(cell);
+/** A guard of the King, or the King himself on his 2 by 2 squares. They fill a line like a block of yours. */
+export const walks = (cell) => cell?.k === 'guard' || cell?.k === 'king';
 const filled = (board) => board.reduce((n, cell) => n + (cell ? 1 : 0), 0);
 /** Does this block have a hammer? Big ones do, and with a Steamroller they all do. */
 export const hammer = (run, shape) => SHAPES[shape].size >= BIG - (power(run, 'heavy') ? V.heavy : 0) || has(run, 'steamroller');
@@ -216,7 +223,7 @@ export function fullest(board, rows = [], cols = [], frozen = FREE) {
   map.cols.forEach((line, c) => { if (!cols.includes(c) && !frozen.cols.includes(c)) count('col', c, line.filter((i) => !rows.includes(rowOf(i)))); });
   return best;
 }
-/** These stones, and all that hang together with them: a cat is one thing, however many squares it lies on. */
+/** These squares, and all that hang together with them: a cat is one thing, however many squares it lies on, and so is the King. */
 function whole(board, list) {
   const ties = new Set(list.map((i) => board[i]?.w).filter(Boolean));
   return ties.size ? map.cells.filter((i) => list.includes(i) || ties.has(board[i]?.w)) : list;
@@ -241,6 +248,13 @@ function blast(run, board, from, spared) {
     }
   }
   return { cells, more };
+}
+/** Where the copy of a block lands that comes down on these squares, when everything lands twice: on those that are free. With a hammer it crushes stones too. */
+function twinOf(run, spots, big) {
+  const { board, twice } = run.fight;
+  if (!twice) return [];
+  const way = map.ways[map.flips];
+  return spots.map((i) => way[i]).filter((i) => !spots.includes(i) && (!board[i] || (big && isStone(board[i]))));
 }
 /** How many sides of a block touch something: a square, a stone, or the edge of the board. `board`: with the block on it. */
 const sidesOf = (board, spots) => spots.reduce((n, i) => n + 4 - map.beside[i].filter((j) => spots.includes(j) || !board[j]).length, 0);
@@ -278,8 +292,10 @@ function burst(run, board, rows, cols, { big = false, last = false, net = false,
   for (const i of more) { broke.push(i); gone.add(i); }
   for (const i of blown) { gone.add(i); if (!board[i].k) { squares.push(i); if (board[i].c >= 0) tones[board[i].c]++; if (board[i].c === main) top++; } }
   const boom = T.boom * blown.length;
+  for (const i of whole(board, [...gone])) gone.add(i); // one square of the King, and all of him goes
+  const men = [...gone].filter((i) => walks(board[i]));
   const age = squares.reduce((sum, i) => sum + Math.max(0, f.no - (board[i].n || 0)), 0);
-  const near = map.cells.filter((i) => isSquare(board[i]) && !gone.has(i) && !freed.includes(i) && beside(i, rows, cols));
+  const near = map.cells.filter((i) => isSquare(board[i]) && !walks(board[i]) && !gone.has(i) && !freed.includes(i) && beside(i, rows, cols));
   const full = filled(board);
   const edge = has(run, 'pictureframe') ? outer(rows, cols) : 0;
   const x = {
@@ -291,13 +307,14 @@ function burst(run, board, rows, cols, { big = false, last = false, net = false,
   };
   const pay = payOf(run, x);
   if (f.double) pay.gain *= 2;
+  if (f.knock) pay.gain *= 2;
   const coins = f.midas ? B.midas * x.lines : 0;
   if (f.midas) pay.gain = 0;
   // Every square of Player 2 that goes along takes a share of it.
   const grey = squares.filter((i) => board[i].k === 'p2').length;
   const cut = Math.round(pay.gain * Math.min(0.8, GREY * grey));
   pay.gain -= cut;
-  return { rows, cols, lines, squares, extra, bombed, main, broke, cracked: cracked.filter((i) => !gone.has(i)), freed, blown, boom, gone: [...gone], splash: has(run, 'chameleon') ? near : [], x, coins, grey, cut, outer: edge, ...pay };
+  return { rows, cols, lines, squares, extra, bombed, main, men, broke, cracked: cracked.filter((i) => !gone.has(i)), freed, blown, boom, gone: [...gone], splash: has(run, 'chameleon') ? near : [], x, coins, grey, cut, outer: edge, ...pay };
 }
 /**
  * How many blocks the full line of this board waits for another one, before it pops. 0: it pops now, as two lines do, or
@@ -330,23 +347,25 @@ export function preview(run, slot, r, c) {
   const big = hammer(run, piece.s);
   const spots = SHAPES[piece.s].cells.map(([y, x]) => at(r + y, c + x));
   const board = f.board.slice();
-  const crushed = underneath(run, board, spots, big);
+  const twin = twinOf(run, spots, big);
+  const own = twin.length ? [...spots, ...twin] : spots;
+  const crushed = underneath(run, board, own, big);
   const many = stones(board, crushed);
   for (const i of crushed) board[i] = null;
-  for (const i of spots) board[i] = { c: piece.c, n: f.no };
+  for (const i of own) board[i] = { c: piece.c, n: f.no };
   const { rows, cols } = fullLines(board, f.frozen);
-  const how = { big, last: isLast(f, slot), color: piece.c, size: spots.length, sides: sidesOf(board, spots), own: spots, crushed };
+  const how = { big, last: isLast(f, slot), color: piece.c, size: spots.length, sides: sidesOf(board, spots), own, crushed };
   const left = waitOf(run, board, rows, cols, how, waited(f));
   if (left || (!rows.length && !cols.length)) {
-    const { cells: blown, more } = blast(run, board, crushed, [...spots, ...cellsOf(rows, cols)]);
+    const { cells: blown, more } = blast(run, board, crushed, [...own, ...cellsOf(rows, cols)]);
     return {
-      cells: spots, crushed, rows: [], cols: [], lines: [], breaks: more, cracks: [], bombed: [], extra: [], freed: [], blown, saves: stopped(f, blown).map((m) => m.i), gain: 0, by: [], coins: 0, grey: 0, cut: 0,
+      cells: spots, twin, men: blown.filter((i) => walks(board[i])), crushed, rows: [], cols: [], lines: [], breaks: more, cracks: [], bombed: [], extra: [], freed: [], blown, saves: stopped(f, blown).map((m) => m.i), gain: 0, by: [], coins: 0, grey: 0, cut: 0,
       waits: left ? { rows, cols, left } : null, stones: stonePay(run, { crushed: many, broke: stones(board, more) }).gain + T.boom * blown.length,
     };
   }
   const b = burst(run, board, rows, cols, how);
   return {
-    cells: spots, crushed, rows: b.rows, cols: b.cols, lines: b.lines, breaks: b.broke, cracks: b.cracked, bombed: b.bombed, extra: b.extra, freed: b.freed, blown: b.blown, waits: null,
+    cells: spots, twin, men: b.men, crushed, rows: b.rows, cols: b.cols, lines: b.lines, breaks: b.broke, cracks: b.cracked, bombed: b.bombed, extra: b.extra, freed: b.freed, blown: b.blown, waits: null,
     saves: stopped(f, b.gone).map((m) => m.i),
     gain: b.gain, by: b.by, coins: b.coins, grey: b.grey, cut: b.cut, stones: stonePay(run, { crushed: many, broke: stones(board, b.broke) }).gain,
   };
@@ -389,13 +408,44 @@ const bitsOf = (list) => list.reduce((n, k) => n | (1 << k), 0);
 let looks = 0; // how many places `allFit` may still try: a very crowded board has too many ways to look at them all
 let still = [0, 0]; // the rows and the columns that can't pop now
 let inOrder = false; // only from left to right
+let mirror = null; // everything lands twice: how a row of bits looks in the mirror, and whether up is down there too
+const mirrors = {};
+const mirrorOf = () => (mirrors[map.id] ||= { over: map.flips === 'half', bits: upTo(256).map((n) => bitsOf(upTo(map.w).filter((c) => n >> c & 1).map((c) => map.w - 1 - c))) });
+
+/** Takes the full lines off a board of bits. Weak stones beside them go along, and where there was gum the square stays. */
+function popBits(b, s, g) {
+  const { bits: area, off } = map;
+  const cols = b.reduce((all, row) => all & row, map.wide) & ~still[1];
+  const full = b.map((row, n) => row === 255 && !(still[0] >> n & 1));
+  if (!cols && !full.includes(true)) return false;
+  for (let y = 0; y < map.h; y++) {
+    const side = cols & area[y];
+    s[y] &= ~((full[y - 1] ? area[y - 1] : 0) | (full[y + 1] ? area[y + 1] : 0) | (side << 1) | (side >> 1));
+    const pops = full[y] ? 255 : cols;
+    b[y] = (b[y] & ~pops) | (g[y] & pops) | off[y];
+    g[y] &= ~pops;
+  }
+  return true;
+}
+/** Everyone who walks takes a step on a board of bits, and lines pop before it and after it, as in `march`. Returns who is left. */
+function marchBits(b, s, t, g, men) {
+  const bit = (i) => 1 << colOf(i);
+  const there = (i) => (b[rowOf(i)] | s[rowOf(i)] | t[rowOf(i)]) & bit(i);
+  const set = (i) => { const r = rowOf(i); b[r] |= bit(i); s[r] &= ~bit(i); t[r] &= ~bit(i); };
+  const unset = (i) => { b[rowOf(i)] &= ~bit(i); };
+  // A man whose line has popped is gone. The King goes as soon as one of his squares does.
+  const alive = (list) => list.filter((m) => { const on = m.big ? throne(m.i) : [m.i]; if (on.every(there)) return true; on.forEach(unset); return false; });
+  let left = alive(men.map((m) => ({ ...m })));
+  walk(left, there, (m, to) => { for (const i of m.big ? throne(m.i) : [m.i]) unset(i); for (const i of m.big ? throne(to) : [to]) set(i); m.i = to; });
+  if (left.length && popBits(b, s, g)) left = alive(left);
+  return left;
+}
 /**
  * Can these shapes all be placed, one after another, in some order? The board comes as rows of bits: `blocks`, the stones
  * that are `weak` enough to break when a line pops beside them, the ones that are `hard`, and the squares with `gum`. Where
- * there is no board counts as a block that is always there.
+ * there is no board counts as a block that is always there. `men`: who walks on it, one step with every block.
  */
-function allFit(blocks, weak, hard, gum, shapes) {
-  const { bits: area, off } = map;
+function allFit(blocks, weak, hard, gum, shapes, men) {
   for (let k = 0; k < (inOrder ? 1 : shapes.length); k++) {
     const { id, h, w, rows, big } = shapes[k];
     if (shapes.some((s, j) => j < k && s.id === id)) continue; // looked at already
@@ -407,22 +457,18 @@ function allFit(blocks, weak, hard, gum, shapes) {
         while (y < h && !((rows[y] << c) & (big ? blocks[r + y] : blocks[r + y] | weak[r + y] | hard[r + y]))) y++;
         if (y < h) continue;
         if (!rest.length) return true;
-        const [b, s, t] = [blocks.slice(), weak.slice(), hard.slice()];
-        let g = gum;
+        const [b, s, t, g] = [blocks.slice(), weak.slice(), hard.slice(), gum.slice()];
         for (y = 0; y < h; y++) { const bits = rows[y] << c; b[r + y] |= bits; s[r + y] &= ~bits; t[r + y] &= ~bits; }
-        const cols = b.reduce((all, row) => all & row, map.wide) & ~still[1];
-        const full = b.map((row, n) => row === 255 && !(still[0] >> n & 1));
-        if (cols || full.includes(true)) {
-          g = gum.slice();
-          for (y = 0; y < map.h; y++) {
-            const side = cols & area[y];
-            s[y] &= ~((full[y - 1] ? area[y - 1] : 0) | (full[y + 1] ? area[y + 1] : 0) | (side << 1) | (side >> 1));
-            const pops = full[y] ? 255 : cols;
-            b[y] = (b[y] & ~pops) | (g[y] & pops) | off[y];
-            g[y] &= ~pops;
+        if (mirror) {
+          for (y = 0; y < h; y++) {
+            const at = mirror.over ? map.h - 1 - r - y : r + y;
+            const bits = mirror.bits[rows[y] << c];
+            if (big) { s[at] &= ~bits; t[at] &= ~bits; }
+            b[at] |= bits & ~(s[at] | t[at]);
           }
         }
-        if (allFit(b, s, t, g, rest)) return true;
+        popBits(b, s, g);
+        if (allFit(b, s, t, g, rest, men.length ? marchBits(b, s, t, g, men) : men)) return true;
       }
     }
   }
@@ -432,10 +478,11 @@ function allFit(blocks, weak, hard, gum, shapes) {
 const rowsOf = (board, is) => map.rows.map((line) => line.reduce((n, i) => n | (board[i] && is(board[i]) ? 1 << colOf(i) : 0), 0));
 const solid = (board, is) => rowsOf(board, is).map((row, r) => row | map.off[r]);
 function fair(run, tray) {
-  const { board, frozen } = run.fight;
+  const { board, frozen, twice } = run.fight;
   looks = 60000;
   still = [bitsOf(frozen.rows), bitsOf(frozen.cols)];
-  return allFit(solid(board, isSquare), rowsOf(board, (x) => isStone(x) && x.hp <= 1), rowsOf(board, (x) => isStone(x) && x.hp > 1), rowsOf(board, (x) => x.g), tray.map(({ s }) => ({ ...BITS[s], big: hammer(run, s) })));
+  mirror = twice ? mirrorOf() : null;
+  return allFit(solid(board, isSquare), rowsOf(board, (x) => isStone(x) && x.hp <= 1), rowsOf(board, (x) => isStone(x) && x.hp > 1), rowsOf(board, (x) => x.g), tray.map(({ s }) => ({ ...BITS[s], big: hammer(run, s) })), menOf(board));
 }
 /** Puts the blocks of the tray in an order that works from left to right, for when they are handed out one at a time. */
 function lineUp(run) {
@@ -470,9 +517,11 @@ function bestSpot(run, s) {
   const best = { s, n: 0, r: 0, c: 0 };
   for (let r = 0; r + h <= map.h; r++) {
     for (let c = 0; c + w <= map.w; c++) {
-      if (!fits(board, s, r, c, hammer(run, s))) continue;
+      const big = hammer(run, s);
+      if (!fits(board, s, r, c, big)) continue;
       const next = board.slice();
-      for (const [y, x] of cells) next[at(r + y, c + x)] = { c: 0 };
+      const spots = cells.map(([y, x]) => at(r + y, c + x));
+      for (const i of [...spots, ...twinOf(run, spots, big)]) next[i] = { c: 0 };
       const { rows, cols } = fullLines(next, frozen);
       const n = rows.length + cols.length - had;
       if (n > best.n) Object.assign(best, { n, r, c });
@@ -492,11 +541,12 @@ function helping(run, events) {
   const big = hammer(run, it.s);
   const c = color(run);
   const cells = SHAPES[it.s].cells.map(([y, x]) => at(it.r + y, it.c + x));
-  const crushed = underneath(run, f.board, cells, big);
+  const twin = twinOf(run, cells, big);
+  const crushed = underneath(run, f.board, [...cells, ...twin], big);
   const many = stones(f.board, crushed);
   for (const i of crushed) f.board[i] = null;
-  for (const i of cells) f.board[i] = { c, n: f.no };
-  helped(run, events, 'whiteglove', { cells, c, crushed });
+  for (const i of [...cells, ...twin]) f.board[i] = { c, n: f.no };
+  helped(run, events, 'whiteglove', { cells, twin, c, crushed });
   const { rows, cols } = fullLines(f.board, f.frozen);
   const me = run.crowns.find((x) => x.id === 'whiteglove');
   const { made } = me;
@@ -680,11 +730,98 @@ function slide(board, side) {
   for (const own of side === 'left' || side === 'right' ? map.rows : map.cols) {
     const line = side === 'left' || side === 'top' ? own.slice().reverse() : own;
     let to = 0;
-    for (const i of line) if (board[i]) { if (line[to] !== i) falls.push([i, line[to]]); to++; }
+    line.forEach((i, k) => {
+      if (!board[i]) return;
+      if (board[i].k === 'king') to = k; else if (k !== to) falls.push([i, line[to]]); // the King stays where he stands
+      to++;
+    });
   }
   return falls;
 }
 const moved = (board, falls) => { const out = board.slice(); for (const [i] of falls) out[i] = null; for (const [i, to] of falls) out[to] = board[i]; return out; };
+
+// ---------------------------------------------------------------- the King and his guards, who walk on the board
+
+export const STEP = { down: [1, 0], up: [-1, 0], right: [0, 1], left: [0, -1] };
+const BACK = { down: 'up', up: 'down', right: 'left', left: 'right' };
+/** The squares of a lane, from the end where somebody comes in who walks that way. Like a line, it jumps over a hole in the board. */
+const lanes = (d) => { const lines = d === 'down' || d === 'up' ? map.cols : map.rows; return d === 'down' || d === 'right' ? lines : lines.map((line) => line.slice().reverse()); };
+const laneOf = ({ i, d }) => lanes(d)[d === 'down' || d === 'up' ? colOf(i) : rowOf(i)];
+/** The four squares the King stands on, from his top left one. Null if that isn't all board. */
+export const throne = (i) => { const four = [i, i + 1, i + SIZE, i + SIZE + 1]; return colOf(i) + 1 < map.w && rowOf(i) + 1 < map.h && four.every((j) => map.on[j]) ? four : null; };
+/** Where he goes from there with one step that way: his top left square again, or -1 at the edge of the board. */
+const strideOf = (i, d) => { const [r, c] = [rowOf(i) + STEP[d][0], colOf(i) + STEP[d][1]]; return r >= 0 && c >= 0 && throne(at(r, c)) ? at(r, c) : -1; };
+/** Everyone who walks on this board: `{ i, d }` is a guard and which way he goes, and `big` is the King. */
+export const menOf = (board) => { const king = board.findIndex((cell) => cell?.k === 'king'); return [...(king < 0 ? [] : [{ i: king, d: board[king].d, big: true }]), ...map.cells.flatMap((i) => (board[i]?.k === 'guard' ? [{ i, d: board[i].d }] : []))]; };
+/**
+ * Everyone takes a step, the King first, and then his guards, those in front before those behind them. A guard stops at
+ * whatever is in his way. The King doesn't: he only turns around at the edge of the board. `there`: is something on this
+ * square? `go`: somebody goes to this one.
+ */
+export function walk(men, there, go) {
+  const came = new Map(men.map((m) => [m, m.big ? 99 : laneOf(m).indexOf(m.i)]));
+  for (const m of men.slice().sort((a, b) => came.get(b) - came.get(a) || a.i - b.i)) {
+    if (m.big) {
+      if (strideOf(m.i, m.d) < 0) m.d = BACK[m.d];
+      const to = strideOf(m.i, m.d);
+      if (to >= 0) go(m, to);
+    } else {
+      const to = laneOf(m)[came.get(m) + 1] ?? -1;
+      if (to >= 0 && !there(to)) go(m, to);
+    }
+  }
+}
+/** A block is placed: one step for everyone. Who stands in a full line that waits for another one is caught in it. */
+function march(run, events) {
+  const f = run.fight;
+  const men = menOf(f.board);
+  if (!men.length) return;
+  const { rows, cols } = ripeOf(f);
+  const held = cellsOf(rows, cols);
+  const [steps, stays] = [[], []];
+  let king = null;
+  const free = men.filter((m) => !(m.big ? throne(m.i) : [m.i]).some((i) => held.includes(i)));
+  walk(free, (i) => !!f.board[i], (m, to) => {
+    const [from, next] = m.big ? [throne(m.i), throne(to)] : [[m.i], [to]];
+    const cell = { ...f.board[m.i], d: m.d };
+    if (m.big) king = { from, to: next, d: m.d, crushed: next.filter((i) => !from.includes(i) && f.board[i]) }; else steps.push([m.i, to]);
+    for (const i of from) f.board[i] = null;
+    for (const i of next) f.board[i] = cell;
+    m.i = to;
+  });
+  for (const m of men) if (!m.big && !steps.some(([, to]) => to === m.i)) stays.push(m.i);
+  events.push({ t: 'march', steps, stays, king });
+  homing(run, events);
+  settle(run, events);
+}
+/** Guards who are still there when the next ones come turn to stone, and where the King stood there is a statue of him. */
+function digIn(run, events, safe) {
+  const f = run.fight;
+  const spared = whole(f.board, safe);
+  const late = map.cells.filter((i) => walks(f.board[i]) && !spared.includes(i));
+  for (const i of late) f.board[i] = stoneOf(run);
+  if (late.length) events.push({ t: 'dig', cells: late });
+  return late.length;
+}
+/** Somebody is beaten at his own trick. He is knocked out for the next tray, and for what is left of this one. */
+function knock(run, events) {
+  const f = run.fight;
+  if (f.phase !== 'play') return;
+  callOff(f);
+  f.knock = dealing ? 1 : 2;
+  f.wait = Math.max(2, phaseOf(run).every);
+  events.push({ t: 'knock' });
+}
+let dealing = false; // a new tray is on its way
+/** Where a guard comes in who walks that way: in a lane with a long way ahead of him, and not right beside another one. */
+function gate(run, taken, d) {
+  const f = run.fight;
+  const open = lanes(d).filter((line) => line.length && free(f, line[0]) && !taken.has(line[0]));
+  const apart = open.filter(([i]) => !map.beside[i].some((j) => taken.has(j)));
+  const far = (line) => { const k = line.findIndex((i) => f.board[i]); return k < 0 ? line.length : k; };
+  const best = (apart.length ? apart : open).map((line) => ({ i: line[0], v: far(line) + roll(run) * 4 })).sort((a, b) => b.v - a.v)[0];
+  return best ? lots([best.i], { d }) : [];
+}
 
 /** What one part of an attack aims at. `most`: how many free squares may still be marked. */
 const AIM = {
@@ -699,11 +836,22 @@ const AIM = {
     const apart = pairs.filter((g) => !g.some((i) => touches(i, taken)));
     return lots(roomiest(run, apart.some((g) => g.every((i) => free(run.fight, i))) ? apart : pairs, taken));
   },
+  // One square, and the one where it is in the mirror.
+  mirror(run, taken) {
+    const way = map.ways[map.flips];
+    const ok = (i) => free(run.fight, i) && !taken.has(i);
+    const room = map.cells.filter((i) => i < way[i] && ok(i) && ok(way[i]));
+    const far = room.filter((i) => !touches(i, new Set([...taken, way[i]])));
+    if (!room.length) return AIM.one(run, taken);
+    const i = pick(run, far.length ? far : room);
+    return lots([i, way[i]]);
+  },
+  guard: (run, taken) => gate(run, taken, 'down'),
+  flank(run, taken, { memo }) { memo.side ||= roll(run) < 0.5 ? 'right' : 'left'; return gate(run, taken, memo.side); }, // all of them from the same one
   clump: (run, taken) => lots(roomiest(run, PLACE.clumps(), taken)),
   slab: (run, taken) => lots(roomiest(run, PLACE.slabs(), taken)),
   col: (run, taken) => lots(roomiest(run, PLACE.pillars(), taken)),
   row: (run, taken) => lots(roomiest(run, PLACE.ranks(), taken)),
-  stomp: (run, taken) => lots(roomiest(run, PLACE.patches(), taken)),
   // Beside the slime that is there, or is about to be.
   ooze(run, taken) {
     const f = run.fight;
@@ -820,6 +968,20 @@ const AIM = {
 };
 /** What a part does to the board as a whole. */
 const PLAN = {
+  // The board leans to one side, and that is where everything goes. `n`: how many squares turn to stone. `lot` settles
+  // which ones, if more of them fall equally far.
+  tumble: (run, moves, { n }) => ({ k: 'tumble', side: roll(run) < 0.5 ? 'right' : 'left', n, lot: run.fight.no }),
+  // Where the King comes down, and the way he walks from there: a long one.
+  king(run) {
+    const { board } = run.fight;
+    const all = map.cells.filter(throne).flatMap((i) => Object.keys(STEP).map((d) => {
+      let long = 0;
+      for (let k = strideOf(i, d); k >= 0; k = strideOf(k, d)) long++;
+      return { i, d, v: long - 0.6 * throne(i).filter((j) => board[j]).length + roll(run) * 1.5 };
+    }));
+    const { i, d } = all.reduce((a, x) => (x.v > a.v ? x : a));
+    return { k: 'king', cells: throne(i), d };
+  },
   spin: () => ({ k: 'spin' }),
   flip: () => ({ k: 'flip' }),
   floor: (run) => ({ k: 'floor', gaps: shuffled(run, upTo(map.w)).slice(0, 2).sort() }),
@@ -903,7 +1065,7 @@ function mark(run, events) {
   let most = Math.floor(map.cells.filter((i) => free(f, i)).length / 4);
   parts.forEach((part, g) => {
     const kind = PARTS[part.way];
-    if (kind === 'move') { const m = PLAN[part.way](run, moves); if (m) moves.push(m); return; }
+    if (kind === 'move') { const m = PLAN[part.way](run, moves, part); if (m) moves.push(m); return; }
     for (const m of AIM[part.way](run, taken, { n: part.n, nth: g, most, memo })) {
       if (kind === 'cover' && part.way !== 'nap' && part.way !== 'stretch' && --most < 0 && part.way !== 'play' && part.way !== 'p2') return;
       taken.add(m.i);
@@ -953,6 +1115,7 @@ function land(run, events) {
   const safe = cellsOf(rows, cols);
   if (safe.length) { saved(f, safe); foil(f, 'pop'); }
   callOff(f);
+  const late = digIn(run, events, safe);
   const [came, met] = [[], []];
   let drips = 0;
   let link = null;
@@ -976,6 +1139,7 @@ function land(run, events) {
       came.push(m);
       if (m.way === 'drip') drips++;
       else if (m.way === 'p2') f.board[m.i] = { c: -1, k: 'p2', n: f.no };
+      else if (m.d) f.board[m.i] = { c: -1, k: 'guard', d: m.d, n: f.no };
       else if (m.way === 'take') { const me = run.crowns.find((x) => x.id === m.id); if (me) { me.away = m.i; f.board[m.i] = { c: -1, k: 'crown', id: m.id, n: f.no }; } }
       else if (m.way === 'nap' || m.way === 'stretch') { link ||= ++f.link; f.board[m.i] = { ...stoneOf(run), s: 'cat', w: link }; }
       else if (m.c != null) f.board[m.i] = { c: m.c, n: f.no };
@@ -995,18 +1159,27 @@ function land(run, events) {
   run.stats.stones += came.length;
   run.stats.blocked += blocked;
   events.push({ t: 'land', came, met, perfect, ...(bills ? { prize: f.prize } : {}) });
-  if (perfect) hit(run, BLOCKED, events, 'blocked');
+  const { knock: beaten } = foeOf(run);
+  if (perfect && beaten && !late) knock(run, events); else if (perfect) hit(run, BLOCKED, events, 'blocked');
   const pay = stonePay(run, { blocked });
   hit(run, pay.gain, events, 'stones', pay.by);
   leak(run, drips * DRIP, events, came.filter((m) => m.way === 'drip').map((m) => m.i));
   if (f.ripe && moves.some((m) => !m.off && SHOVES.has(m.k))) pour(run, events);
-  for (const m of moves) if (f.phase === 'play' && f.bar === bar && !m.off) MOVE[m.k](run, m, events);
+  for (const m of moves) if (f.phase === 'play' && f.bar === bar && !m.off && !f.knock) MOVE[m.k](run, m, events);
   homing(run, events);
   settle(run, events);
 }
-/** A crown that lies on the board is remembered by its square, and back on the shelf as soon as it isn't there any more. */
+/**
+ * A crown that lies on the board is remembered by its square, and back on the shelf as soon as it isn't there any more.
+ * And the King is all there, or he turns to stone.
+ */
 function homing(run, events, all = false) {
   const f = run.fight;
+  const king = map.cells.filter((i) => f.board[i]?.k === 'king');
+  if (king.length && !(king.length === 4 && throne(king[0])?.every((i) => king.includes(i)))) {
+    for (const i of king) f.board[i] = stoneOf(run);
+    events.push({ t: 'dig', cells: king });
+  }
   run.crowns.forEach((me, k) => {
     if (here(me)) return;
     const i = all ? -1 : f.board.findIndex((cell) => cell?.k === 'crown' && cell.id === me.id);
@@ -1025,9 +1198,54 @@ function turned(run, way) {
   run.fight.board = next;
 }
 /** These would take a full line apart, or hold it back. So one that waits pops before them. */
-const SHOVES = new Set(['push', 'floor', 'slam', 'light', 'rew']);
+const SHOVES = new Set(['push', 'floor', 'slam', 'light', 'rew', 'tumble', 'king']);
+/** How far a square slides from one side to the other. */
+export const deep = ([i, to]) => Math.abs(colOf(i) - colOf(to));
+/**
+ * What happens on this board when it goes over to that side: how everything slides, which of the player's squares fall
+ * far enough to turn to stone (those that fall the furthest come first), and how many of them can at the most. Of those
+ * that fall equally far, it looks like chance who comes first, but it stays the same for the whole tray.
+ */
+export function tumbling(board, side, lot = 0) {
+  const falls = slide(board, BACK[side]); // as if it was slammed on the other side
+  const turn = (i) => ((i + 1) * 37 + lot * 23) % 67;
+  const far = falls.filter((x) => deep(x) >= FAR && isSquare(board[x[0]]) && !board[x[0]].k).sort((a, b) => deep(b) - deep(a) || turn(a[0]) - turn(b[0]));
+  return { falls, far, most: Math.floor(map.cells.filter((i) => !board[i]).length / 4) };
+}
+/** The squares that turn to stone if this board tumbles now, the way that was announced: what the player sees is what comes. */
+export function doomed(board, { side, n, lot }) {
+  const { far, most } = tumbling(board, side, lot);
+  return far.slice(0, Math.min(n, most)).map(([i]) => i);
+}
 /** What a boss does to the whole board. */
 const MOVE = {
+  // The board turns, so the side it leaned to is down, and there everything falls. A board that can't be turned rocks to
+  // that side and back. The squares that fall the furthest turn to stone, and if none does, that beats him.
+  tumble(run, { side, n, lot }, events) {
+    const f = run.fight;
+    const { bar } = f;
+    const { falls, far: all, most } = tumbling(f.board, side, lot);
+    const far = all.slice(0, Math.min(n, most));
+    f.board = moved(f.board, falls);
+    for (const [, to] of far) f.board[to] = stoneOf(run);
+    const way = side === 'right' ? 'quarter' : 'back';
+    const now = map.ways[way] ? (i) => map.ways[way][i] : (i) => i;
+    if (map.ways[way]) turned(run, way);
+    run.stats.stones += far.length;
+    events.push({ t: 'tumble', side, way: map.ways[way] ? way : null, falls: falls.map(([i, to]) => [now(i), now(to)]), stones: far.map(([, to]) => now(to)) });
+    homing(run, events);
+    settle(run, events);
+    if (falls.length && !far.length && f.bar === bar && foeOf(run).knock) knock(run, events);
+  },
+  // He comes down with all his weight. What was there is no more.
+  king(run, { cells, d }, events) {
+    const f = run.fight;
+    const crushed = cells.filter((i) => f.board[i]);
+    for (const i of cells) f.board[i] = { c: -1, k: 'king', d, n: f.no, w: -1 };
+    events.push({ t: 'king', cells, d, crushed });
+    homing(run, events);
+    settle(run, events);
+  },
   spin(run, m, events) { turned(run, map.spins); events.push({ t: 'spin', way: map.spins }); },
   flip(run, m, events) { turned(run, map.flips); events.push({ t: 'flip', way: map.flips }); },
   push(run, { way, n, by }, events) {
@@ -1104,7 +1322,8 @@ function pour(run, events) { run.fight.ripe = 0; settle(run, events); }
 
 // ---------------------------------------------------------------- the bar
 
-const crumble = (f) => { const gone = map.cells.filter((i) => isStone(f.board[i])); for (const i of gone) f.board[i] = null; return gone; };
+/** All stones are gone, and so is everyone who walks on the board. */
+const crumble = (f) => { const gone = map.cells.filter((i) => isStone(f.board[i]) || walks(f.board[i])); for (const i of gone) f.board[i] = null; return gone; };
 /** The glass is clear again. */
 function unfog(run, events) { if (run.fight.fog) { run.fight.fog = null; events.push({ t: 'unfog' }); } }
 /** The Swap button is back. */
@@ -1125,11 +1344,25 @@ function begin(run, events) {
       events.push({ t: 'remap', on, who: actorOf(run) });
     }
   }
-  const deep = !!phaseOf(run).trick.deep;
-  if (deep !== !!f.deep) { f.deep = deep; events.push({ t: 'deep', on: deep }); }
+  const { deep, twice } = phaseOf(run).trick;
+  if (!!deep !== !!f.deep) { f.deep = !!deep; events.push({ t: 'deep', on: !!deep }); }
+  f.twice = !!twice;
   const was = f.frozen;
   f.frozen = lightsOf(run);
   if (was.rows.length + was.cols.length + f.frozen.rows.length + f.frozen.cols.length) events.push({ t: 'freeze', ...f.frozen });
+}
+
+/** A fight that was saved before 3.2 goes on by the rules of today. */
+export function mend(run) {
+  const f = run.fight;
+  if (f?.phase !== 'play' || f.knock != null) return run;
+  const { attack, trick } = phaseOf(run);
+  f.knock = 0;
+  f.twice = !!trick.twice;
+  // What he doesn't do any more doesn't come. His next attack is announced with the next tray.
+  const coming = [...(f.marks || []).map((m) => m.way), ...(f.moves || []).map((m) => m.k)];
+  if (coming.some((way) => !attack.some((part) => part.way === way))) { callOff(f); f.wait = 1; }
+  return run;
 }
 
 let broken = false; // this move has broken a bar: whatever else it pays, the next one doesn't break too
@@ -1197,7 +1430,7 @@ function hit(run, gain, events, from, by = []) {
   f.left = Math.max(size / 10, size - rest);
   const gone = crumble(f);
   reset(run);
-  f.round = 0;
+  f.round = f.knock = 0;
   events.push({ t: 'bar', bar: f.bar, left: f.left, stones: gone });
   unlock(run, events, shut(f), 'bar');
   begin(run, events);
@@ -1265,6 +1498,7 @@ function pop(run, rows, cols, how, events, crushed = 0) {
   f.armed = f.double = f.midas = false;
   const many = stones(board, b.broke);
   const gold = b.broke.filter((i) => board[i].pay);
+  const men = b.men.map((i) => [i, board[i].k]);
   const safe = saved(f, b.gone);
   for (const i of b.gone) board[i] = null;
   for (const i of b.freed) { const { g, ...cell } = board[i]; board[i] = cell; }
@@ -1279,7 +1513,7 @@ function pop(run, rows, cols, how, events, crushed = 0) {
   events.push({
     t: 'pop', rows: b.rows, cols: b.cols, cells: b.lines, broke: b.broke, cracked: b.cracked, freed: b.freed, saved: safe, extra: b.extra, bombed: b.bombed, splash: b.splash, main: b.main,
     n, combo: f.combo, times: b.times, sum: b.sum, gain: b.gain, by: b.by, pattern: b.pattern, plus: b.plus, how, top: b.x.top, full: b.x.full / map.cells.length, blown: b.blown, boom: b.boom,
-    ...(b.grey ? { grey: b.grey, cut: b.cut } : {}), ...(b.outer ? { outer: b.outer } : {}), foiled: foil(f, 'pop'),
+    ...(b.grey ? { grey: b.grey, cut: b.cut } : {}), ...(b.outer ? { outer: b.outer } : {}), ...(f.knock ? { knock: true } : {}), foiled: foil(f, 'pop'),
   });
   if (dice) events.push({ t: 'roll', k: run.crowns.indexOf(dice), up: dice.up });
   if (n >= 2 && has(run, 'skeletonkey')) { f.swaps += N.key; helped(run, events, 'skeletonkey', { swaps: f.swaps }); }
@@ -1290,9 +1524,11 @@ function pop(run, rows, cols, how, events, crushed = 0) {
   if (n >= 2) grow(run, events, 'trophy');
   grow(run, events, 'piledriver', crushed);
   unlock(run, events, shut(f, (p) => p.tied), 'pop');
+  const { bar } = f;
   hit(run, b.gain, events, 'pop', b.by);
   const pay = stonePay(run, { crushed, broke: many });
   hit(run, pay.gain, events, 'stones', pay.by);
+  strike(run, events, men, bar);
   if (f.board !== board) return b; // that was the last of this board
   if (f.board.every((cell) => !cell)) run.stats.sweeps++;
   if (f.phase === 'play' && f.board.every((cell) => !cell)) { events.push({ t: 'sweep' }); hit(run, SWEEP, events, 'sweep'); }
@@ -1305,11 +1541,27 @@ function pop(run, rows, cols, how, events, crushed = 0) {
   return b;
 }
 
+/** Some of the King's guards were in the line that popped, or he was himself: `[square, who]`. The last one down, and he is beaten. */
+function strike(run, events, men, bar) {
+  const f = run.fight;
+  if (!men.length) return;
+  const king = men.some(([, who]) => who === 'king');
+  const guards = men.filter(([, who]) => who === 'guard').length;
+  run.stats.blocked += guards + (king ? 1 : 0);
+  if (f.phase !== 'play') return;
+  const gain = STRIKE * guards + (king ? KING : 0);
+  events.push({ t: 'strike', men, guards, king, gain });
+  hit(run, gain, events, 'strike');
+  if (f.phase === 'play' && f.bar === bar && foeOf(run).knock && !f.board.some(walks)) knock(run, events);
+}
+
 /** The next tray. Before it comes what was marked comes down, and the crowns that wait for a new tray do their work. */
-function deal(run, events, small = false) {
+function deal(run, events, small = false) { dealing = true; handOut(run, events, small); dealing = false; }
+function handOut(run, events, small) {
   const f = run.fight;
   f.no++;
   f.squeezed = false;
+  if (f.knock && !--f.knock) events.push({ t: 'wake' });
   if (f.fog && --f.fog.n <= 0) unfog(run, events);
   unbin(run, events);
   if (!small && f.no > 1) {
@@ -1345,7 +1597,7 @@ function deal(run, events, small = false) {
     if (f.phase !== 'play') return;
   }
   if (stepOf(run)) { follow(run, events); return; }
-  const size = trayOf(run, phaseOf(run).trick.less);
+  const size = trayOf(run);
   f.tone = has(run, 'easel') ? hueOf(run) ?? color(run) : null;
   const { back } = f;
   f.back = null;
@@ -1506,35 +1758,41 @@ export function place(run, slot, r, c) {
   const was = waited(f);
   const wanted = f.marks ? f.tray.findIndex((p) => p?.want) : -1;
   const cells = SHAPES[piece.s].cells.map(([y, x]) => at(r + y, c + x));
-  const crushed = underneath(run, f.board, cells, big);
+  const twin = twinOf(run, cells, big);
+  const own = twin.length ? [...cells, ...twin] : cells;
+  const crushed = underneath(run, f.board, own, big);
   const many = stones(f.board, crushed);
   const gold = crushed.filter((i) => f.board[i].pay);
   const last = isLast(f, slot);
   const rew = f.moves?.find((m) => m.k === 'rew'); // while his tape runs, each block is noted
   for (const i of crushed) f.board[i] = null;
-  for (const i of cells) f.board[i] = { c: piece.c, n: f.no, ...(rew ? { b: run.stats.blocks } : {}) };
+  for (const i of own) f.board[i] = { c: piece.c, n: f.no, ...(rew ? { b: run.stats.blocks } : {}) };
   if (slot >= KEPT) f.kept.splice(slot - KEPT, 1); else { f.tray[slot] = null; f.need--; }
   rew?.tape.push({ s: piece.s, c: piece.c, ...(piece.was == null ? {} : { was: piece.was }), b: run.stats.blocks });
   run.stats.blocks++;
   run.stats.crushed += many;
-  events.push({ t: 'place', slot, cells, color: piece.c, crushed, covered: (f.marks || []).filter((m) => PARTS[m.way] === 'cover' && cells.includes(m.i)).map((m) => m.i) });
+  events.push({ t: 'place', slot, cells, twin, color: piece.c, crushed, covered: (f.marks || []).filter((m) => PARTS[m.way] === 'cover' && own.includes(m.i)).map((m) => m.i) });
   earn(run, gold.length, events, gold);
   if (wanted === slot) outwit(run, events, slot);
 
   const { rows, cols } = fullLines(f.board, f.frozen);
-  const how = { big, last, color: piece.c, size: cells.length, sides: sidesOf(f.board, cells), own: cells, crushed };
+  const how = { big, last, color: piece.c, size: cells.length, sides: sidesOf(f.board, cells), own, crushed };
   const left = waitOf(run, f.board, rows, cols, how, was);
   if (rows.length + cols.length && !left) { pop(run, rows, cols, how, events, many); settle(run, events); } else {
     f.ripe = left;
-    const { cells: blown, more } = blast(run, f.board, crushed, [...cells, ...cellsOf(rows, cols)]);
+    const { cells: near, more } = blast(run, f.board, crushed, [...own, ...cellsOf(rows, cols)]);
+    const blown = whole(f.board, near); // one square of the King, and all of him goes
     const broke = stones(f.board, more);
     if (blown.length + more.length) {
       const coins = more.filter((i) => f.board[i].pay);
+      const men = blown.filter((i) => walks(f.board[i])).map((i) => [i, f.board[i].k]);
+      const { bar } = f;
       const safe = saved(f, blown);
       for (const i of [...blown, ...more]) f.board[i] = null;
       events.push({ t: 'blast', from: crushed, blown, broke: more, saved: safe });
       earn(run, coins.length, events, coins);
       hit(run, T.boom * blown.length, events, 'boom');
+      strike(run, events, men, bar);
     }
     grow(run, events, 'piledriver', many);
     const pay = stonePay(run, { crushed: many, broke });
@@ -1551,6 +1809,7 @@ export function place(run, slot, r, c) {
   homing(run, events); // a block with a hammer can land on anything
   if (f.phase === 'play' && wanted >= 0 && wanted !== slot && f.marks && f.tray[wanted]?.want) (f.tray[wanted].want === 'trade' ? change : snatch)(run, events, wanted);
   if (f.phase === 'play') { const [k] = shut(f, (p) => p.hid || p.held); if (k != null) unlock(run, events, [k], 'next'); }
+  if (f.phase === 'play') march(run, events);
   if (f.phase === 'play' && f.need <= 0) deal(run, events);
   check(run, events);
   return events;
@@ -1686,7 +1945,7 @@ const DO = {
     const f = run.fight;
     for (const p of f.tray) if (p) putBack(run, p);
     if (hunted(f)) outwit(run, events, f.tray.findIndex((p) => p?.want), false);
-    const size = trayOf(run, phaseOf(run).trick.less);
+    const size = trayOf(run);
     f.tray = fairTray(run, size).map((p) => toned(run, p));
     brush(run, f.tray);
     f.need = size.place;
@@ -1762,14 +2021,8 @@ const DO = {
   },
   gravity(run, spot, events) {
     const f = run.fight;
-    const falls = [];
-    for (const line of map.cols) {
-      let to = line.length - 1;
-      for (let k = to; k >= 0; k--) if (f.board[line[k]]) { if (to !== k) falls.push([line[k], line[to]]); to--; }
-    }
-    const was = f.board.slice();
-    for (const [i] of falls) f.board[i] = null;
-    for (const [i, to] of falls) f.board[to] = was[i];
+    const falls = slide(f.board, 'top');
+    f.board = moved(f.board, falls);
     if (f.marks) {
       for (const m of f.marks) if (PARTS[m.way] === 'pop') m.i = falls.find(([i]) => i === m.i)?.[1] ?? m.i;
       f.marks = f.marks.filter((m) => PARTS[m.way] !== 'cover' || !f.marks.some((o) => o !== m && PARTS[o.way] === 'pop' && !o.off && o.i === m.i)); // a square that must pop has fallen on a mark: that one is met
@@ -1832,10 +2085,13 @@ export function use(run, k, spot = null) {
   run.boosters.splice(k, 1);
   run.stats.boosters++;
   const f = run.fight;
+  const { bar } = f;
+  const men = f.board.some(walks);
   const events = [{ t: 'use', k, id, spot }];
   if (f.ripe && ['hammer', 'blackhole', 'eraser', 'gravity'].includes(id)) pour(run, events); // before they take it apart
   if (id !== 'eraser' || f.board[spot]) DO[id](run, spot, events);
   homing(run, events);
+  if (men && f.phase === 'play' && f.bar === bar && !f.knock && foeOf(run).knock && !f.board.some(walks)) knock(run, events); // that was the last guard
   if (f.phase === 'play' && f.need <= 0) deal(run, events);
   check(run, events);
   return events;
@@ -1900,6 +2156,12 @@ export function pictureOf(run, n = run.n) {
   const tone = (ch) => (map.colors ? map.colors[(Number(ch) + 1) % map.colors.length] : Number(ch));
   const out = map.on.map(() => null);
   ((board && isPlain(map) && board) || picsOf(map)[pic] || picsOf(map).own).forEach((line, r) => [...line].forEach((ch, c) => { if (ch !== '.') out[at(r, c)] = ch === 'o' ? -1 : tone(ch); }));
+  if (FIGHTS[id].even) {
+    // Where everything lands twice, one half of the picture is the other one's mirror image. That may fill a line, which gets a gap.
+    const way = map.ways[map.flips];
+    for (const i of map.cells) if (i < way[i]) out[way[i]] = out[i];
+    for (const line of [...map.rows, ...map.cols]) if (line.every((i) => out[i] !== null)) { const i = line[line.length >> 1]; out[i] = out[way[i]] = null; }
+  }
   return out;
 }
 /** What lies on the board when a fight starts: a picture, or what this boss has put there. */
@@ -1910,7 +2172,8 @@ function scene(run, { board, begins = 0 }) {
   // Somebody whose own board doesn't go on this one brings a clump of stones along.
   if (board && !own) for (const i of roomiest(run, PLACE.clumps(), new Set())) f.board[i] = stoneOf(run);
   const taken = new Set();
-  for (let k = 0; k < begins + rulesOf(run).stones; k++) for (const i of single(run, taken)) { taken.add(i); f.board[i] = stoneOf(run); }
+  const lay = (cells) => { for (const i of cells) { taken.add(i); f.board[i] = stoneOf(run); } };
+  for (let k = begins + rulesOf(run).stones; k > 0; k--) if (foeOf(run).even && k > 1) { lay(AIM.mirror(run, taken).map((m) => m.i)); k--; } else lay(single(run, taken));
 }
 
 /** Starts the fight whose turn it is. */
@@ -1924,7 +2187,7 @@ export function start(run) {
     swaps: rulesOf(run).swaps + extraSwaps(run), used: 0, armed: false, saved: false, no: 0, wait: 0, marks: null, moves: null,
     frozen: { rows: [], cols: [] }, link: 0, skip: false, robbed: false, double: false, midas: false, prize: def.prize ?? placeOf(run).coins, phase: 'play',
     round: 0, fog: null, shaken: false, binned: false, back: null, deep: false, mercy: false, on: null, again: 0, calm: 0,
-    kept: [], ripe: 0, squeezed: false, asks: gradeOf(run, 'paint') > 0,
+    kept: [], ripe: 0, squeezed: false, asks: gradeOf(run, 'paint') > 0, twice: false, knock: 0,
   };
   const f = run.fight;
 

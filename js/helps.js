@@ -53,7 +53,7 @@ export const HELPS = {
       play.hop(e.k);
       play.fx.boom(...play.center(), 'Parachute!', { sub: 'You keep your heart', color: '#1eb2ff', lite: '#a8ecff', size: Math.min(50, innerWidth / 7.6), life: 1.5 });
       play.crumble(e.stones, false, 260);
-      play.paintSay();
+      play.paintLine();
       play.later(750, () => play.sign(e.k, { spent: true }));
       sound.chute();
       buzz.go([20, 30, 20]);
@@ -64,7 +64,7 @@ export const HELPS = {
     const land = () => {
       play.view.board[e.i] = { c: e.c };
       play.from = { c: G.colOf(e.i) + 0.5, r: G.rowOf(e.i) + 0.5, color: e.c };
-      play.paintSay();
+      play.paintLine();
     };
     play.step(430, (fast) => {
       if (fast) { land(); return; }

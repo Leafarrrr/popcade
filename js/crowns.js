@@ -175,8 +175,8 @@ export function timesOf(run, n) {
   return (Math.max(has(run, 'thermos') ? N.warm : 0, Math.min(top, from + (has(run, 'trampoline') ? 4 : 2) * Math.max(0, n - 1))) + (power(run, 'turbo') ? V.turbo : 0)) / 10;
 }
 export const heartsOf = (run) => 3 + (mapOf(run).hearts || 0) + (has(run, 'teddy') ? 1 : 0);
-/** How many blocks a tray shows, and how many of them get placed. `less`: Double Trouble's trays are smaller. */
-export function trayOf(run, less = 0) { const place = (mapOf(run).hand || 3) - less + (has(run, 'lunchbox') ? 1 : 0); return { place, show: place + (has(run, 'crystalball') && run.fight.no % N.trays === 0 ? N.balls : 0) }; }
+/** How many blocks a tray shows, and how many of them get placed. */
+export function trayOf(run) { const place = (mapOf(run).hand || 3) + (has(run, 'lunchbox') ? 1 : 0); return { place, show: place + (has(run, 'crystalball') && run.fight.no % N.trays === 0 ? N.balls : 0) }; }
 
 export const extraSwaps = (run) => (has(run, 'yoyo') ? N.yoyo : 0) + (has(run, 'shuffler') ? 1 : 0) + (power(run, 'swapper') ? V.swaps : 0);
 

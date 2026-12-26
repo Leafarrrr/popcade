@@ -1,7 +1,7 @@
 // "How it works": the rules in ten cards, each with a small picture drawn from the same art as the board.
 import { INK, hammer, heart, mapCanvas, square } from './art.js';
 import { boosterArt, chip, tokenArt } from './look.js';
-import { markArt } from './marks.js';
+import { hang } from './marks.js';
 import * as G from './rules.js';
 
 const SIZE = 84;
@@ -40,12 +40,13 @@ const RULES = [
     text('Combo', SIZE / 2, 22, 18, '#fff'); text('×1.4', SIZE / 2, 45, 27, '#ffe14a');
     [1, 1, 0].forEach((on, k) => { g.beginPath(); g.arc(28 + k * 14, 67, 5, 0, 7); g.fillStyle = on ? '#ffe14a' : INK; g.fill(); g.lineWidth = 2; g.strokeStyle = INK; g.stroke(); });
   }],
-  ['Stop the attacks', `Red marks show what comes after this tray. On a free square: put a block on it. On one of your blocks: pop it. Stop everything for +${G.BLOCKED}.`, (g, { dpr }) => {
-    const s = 34;
-    const mark = (blocked, x, y) => { const art = markArt(STONE, blocked, s * dpr); const w = art.width / dpr; g.drawImage(art, x - w / 2, y - w / 2, w, w); };
-    const put = square({ c: 1 }, s * dpr);
-    g.drawImage(put, 60 - s / 2, 55 - s / 2, s, s);
-    mark(false, 25, 29); mark(true, 60, 55);
+  ['Stop the attacks', `What hangs over the board comes down after this tray. Put a block under it, and it’s stopped. If one of your squares trembles, pop it in time. Stop everything for +${G.BLOCKED}. Some bosses even get knocked out, and then your pops count double!`, (g, { put, dpr }) => {
+    const s = 33;
+    g.fillStyle = '#161d63';
+    for (const x of [7, 44]) { g.beginPath(); g.roundRect(x, 43, s, s, 7); g.fill(); }
+    hang(g, square(STONE, s * dpr * 1.2), 7, 43, s, 0.62, 0.92);
+    put({ c: 1 }, 44, 43, s);
+    g.strokeStyle = '#9dff8a'; g.lineWidth = 3; g.beginPath(); g.roundRect(45.5, 44.5, s - 3, s - 3, 6); g.stroke();
   }],
   ['Break the stones', (run) => `A stone stops its row and column. Pop a line right beside it, or drop a block with a hammer on it.${run && G.rulesOf(run).tough > 1 ? ' Here it takes 2 hits.' : ''}`, (g, { put, dpr }) => {
     put(STONE, 10, 30, 42);

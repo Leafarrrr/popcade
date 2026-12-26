@@ -569,14 +569,14 @@ export function paintCabinet(g, map, cell, pad) {
   }
 }
 
-/** Where the bulbs go: one for about every space, along every edge of the cabinet. */
+/** Where the bulbs go: one for about every space, along every edge of the cabinet. [x, y, upright]: is it on a side, or at the top or the bottom? */
 export function bulbSpots(map, cell, pad) {
   return map.loops.flatMap((loop) => {
     const points = corners(loop, cell, pad, pad / 2);
     return points.flatMap((a, k) => {
       const b = points[(k + 1) % points.length];
       const many = Math.max(1, Math.round(Math.hypot(b.x - a.x, b.y - a.y) / (cell * 0.93)));
-      return Array.from({ length: many }, (_, i) => { const p = (i + 0.5) / many; return [a.x + (b.x - a.x) * p, a.y + (b.y - a.y) * p]; });
+      return Array.from({ length: many }, (_, i) => { const p = (i + 0.5) / many; return [a.x + (b.x - a.x) * p, a.y + (b.y - a.y) * p, a.x === b.x]; });
     });
   });
 }

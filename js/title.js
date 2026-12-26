@@ -83,7 +83,8 @@ export class Title {
     this.dpr = dpr;
     this.canvas.width = Math.round(width * dpr);
     this.canvas.height = Math.round(height * dpr);
-    this.size = Math.ceil(this.canvas.width / PILE[0].length);
+    // On a phone the pile reaches both edges of the screen. In a wide window none of its blocks may be cut off.
+    this.size = Math[width < window.innerWidth ? 'floor' : 'ceil'](this.canvas.width / PILE[0].length);
     const pile = shown(height);
     this.rows = pile.length;
     const now = performance.now();

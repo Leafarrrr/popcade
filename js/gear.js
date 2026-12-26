@@ -124,7 +124,7 @@ const SMASH = {
     play.step(470, (fast) => {
       const { view: v, fx, css } = play;
       const had = e.cells.map((i) => v.board[i]);
-      const go = () => { for (const i of e.cells) v.board[i] = null; play.spare(e.cells); play.paintSay(); };
+      const go = () => { for (const i of e.cells) v.board[i] = null; play.spare(e.cells); play.paintLine(); };
       if (fast) { go(); return; }
       const [x, y] = play.spot(e.spot);
       const img = picture('boosters/hammer');
@@ -149,7 +149,7 @@ const SMASH = {
       const had = e.cells.map((i) => v.board[i]);
       for (const i of e.cells) v.board[i] = null;
       play.spare(e.cells);
-      const last = () => { v.board[e.spot] = play.stoneAt({}); play.paintSay(); };
+      const last = () => { v.board[e.spot] = play.stoneAt({}); play.paintLine(); };
       if (fast) { last(); return; }
       const [x, y] = play.spot(e.spot);
       e.cells.forEach((i, k) => {
@@ -204,7 +204,7 @@ const SMASH = {
         fx.cubes(...play.spot(i), css * 0.6, e.c, 3, 0.7);
         if (k % 2 === 0) sound.swat();
       }));
-      play.later(120 + list.length * GAP, () => { const [x, y] = play.center(); fx.label(x, y, 'Erased!', { size: 36, colors: ['#fff', '#ffb6da'], life: 1 }); play.paintSay(); buzz.go([12, 20, 30]); });
+      play.later(120 + list.length * GAP, () => { const [x, y] = play.center(); fx.label(x, y, 'Erased!', { size: 36, colors: ['#fff', '#ffb6da'], life: 1 }); play.paintLine(); buzz.go([12, 20, 30]); });
     });
   },
 };
@@ -258,7 +258,7 @@ export const ON = {
       v.need = e.need;
       const fresh = v.tray.map((p, i) => !!p && (!was[i] || was[i].s !== p.s || was[i].c !== p.c));
       v.born = v.tray.map((_, i) => (fresh[i] && !fast ? now + i * 70 : 0));
-      play.paintSay();
+      play.paintLine();
       if (fast) return;
       fresh.forEach((is, i) => { if (!is) return; const [x, y] = play.slotCenter(i); fx.ring(x, y, 56, 6, { width: 10, color: '#ffe14a', life: 0.34, wait: i * 70 }); fx.stars(x, y, 7, { power: 0.9, wait: i * 70 }); });
       const [x, y] = play.slotCenter(Math.floor((play.slots - 1) / 2));
@@ -300,7 +300,7 @@ export const ON = {
       const { view: v, fx, css } = play;
       v.board[e.spot] = { c: e.c };
       play.from = { c: G.colOf(e.spot) + 0.5, r: G.rowOf(e.spot) + 0.5, color: e.c };
-      play.paintSay();
+      play.paintLine();
       if (fast) return;
       play.start('drop', e.spot, 380);
       const [x, y] = play.spot(e.spot);
@@ -317,9 +317,13 @@ export const ON = {
     const most = Math.max(0, ...e.cells.map(far));
     play.step(most * 52 + 260, (fast) => {
       const { view: v, fx, css } = play;
-      const put = (i) => { const was = v.board[i]; v.board[i] = { c: e.c, ...(was?.g ? { g: 1 } : {}) }; };
+      const put = (i) => {
+        const was = v.board[i];
+        if (!fast && G.walks(was)) play.fling(i, was); // nobody stays to be painted
+        v.board[i] = { c: e.c, ...(was?.g ? { g: 1 } : {}) };
+      };
       play.from = { c: G.colOf(e.spot) + 0.5, r: G.rowOf(e.spot) + 0.5, color: e.c };
-      if (fast) { e.cells.forEach(put); return; }
+      if (fast) { e.cells.forEach((i) => put(i)); return; }
       const { lite, hi } = paintOf(e.c);
       fx.ring(...play.spot(e.spot), css * 0.5, css * 8, { width: 18, color: lite, life: 0.6 });
       for (const i of e.cells) play.must(far(i) * 52, () => { put(i); play.start('jelly', i, 420); fx.stars(...play.spot(i), 2, { power: 0.7, size: 12, colors: [hi, '#fff'], spread: css * 0.3 }); });
@@ -363,7 +367,7 @@ export const ON = {
       for (const [from, to] of e.falls) { v.board[to] = was[from]; if (!fast) play.start('slide', to, 540, { rise: G.rowOf(to) - G.rowOf(from), wait: rnd(0, 70) }); }
       if (v.marks) v.marks = e.marks.map((m) => ({ ...m, t0: 0 }));
       play.from = { c: play.map.w / 2, r: play.map.h - 0.5, color: 4 };
-      play.paintSay();
+      play.paintLine();
       if (fast) return;
       const [x, y] = play.center();
       play.fx.boom(x, y - play.css * 2.2, 'Gravity!', { color: '#a34ffc', lite: '#e2bdff', size: Math.min(46, innerWidth / 8), life: 1 });
@@ -469,7 +473,7 @@ export const ON = {
         food.push({ slot: e.slot, x, y, ...SHAPES[p.s], s, color: p.c, art: square({ c: p.c }, s * fx.dpr), leaves: last - 0.38, lands: last });
       }
       const take = (f) => { if (f.slot != null) { v.tray[f.slot] = null; v.need = Math.min(v.need, v.tray.filter(Boolean).length); } else v.board[f.i] = null; };
-      if (fast || !food.length) { food.forEach(take); play.paintSay(); return; }
+      if (fast || !food.length) { food.forEach(take); play.paintLine(); return; }
       const box = play.node.tray.getBoundingClientRect();
       const u = Math.min(130, innerWidth * 0.32) / 567; // one pixel of its sheet
       const [x, y] = [box.left + box.width / 2, box.top + box.height * 0.3]; // the middle of its mouth
@@ -516,7 +520,7 @@ export const ON = {
         },
       });
       food.forEach((f, k) => {
-        play.must(f.leaves * 1000, () => { take(f); play.paintSay(); play.wake(); });
+        play.must(f.leaves * 1000, () => { take(f); play.paintLine(); play.wake(); });
         play.later(f.lands * 1000, () => { fx.cubes(x - 30 * u, y + 10 * u, 24, f.color, 4, 0.8); if (k % 2 === 0 || count < 6) sound.chomp(1); buzz.go(14); });
       });
       [0.2, 0.39, 0.59].forEach((s, n) => play.later((last + s) * 1000, () => { sound.rattle(n); fx.cubes(x, y + 40 * u, 15, food[n % food.length].color, 3, 0.7); }));

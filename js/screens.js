@@ -394,7 +394,7 @@ export function bossIntro(app) {
   const bars = G.sizesOf(run).length;
   const cover = openCover('sour', `
     ${paintedHead('bossbattle', `Boss battle! Level ${at}`)}<p class="say lvlname">Level ${at}</p><span class="boss">${bossArt(boss.id)}<q class="speech">${hello}</q></span>
-    <h2 class="fat bossname">${boss.name}</h2><p class="say tricks">${boss.text}</p>
+    <h2 class="fat bossname">${boss.name}</h2><p class="say tricks">${boss.text}</p>${boss.knock ? `<p class="say">${words(boss.knock)}</p>` : ''}
     <div class="say barsrow" role="img" aria-label="${plural(bars, 'bar')} to break">${'<i></i>'.repeat(bars)}</div><p class="say">Break <b>${bars === 1 ? 'the bar' : `all ${bars} bars`}</b> to win!</p>
     <button class="candy red big" data-do="go"><span>Let’s go!</span></button>`, { go: () => app.begin() }, 0.14);
   sound.boss();
