@@ -48,7 +48,7 @@ After every fight there is something new on the shelves:
 
 Each boss along the way leaves a prize as well, a pick from three rare crowns: Towers after the first one, and Monuments after the next.
 
-There are 69 crowns in six builds, from common Bricks to rare Monuments, plus 11 Blockprints, 21 boosters, 17 bosses and 8 champions. Some crowns stay locked until you do something that suits them, and every boss opens a crown of its own. The daily run is the same for everyone, map included, and you can share how you did as a picture. A run that is won can go on for as long as you last.
+There are 69 crowns in six builds, from common Bricks to rare Monuments, plus 11 Blockprints, 21 boosters, 17 bosses and 8 champions. Some crowns stay locked until you do something that suits them, and every boss opens a crown of its own. The daily run is the same for everyone, map included, and one tap shares how you did: a picture, a few words and a link that opens the same daily. A run that is won can go on for as long as you last.
 
 ### Builds and their tricks
 

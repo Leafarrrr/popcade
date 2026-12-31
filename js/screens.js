@@ -22,7 +22,6 @@ import { isLocked, lockText } from './unlocks.js';
 const dashed = (name) => name.replace('-', '–');
 /** Every boss there is, then the champions of the maps. */
 const BOSSES = [...G.BOSSES[1], ...G.BOSSES[2], ...G.CHAMPS].map((id) => G.FIGHTS[id]);
-const championOf = (map) => G.FIGHTS[G.MAP[map].champ];
 
 // ================================================================ from the title
 
@@ -67,7 +66,7 @@ export function returned(app, then = () => {}) {
 const gotTo = (who, { won, at }) => `${who} ${won ? 'beat every stage' : `got to level ${at}`}`;
 
 export function dailyDone(app, date, result) {
-  sendDaily(date, result)('Daily done', `${result.won ? `You beat ${championOf(result.map).name}!` : `${gotTo('You', result)}.`} Your biggest pop was <b>${fmt(result.best)}</b>.<br>A new one starts at midnight.`);
+  sendDaily(date, result)('Daily done', 'A new one starts at midnight.');
 }
 
 /** Somebody has opened a daily that was sent to them. `sent`: what its link says, { date, at, won } (store.js). */
@@ -90,7 +89,7 @@ export function challenge(app, sent) {
 
 /**
  * A finished daily that can be sent: its end screen as a picture (js/card.js), and words with a link that opens that
- * daily. They go out one at a time, as an iPhone loses the picture when words come along, or sends nothing at all.
+ * daily. One button sends all of it.
  * The picture is drawn `wait` ms after its button shows, so that a tap can hand it over at once: a phone only opens
  * its share sheet straight from a tap. `on`: the class of the cover it is for; once that is gone, it isn't drawn.
  * Returns what shows the sheet: `(title, lead)`.
@@ -99,55 +98,55 @@ function sendDaily(date, result, wait = 0, on = '') {
   let job = null;
   const made = () => (job ||= cardFile(date, result).catch(() => null));
   const timer = setTimeout(() => { if (!on || (coverOpen() && $('#cover').classList.contains(on))) made(); }, wait);
-  const words = `${cardText(date, result)}\n${link()}${dailyLink(date, result)}`;
   return (title = 'Send your Daily', lead = '') => {
     clearTimeout(timer);
-    showDaily(title, lead, made(), words);
+    showDaily(title, lead, made(), cardText(date, result), dailyLink(date, result));
   };
 }
 
 /** Can this phone's share sheet take a picture? */
 const takesPictures = () => !!navigator.canShare?.({ files: [new File(['-'], 'popcade.png', { type: 'image/png' })] });
 
-/** The sheet with a finished daily: its picture, and the buttons that send it. `made`: the picture, once it is drawn. */
-function showDaily(title, lead, made, words) {
-  const sends = takesPictures();
+/**
+ * The sheet with a finished daily: the picture, and under it the words and the link, as they will arrive. One button
+ * hands all of it to the share sheet, or copies it where there is none. `made`: the picture, once it is drawn.
+ * On an iPhone it is up to each app what it keeps: Messages takes everything, others only the picture or only the
+ * words, and some aren't even offered once there are words. So the picture can be held, to send or save just that.
+ */
+function showDaily(title, lead, made, text, end) {
+  const words = `${text}\n${link()}${end}`;
+  const hold = matchMedia('(pointer: coarse)').matches ? 'Hold' : 'Right-click';
+  const late = new Promise((done) => { setTimeout(done, 8000); }); // on a very slow line it goes without the picture
   let pic = null;
+  let ways = []; // what the button hands over. If the share sheet won't open for it, the next tap tries the next one.
   let last = 0;
-  /** Opens the share sheet. False if it didn't open, so that there is something else to try. */
-  const send = async (what) => {
-    if (performance.now() - last < 700) return true; // the second tap of a double tap
+  const share = async () => {
+    if (performance.now() - last < 700) return; // the second tap of a double tap
     last = performance.now();
-    try { await navigator.share(what); } catch (err) { return err.name === 'AbortError'; }
-    return true;
+    try {
+      await navigator.share(ways[0]);
+    } catch (err) {
+      if (err.name === 'AbortError') return; // closed again
+      if (err.name === 'InvalidStateError' || ways.length === 1) { copyWords(words); return; } // the phone thinks one is still open, or nothing is left to try
+      ways.shift();
+      toast('That did not open. Tap Share again.', 3600);
+    }
   };
-  const actions = {
-    // Other phones put the words under the picture.
-    pic: async () => { if (!await send(isApple() ? { files: [pic.file] } : { files: [pic.file], text: words })) toast('That did not open. Hold the picture to save it.', 3600); },
-    link: async () => { if (!navigator.share || !await send({ text: words })) copyWords(words); },
-    save: () => { const a = Object.assign(document.createElement('a'), { href: pic.url, download: pic.file.name }); document.body.append(a); a.click(); a.remove(); },
-    copy: () => copyPicture(pic, words),
-  };
-  // The green ones need the picture.
-  const green = (id, name) => `<button class="candy go" data-do="${id}" disabled>${id === 'pic' ? icon('share') : ''}<span>${name}</span></button>`;
-  const blue = `<button class="candy blue" data-do="link">${navigator.share ? icon('share') : ''}<span>${navigator.share ? 'Link' : 'Copy link'}</span></button>`;
-  const duo = (...two) => `<div class="duo">${two.join('')}</div>`;
-  const hint = sends ? 'Send it to a friend, or hold the picture to save it.' : isApple() ? 'Hold the picture to save it.' : '';
-  const paper = openSheet(title, `${lead ? `<p class="lead">${lead}</p>` : ''}<div class="cardpic"></div>${hint ? `<p class="lead hold">${hint}</p>` : ''}
-    ${sends ? duo(green('pic', 'Picture'), blue) : isApple() ? duo(green('copy', 'Copy picture'), blue) : duo(green('save', 'Save picture'), green('copy', 'Copy picture')) + blue}`, { actions });
-  made.then((p) => {
+  const send = navigator.share ? share : () => copyBoth(pic, words);
+  const paper = openSheet(title, `${lead ? `<p class="lead">${lead}</p>` : ''}
+    <div class="cardpic"></div>
+    <p class="cardwords"><span>${text}</span><b>${link().replace(/^https?:\/\/|\/$/g, '')}</b></p>
+    <button class="candy go" data-do="send" disabled>${navigator.share ? icon('share') : ''}<span>${navigator.share ? 'Share' : 'Copy'}</span></button>
+    <p class="lead hold">Only want the picture? ${hold} it.</p>`, { actions: { send } });
+  Promise.race([made, late]).then((p) => {
     const box = $('.cardpic', paper);
     if (!box?.isConnected) return;
     pic = p;
-    if (pic) {
-      box.innerHTML = `<img src="${pic.url}" alt="Your daily, as a picture">`;
-      for (const node of $$('[disabled]', paper)) node.disabled = false;
-      return;
-    }
-    // It couldn't be drawn. There is still the link.
-    for (const node of [box, $('.hold', paper), ...$$('[disabled]', paper)]) node?.remove();
-    const row = $('.duo', paper);
-    row.replaceWith(...row.children);
+    const sends = pic && takesPictures();
+    ways = [...(sends ? [{ files: [pic.file], text: words }, { files: [pic.file] }] : []), { text: words }];
+    $('[data-do="send"]', paper).disabled = false;
+    if (pic) box.innerHTML = `<img src="${pic.url}" alt="Your daily, as a picture">`;
+    else for (const node of [box, $('.hold', paper)]) node.remove(); // There are still the words and the link.
   });
 }
 
@@ -160,10 +159,11 @@ async function copyWords(words) {
   }
 }
 
-async function copyPicture(pic, words) {
+/** The picture and the words, copied as one: where they are pasted decides which of the two it takes. */
+async function copyBoth(pic, words) {
   try {
-    await navigator.clipboard.write([new ClipboardItem({ [pic.file.type]: pic.file })]);
-    toast('Picture copied! Paste it anywhere.');
+    await navigator.clipboard.write([new ClipboardItem({ [pic.file.type]: pic.file, 'text/plain': new Blob([words], { type: 'text/plain' }) })]);
+    toast('Copied! Paste it anywhere.');
   } catch {
     copyWords(words);
   }
@@ -481,7 +481,8 @@ function summary(run, won) {
   const record = s.best > 0 && before.pop > 0 && s.best > before.pop;
   const seed = run.daily ? dayName(run.daily) : run.seed;
   const row = (i, pic, label, value, extra = '') => `<li style="--i:${i}">${art(pic)}<span>${label}</span>${value}${extra}</li>`;
-  return `<section class="slab tally">${hands()}
+  // The sad block holds on to the panel. The winner has both hands in the air.
+  return `<section class="slab tally">${won ? '' : hands()}
     <p class="where">${mapBadge(map.id)}<span>${map.name}</span><i></i><span>${map.proto ? 'His game' : won ? `Stage ${G.stageOf(run)}` : `Level ${dashed(at)}`}</span></p>
     <h3 class="why">${won ? `${G.FIGHTS[id].name} beaten!` : 'Out of hearts!'}</h3>
     <div class="meter ${won ? 'full' : ''}" role="img" aria-label="${fmt(score)} of ${fmt(goal)}"><i style="--p:${Math.min(1, score / goal).toFixed(3)}"></i><span><b data-count="${score}">0</b>&nbsp;/&nbsp;${fmt(goal)}</span></div>
