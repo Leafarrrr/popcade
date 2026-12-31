@@ -1,6 +1,6 @@
 // What crowns, boosters, Blockprints and packs look like: their painted pictures, the tags of their builds, their texts, and
 // the shelf with the slots beside it.
-import { BUILDS, CROWNS, N, RARITY, buildsOf, erupts, halfOf, here, lampsOf, matching, scoops, shelfOf, steps } from './crowns.js';
+import { BUILDS, CROWNS, N, RARITY, buildsOf, erupts, halfOf, here, homesOf, lampsOf, matching, scoops, shelfOf, steps } from './crowns.js';
 import { BOOSTER, CHAOS_IDS, slotsOf } from './goods.js';
 import { phaseOf } from './rules.js';
 import { SET, SETS, gradeOf, manyOf, setsOf } from './sets.js';
@@ -27,10 +27,14 @@ const BACK = {
   hammer: SKY, fresh: SUN, doubleup: VIOLET, patch: ROSE, spare: SEA, filler: SUN, paint: ORANGE, copycat: TEAL, wand: SEA, eraser: SKY,
   coinflip: SKY, blackhole: SKY, gravity: ORANGE, jackpot: VIOLET, devil: SUN, shrink: CORAL, sacrifice: TEAL, overtime: SUN, midas: VIOLET, dynamite: ROSE, monster: SUN,
 };
-export const colorsOf = (id) => { const [a, b] = BACK[id] || SUN; return `--a:${a};--b:${b}`; };
+/** The light around the crowns whose trick is on, and one half of a duo crown's square. */
+export const GLOW = { streak: '#ff9f2e', bigpop: '#ff5470', smash: '#ff9a4a', brink: '#a85cff', paint: '#ff5cb0', juggle: '#9bea4e' };
+export const colorsOf = (id) => { const [a, b] = CROWNS[id]?.duo?.map((build) => GLOW[build]) || BACK[id] || SUN; return `--a:${a};--b:${b}`; };
+/** The classes of a crown's square and its card: the rim of its rarity, and a duo has the colors of both its builds. */
+export const rimOf = (id) => `t${CROWNS[id].rar}${CROWNS[id].duo ? ' twotone' : ''}`;
 export const sticker = (id) => `<img class="sticker" src="img/tiles/${id}.webp" alt="" draggable="false">`;
 /** A crown's picture on its colored square, with the rim of its rarity. */
-export const chip = (id, more = '') => `<span class="tile t${CROWNS[id].rar}" style="${colorsOf(id)}">${sticker(id)}${more}</span>`;
+export const chip = (id, more = '') => `<span class="tile ${rimOf(id)}" style="${colorsOf(id)}">${sticker(id)}${more}</span>`;
 
 /** A crown's text, with the words that count in color. */
 export const words = (text) => text.replace(/\[(\w):([^\]]+)\]/g, '<b class="k-$1">$2</b>');
@@ -40,17 +44,24 @@ export const plain = (text) => text.replace(/\[\w:([^\]]+)\]/g, '$1');
 export const COIN = '<img class="icon coin" src="img/icons/coin.webp" alt="" draggable="false">';
 export const tag = (n, poor = false) => `<span class="tag ${poor ? 'poor' : ''}">${COIN}${n}</span>`;
 export const buildTag = (build) => `<i class="bt ${build}" style="--a:${BUILDS[build].colors[0]};--b:${BUILDS[build].colors[1]}">${BUILDS[build].name}</i>`;
+/** The name of the build a crown belongs to, or of both. */
+export const homeTag = (id) => { const { duo, build } = CROWNS[id]; return duo ? `<i class="bt twotone" style="${colorsOf(id)}">${duo.map((b) => `<span>${BUILDS[b].name}</span>`).join('<u>+</u>')}</i>` : buildTag(build); };
 /** A name for a card, with the letters of its longest word, so that the styles can make it fit. */
 export const nameTag = (name) => `<b style="--n:${Math.max(...name.split(/[\s-]/).map((word) => word.length))}">${name}</b>`;
 /** How rare a crown is and which build it belongs to, as two tags. */
-export const tagsOf = (id) => `<span class="builds"><i class="bt rar t${CROWNS[id].rar}"><span class="long">Rarity: </span>${RARITY[CROWNS[id].rar].name}</i>${buildTag(CROWNS[id].build)}</span>`;
-/** What a crown would do for the trick of its build, in a line under what it does. */
+export const tagsOf = (id) => `<span class="builds"><i class="bt rar t${CROWNS[id].rar}">${CROWNS[id].duo ? "" : `<span class="long">Rarity: </span>`}${RARITY[CROWNS[id].rar].name}</i>${homeTag(id)}</span>`;
+/** What a crown would do for the trick of its build, in a line under what it does. A duo does it for both. */
 export function brings(run, id) {
-  const { build } = CROWNS[id];
+  const { build, duo } = CROWNS[id];
+  const line = (text) => `<small class="fits" style="--b:${BUILDS[build].colors[0]}">${text}</small>`;
+  if (duo) {
+    const does = (many, name) => (many < SET.from || many > SET.top ? '' : `${many === SET.from ? 'turns on' : 'helps'} <b>${name}</b>`);
+    const all = duo.map((b) => does(manyOf(run, b) + 1, SETS[b].name)).filter(Boolean).join(' and ');
+    return line(`It counts for both builds${all ? `: ${all}!` : '.'}`);
+  }
   const many = build === 'wild' ? 0 : manyOf(run, build) + 1;
   if (!many) return '';
   const { name, says } = SETS[build];
-  const line = (text) => `<small class="fits" style="--b:${BUILDS[build].colors[0]}">${text}</small>`;
   if (many < SET.from) return line(`Get ${SET.from} ${BUILDS[build].name} crowns for their trick: <b>${name}</b>`);
   if (many === SET.from) return line(`Turns on your ${BUILDS[build].name} trick: <b>${name}!</b>`);
   return line(many > SET.top ? `Your ${BUILDS[build].name} trick is as good as it gets already.` : `<b>${name}</b> gets better: ${plain(says[many - SET.from])}`);
@@ -58,8 +69,6 @@ export function brings(run, id) {
 
 // ---------------------------------------------------------------- builds
 
-/** The light around the crowns whose trick is on. */
-export const GLOW = { streak: '#ff9f2e', bigpop: '#ff5470', smash: '#ff9a4a', brink: '#a85cff', paint: '#ff5cb0', juggle: '#9bea4e' };
 const inColors = (build) => `--a:${BUILDS[build].colors[0]};--b:${BUILDS[build].colors[1]}`;
 /** The badge of the builds whose trick is on, with a dot for each of their crowns. Until there is one: the build that comes closest. */
 function badgeOf(run) {
@@ -75,10 +84,9 @@ export function paintSets(node, run, badge = false) {
   run.crowns.forEach((me, k) => {
     const tile = node.querySelector(`[data-own="${k}"]`);
     if (!tile) return;
-    const { build } = CROWNS[me.id];
-    const on = here(me) && gradeOf(run, build) > 0;
-    tile.classList.toggle('inset', on);
-    if (on) tile.style.setProperty('--glow', GLOW[build]);
+    const build = here(me) && homesOf(me.id).find((b) => gradeOf(run, b) > 0);
+    tile.classList.toggle('inset', !!build);
+    if (build) tile.style.setProperty('--glow', GLOW[build]);
   });
   if (!badge) return;
   const html = badgeOf(run);
@@ -147,6 +155,8 @@ export function signOf(run, me) {
     case 'claw': return { text: '', ready: f.no % N.claw === N.claw - 1 };
     case 'slimejar': return { text: '', ready: f.no % N.slime === N.slime - 1 };
     case 'whiteglove': return { text: '', ready: f.no % N.hand === N.hand - 1 };
+    case 'marbles': return { text: '', ready: !f.rolled && !!f.kept?.some((p) => p.pocket) };
+    case 'slingshot': return { text: '', ready: !f.shot && !!f.kept?.some((p) => p.pocket) };
     case 'playertwo': return { text: `×${N.two}`, ready: true };
     default: return { text: '' };
   }
@@ -161,7 +171,7 @@ export function fillShelf(node, run, on = '', keep = false) {
   const { crowns, boosters } = run;
   const tiles = Math.max(shelfOf(run), crowns.length);
   const pockets = run.fights.length > 1 || boosters.length ? Math.max(slotsOf(run), boosters.length) : 0;
-  const crown = (me, k) => `<button data-own="${k}" class="tile t${CROWNS[me.id].rar} ${on === `own${k}` ? 'on' : ''}" style="${colorsOf(me.id)}" aria-label="${CROWNS[me.id].name}">${sticker(me.id)}<span class="badge">${signOf(run, me).text}</span></button>`;
+  const crown = (me, k) => `<button data-own="${k}" class="tile ${rimOf(me.id)} ${on === `own${k}` ? 'on' : ''}" style="${colorsOf(me.id)}" aria-label="${CROWNS[me.id].name}">${sticker(me.id)}<span class="badge">${signOf(run, me).text}</span></button>`;
   const booster = (id, k) => `<button data-booster="${k}" class="tile round ${on === `boo${k}` ? 'on' : ''}" aria-label="${BOOSTER[id].name}">${boosterArt(id)}</button>`;
   const row = (n, list, one, free) => Array.from({ length: n }, (_, k) => (list[k] ? one(list[k], k) : free));
   const halves = [['tiles', tiles, row(tiles, crowns, crown, '<i class="slot"></i>')]];

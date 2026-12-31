@@ -8,10 +8,11 @@ import * as C from './finals.js';
 import * as D from './demo.js';
 import * as F from './foes.js';
 import * as H from './hints.js';
-import { HELPS, rolls } from './helps.js';
+import { HELPS, byPop, rolls } from './helps.js';
 import * as K from './gear.js';
 import * as L from './lesson.js';
 import * as M from './marks.js';
+import * as N from './ground.js';
 import * as T from './tricks.js';
 import { INK, PAINT, PIC, bulbSpots, cabinetPath, hammer, paintCabinet, paintOf, picture, square } from './art.js';
 import { calm, clamp, out, paced, rnd, spring, tempo } from './fx.js';
@@ -28,7 +29,7 @@ const FEVER = 5;            // from this combo on the board glows and the pops c
 const HALO = 22;            // how far the fever glow reaches past the board, in CSS pixels
 const ALARM = 32;           // and the red one
 const WIDE = 8;             // squares across a screen: a narrow board has no bigger ones
-const GOING = new Set(['pop', 'crumble', 'suck', 'fall', 'sweep']); // how a square leaves the board. Whoever walks on it has a way of his own
+const GOING = new Set(['pop', 'topple', 'crumble', 'suck', 'fall', 'sweep']); // how a square leaves the board. Whoever walks on it has a way of his own
 /** The word for so many lines at once, and the colors of the burst behind it. */
 const SHOUT = [null, ['Pop', '#1eb2ff', '#a8ecff'], ['Double', '#2fc94d', '#b8ff9a'], ['Triple', '#a34ffc', '#e2bdff'], ['Quad', '#fb3b50', '#ffb3a6'], ['Megapop', '#ffb31a', '#fff6a8']];
 const isStone = (cell) => cell?.k === 'stone';
@@ -93,6 +94,10 @@ function pose(a, now, i) {
   return o;
 }
 const POSE = {
+  /** A belt brings it back in on this side: it comes out of the edge. */
+  enter(o, p, a) { const k = out(p); o.sx = k; o.dx = -a.d * (1 - k) * 0.5; },
+  /** It tips over like a domino, onto the next one in the line. */
+  topple(o, p, a) { if (!p) return; const q = p * p; o.spin = a.tip * 1.5 * q; o.dx = a.flat ? a.tip * 0.4 * q : 0; o.dy = a.flat ? 0.2 * q : a.tip * 0.4 * q; o.sx = o.sy = 1 - 0.3 * q; o.shine = 0.7 * (1 - p); o.fade = 1 - clamp((p - 0.6) / 0.4, 0, 1); },
   /** Pushed over from the square beside it. */
   shift(o, p, a) { const k = 1 - out(p); o.dx = a.dx * k; o.dy = a.dy * k; },
   /** One step over the board: a small hop from the square before. */
@@ -247,10 +252,10 @@ export class Play {
   own(id) { return this.run.crowns.findIndex((me) => me.id === id); }
   /** The strip of bulbs around the board. */
   get frameWide() { return FRAME; }
-  /** The slots of the tray: three, and up to six with the crowns for it. */
-  get slots() { return Math.max(3, this.view.tray.length); }
+  /** The slots of the tray: three, and up to six with the crowns for it. Two in a level with big blocks. */
+  get slots() { return Math.max(this.fight?.hand || 3, this.view.tray.length); }
   /** Can this block go anywhere on the board as it looks now? */
-  goes(piece, slot) { G.see(this.map); return (G.maySpin(this.run, slot) ? G.turnsOf(piece.s) : [piece.s]).some((s) => G.hasRoom(this.view.board, s, G.hammer(this.run, s))); }
+  goes(piece, slot) { G.see(this.map); return (G.maySpin(this.run, slot) ? G.turnsOf(piece.s) : [piece.s]).some((s) => G.hasRoom(this.view.board, s, G.lies(this.run, { s, c: piece.c }, slot))); }
   crownNode(k) { return $(`[data-own="${k}"]`, this.node.shelf); }
 
   // ============================================================ showing a fight
@@ -383,6 +388,9 @@ export class Play {
     this.what = G.comingOf(this.run)?.what || '';
     v.moves = (f.marks && f.moves?.map((m) => ({ ...m }))) || null; // copies: the rules cross one off before the screen has shown it
     v.kept = (f.kept || []).map((p) => ({ ...p }));
+    v.gold = f.gold ? { rows: f.gold.rows.slice(), cols: f.gold.cols.slice(), t0: v.gold?.t0 } : null;
+    v.belts = f.belts || null;
+    v.drop = !!f.drop;
     v.ripe = f.ripe ? { ...G.ripeOf(f), left: f.ripe } : null;
     C.sync(this);
     if (!f.asks) B.closeColor(this);
@@ -921,8 +929,10 @@ export class Play {
       g.translate(-mx, -my);
     }
 
+    if (!twist) N.floor(this, g, now);
     const ghost = this.drag?.ghost;
-    const crushed = new Set(ghost?.crushed);
+    const crushed = new Set(ghost && [...ghost.crushed, ...ghost.under]); // a Slingshot smashes squares as well
+    const melts = new Set(ghost && ghost.cells.filter((i) => v.board[i] && !crushed.has(i))); // and into its own color a block melts
     const nerves = twist || this.swing ? null : M.nerves(this, now, ghost);
     if (this.drag) this.drag.pale = ghost && nerves ? ghost.cells.map((i) => nerves.get(i)?.pale || 0) : null; // which of its squares would turn to stone there
     if (ghost) {
@@ -931,7 +941,7 @@ export class Play {
       for (const i of [...ghost.cells, ...ghost.twin]) {
         if (crushed.has(i)) continue;
         const [x, y] = [pad + G.colOf(i) * cell, pad + G.rowOf(i) * cell];
-        g.globalAlpha = lit ? 0.9 : 0.46;
+        g.globalAlpha = lit ? 0.9 : ghost.fall > 0 ? 0.66 : 0.46; // far from the finger it has to be plain to see
         g.drawImage(art, x, y, cell, cell);
         const pale = nerves?.get(i)?.pale;
         if (pale > 0) { g.globalAlpha = Math.min(1, pale * 1.3); g.drawImage(square(this.stoneAt(), cell), x, y, cell, cell); } // it would turn to stone here
@@ -967,6 +977,7 @@ export class Play {
         shine = Math.max(shine, 0.34 * q * q);
       }
       if (ghost?.bombed.has(i) || ghost?.blown.has(i)) { const q = 0.5 + 0.5 * Math.sin(now / 70 + i); sx *= 1 + 0.1 * q; sy *= 1 + 0.1 * q; shine = 0.45 * q; } // a Color Bomb would take this one along
+      if (melts.has(i)) { const q = Math.sin(now / 95 + i); sx *= 1 + 0.08 * q; sy *= 1 - 0.08 * q; shine = Math.max(shine, 0.3 + 0.1 * q); } // jelly on jelly
       if (shaky.has(i)) { dx += Math.sin(now / 19 + i) * 0.045; dy += Math.cos(now / 23 + i * 2) * 0.03; } // this stone is about to go
       if (nerve) { dx += nerve.dx; dy += nerve.dy; spin += nerve.turn; }
       spin += lit;
@@ -1014,6 +1025,12 @@ export class Play {
         g.beginPath(); g.roundRect(x + cell * 0.05, y + cell * 0.05, cell * 0.9, cell * 0.9, cell * 0.18); g.stroke();
       }
     }
+    if (melts.size) {
+      g.strokeStyle = '#fff'; g.lineWidth = Math.max(2, cell * 0.065);
+      for (const i of melts) { g.globalAlpha = 0.7 + 0.3 * Math.sin(now / 95); g.beginPath(); g.roundRect(pad + G.colOf(i) * cell + cell * 0.06, pad + G.rowOf(i) * cell + cell * 0.06, cell * 0.88, cell * 0.88, cell * 0.24); g.stroke(); }
+      g.globalAlpha = 1;
+    }
+    if (!twist) N.over(this, g, now);
     M.drawCats(this, g, now);
     M.drawMen(this, g, now, ghost);
     if (!twist) {
@@ -1226,31 +1243,38 @@ export class Play {
     if (over?.node !== d.over?.node) B.hover(this, over);
     const shape = SHAPES[d.piece.s];
     const { board } = this.fight;
-    const big = G.hammer(this.run, d.piece.s);
+    const lies = G.lies(this.run, d.piece, d.slot);
+    const can = { ...lies, drop: false }; // where blocks fall, it may be let go anywhere there is room
     const home = d.touch && d.slot < G.KEPT && d.y >= this.slotCenter(d.slot)[1]; // the finger is back in the tray: so is the block, when it is let go
     if (d.moved > 6 && !over && !home && !this.swing) {
       const at = this.held(performance.now(), true);
       const [bx, by] = this.toBoard(at.x, at.y);
       const x = (bx - FRAME) / this.css - shape.w / 2;
-      const y = (by - FRAME) / this.css - shape.h / 2;
+      const high = (by - FRAME) / this.css - shape.h / 2;
+      const y = lies.drop && high < 0 && high > -3 ? 0 : high; // from over the board it falls in
       const teach = L.on(this);
       let best = teach ? L.goal(this, x, y) : null;
       if (!teach) for (let r = Math.floor(y - 1); r <= y + 2; r++) {
         for (let c = Math.floor(x - 1); c <= x + 2; c++) {
           const far = Math.hypot(r - y, c - x);
-          if (far < 1.15 && (!best || far < best.far) && G.fits(board, d.piece.s, r, c, big)) best = { r, c, far };
+          if (far < 1.15 && (!best || far < best.far) && G.fits(board, d.piece.s, r, c, can)) best = { r, c, far };
         }
       }
+      if (lies.drop && !teach) {
+        // Held over squares that are in its way, it lies on top of them. And then it falls as far as it can.
+        for (const c of [Math.round(x), Math.round(x) + (x > Math.round(x) ? 1 : -1)]) if (!best && y < this.map.h - shape.h + 1) for (let r = Math.floor(y); r >= 0 && !best; r--) if (G.fits(board, d.piece.s, r, c, can)) best = { r, c };
+        if (best) { const r = G.restOf(board, d.piece.s, best.r, best.c, lies.any); best = { r, c: best.c, fall: r - best.r }; }
+      }
       if (best) {
-        if (old && old.r === best.r && old.c === best.c) { d.ghost = old; return; }
+        if (old && old.r === best.r && old.c === best.c) { d.ghost = old; old.fall = best.fall; return; }
         const p = G.preview(this.run, d.slot, best.r, best.c);
-        d.ghost = { ...p, r: best.r, c: best.c, lines: new Set(p.lines), bombed: new Set(p.bombed), blown: new Set(p.blown), n: p.rows.length + p.cols.length };
+        d.ghost = { ...p, r: best.r, c: best.c, fall: best.fall || 0, lines: new Set(p.lines), bombed: new Set(p.bombed), blown: new Set(p.blown), n: p.rows.length + p.cols.length };
         if (d.ghost.n || (p.waits && !this.view.ripe)) { buzz.go(7); sound.tease(d.ghost.n || 1); }
       }
     }
     const { ghost } = d;
     this.peek(ghost ? ghost.gain + ghost.stones : 0);
-    this.heat(ghost ? [...ghost.by.map((b) => b.k), ...(ghost.extra.length ? [this.own('volcano')] : [])] : []);
+    this.heat(ghost ? [...ghost.by.map((b) => b.k), ...ghost.extra.map((x) => this.own(x.by))] : []);
   }
 
   drop(e, cancelled = false) {
@@ -1274,7 +1298,8 @@ export class Play {
     if (!cancelled && ghost) {
       const shape = SHAPES[piece.s];
       const [tx, ty] = this.fromBoard(FRAME + (ghost.c + shape.w / 2) * this.css, FRAME + (ghost.r + shape.h / 2) * this.css);
-      go({ tx, ty, tsize: this.css, ms: 62, land: true });
+      this.landIn = 62 + (ghost.fall > 0 ? 30 + ghost.fall * 17 : 0);
+      go({ tx, ty, tsize: this.css, ms: this.landIn, land: true });
       if (!L.on(this)) this.app.seen('drag');
       this.act(() => G.place(this.run, slot, ghost.r, ghost.c));
       return;
@@ -1369,7 +1394,7 @@ export class Play {
   }
 
   play(events) {
-    events.forEach((e, n) => { const next = events[n + 1]; if (this[`on_${e.t}`]) this[`on_${e.t}`](e, next); else (C.ON[e.t] || B.ON[e.t] || T.ON[e.t] || K.ON[e.t] || D.ON[e.t])?.(this, e, next); });
+    events.forEach((e, n) => { const next = events[n + 1]; if (this[`on_${e.t}`]) this[`on_${e.t}`](e, next); else (C.ON[e.t] || B.ON[e.t] || N.ON[e.t] || T.ON[e.t] || K.ON[e.t] || D.ON[e.t])?.(this, e, next); });
     this.seq.push(0, () => this.sync());
     this.wake();
   }
@@ -1482,7 +1507,7 @@ export class Play {
   }
 
   /** How long a pop takes to add up, in ms: a moment for each crown that helped, one for the combo, and one for all that doubles it. */
-  adding(e) { return e.by.length * this.beat(e.by) + (e.times > 1 ? 130 : 0) + this.doubles(e).length * 190 + (e.cut ? 330 : 0); }
+  adding(e) { return e.idle ? 0 : e.by.length * this.beat(e.by) + (e.times > 1 ? 130 : 0) + this.doubles(e).length * 190 + (e.cut ? 330 : 0); }
   /** Why a pop counts double, and then double again: he is out, his light is green, or the line was one that he was working on. */
   doubles({ knock, green, stolen }) { return [knock && ['Double!', '#ffe14a'], green && ['Green light!', '#7dff8a'], stolen && ['Stolen!', '#d9a6ff']].filter(Boolean); }
   beat(by) { return by.length > 3 ? 95 : 115; }
@@ -1618,7 +1643,10 @@ export class Play {
 
   on_place(e, next) {
     this.crush = e.crushed; // a pop that comes with it may blow up more than its own stones
-    this.step(62, () => {
+    this.shot = !!e.shot;
+    const ms = this.landIn || 62;
+    this.landIn = 0;
+    this.step(ms, () => {
       const { view: v } = this;
       if (e.slot >= G.KEPT) { if (this.back) this.back.slot = -1; v.kept.splice(e.slot - G.KEPT, 1); B.paintSide(this); } else { v.tray[e.slot] = null; v.need--; }
       this.paintLine();
@@ -1626,6 +1654,7 @@ export class Play {
     this.step(next?.t === 'pop' ? 80 : 40, (fast) => {
       const { view: v, fx, css } = this;
       const had = e.crushed.map((i) => v.board[i]);
+      const smashed = (e.under || []).map((i) => [i, v.board[i]]);
       const own = [...e.cells, ...e.twin]; // it may land a second time, mirrored
       for (const i of own) {
         v.board[i] = { c: e.color };
@@ -1646,11 +1675,12 @@ export class Play {
       }
       sound.place(n);
       buzz.go(12);
+      for (const [i, cell] of smashed) fx.cubes(...this.spot(i), css, cell ? paintOn(cell) : 3, 5, 1.25);
       if (e.crushed.length) {
         e.crushed.forEach((i, k) => this.rubble(i, had[k]));
         const [x, y] = this.spot(e.crushed[0]);
         // A line that pops with it has words of its own, and so has a stone that blows up.
-        if (!['pop', 'blast'].includes(next?.t)) fx.label(x, y - css * 0.6, 'Crush!', { size: 27, colors: ['#fff', '#ffc41c'], life: 0.9, rise: 26, tilt: -0.08 });
+        if (!e.shot && !['pop', 'blast'].includes(next?.t)) fx.label(x, y - css * 0.6, 'Crush!', { size: 27, colors: ['#fff', '#ffc41c'], life: 0.9, rise: 26, tilt: -0.08 });
         sound.shatter(e.crushed.length + 2);
         this.punch(3 + e.crushed.length * 1.5);
         buzz.go([16, 20, 26]);
@@ -1697,6 +1727,7 @@ export class Play {
       for (const m of saves) m.off = true;
       for (const m of v.moves || []) if (m.k === 'slam') m.ns = m.ns.filter((n) => !(m.way === 'row' ? e.rows : e.cols).includes(n)); // these don't shake any more
       this.foil(e.foiled, fast);
+      const golden = N.popped(this, e);
       const splash = () => { for (const i of e.splash) if (v.board[i]) v.board[i] = { ...v.board[i], c: e.main }; };
       this.paintCombo();
       this.paintFever();
@@ -1709,12 +1740,13 @@ export class Play {
       // The top left corner of the board, as if it stood straight around the place where this pop begins.
       const [left, top] = this.depth ? this.fromBoard(0, 0) : [ox - FRAME - from.c * css, oy - FRAME - from.r * css];
       const { lite } = paintOf(from.color);
-      const hot = (way, k) => e.extra.some((x) => x.way === way && x.n === k);
+      const hot = (way, k) => e.extra.find((x) => x.way === way && x.n === k);
+      const tipped = new Map(e.extra.filter((x) => x.by === 'domino').flatMap(({ way, n: at }) => { const list = G.lineOf(way, at); const tip = (way === 'row' ? from.c : from.r) < list.length / 2 ? 1 : -1; return list.map((i, k) => [i, { flat: way === 'row', tip, wait: 110 + (tip > 0 ? k : list.length - 1 - k) * 32 }]); }));
       // A beam along each line, over a hole as well: it is one line.
       for (const [way, list] of [['row', e.rows], ['col', e.cols]]) for (const k of list) {
         const [a, b] = G.endsOf(way, G.lineOf(way, k));
         const [start, long, across] = [FRAME + a * css - 8, (b - a) * css + 16, FRAME + k * css];
-        const color = hot(way, k) ? '#ff7a1a' : lite;
+        const color = e.idle ? '#7f8cc4' : golden.has(way + k) ? '#ffd23a' : hot(way, k) ? (hot(way, k).by === 'domino' ? '#ffffff' : '#ff7a1a') : lite;
         if (this.depth) {
           // On a board that lies back a line is as wide as it looks there.
           const [[x0, y0], [x1, y1]] = way === 'row' ? [this.fromBoard(start, across + css / 2), this.fromBoard(start + long, across + css / 2)] : [this.fromBoard(across + css / 2, start), this.fromBoard(across + css / 2, start + long)];
@@ -1732,8 +1764,9 @@ export class Play {
         const cell = gone.get(i);
         const [x, y] = this.spot(i);
         if (G.walks(cell)) { this.fling(i, cell, wait); return; }
-        this.start('pop', i, 210, { cell, wait });
-        fx.cubes(x, y, css, cell ? paintOn(cell) : 3, many ? 3 : 4, 1 + Math.min(0.5, pops.length * 0.015), wait + 40);
+        const tips = tipped.get(i);
+        if (tips) this.start('topple', i, 300, { cell, ...tips }); else this.start('pop', i, 210, { cell, wait });
+        fx.cubes(x, y, css, cell ? paintOn(cell) : 3, many ? 3 : 4, 1 + Math.min(0.5, pops.length * 0.015), tips ? tips.wait + 220 : wait + 40);
         fx.stars(x, y, many ? 1 : 2, { size: 15, power: 1.1, wait: wait + 40 });
         if (!many || k % 2 === 0) this.later(wait + 30, () => sound.square(many ? k / 2 : k, lift));
       });
@@ -1759,7 +1792,7 @@ export class Play {
         this.start('pop', i, 200, { cell: gone.get(i), wait });
         this.rubble(i, gone.get(i), wait + 20);
       }
-      if (e.blown.length) B.blast(this, [...e.broke, ...crushed], e.blown, (i) => gone.get(i), (i) => (e.broke.includes(i) ? near(i) + 70 : 30), { word: n < 3 });
+      if (e.blown.length) B.blast(this, [...e.broke, ...crushed], e.blown, (i) => gone.get(i), (i) => (e.broke.includes(i) ? near(i) + 70 : 30), { word: n < 3 && !e.broke.some((i) => e.cells.includes(i)) }); // a stone in the line itself: its word would hide the number
       for (const i of e.cracked) this.start('shudder', i, 420, { wait: near(i) + 60 });
       if (e.broke.length) this.later(120, () => { sound.shatter(e.broke.length); this.punch(2 + e.broke.length); });
       else if (e.cracked.length) this.later(120, () => sound.crack());
@@ -1783,6 +1816,7 @@ export class Play {
   /** What some crowns do to the board when lines pop: a Volcano Kit, a Double Scoop, a Color Bomb and a Chameleon. */
   help(e, far, gone, splash) {
     const { css, fx } = this;
+    byPop(this, e);
     if (e.extra.some(({ by }) => by === 'slinky')) { this.hop(this.own('slinky'), 'Tags along!', { colors: ['#fff', '#b8ff9a', '#4fd35c'] }); sound.swat(); }
     const hot = e.extra.filter(({ by }) => by === 'volcano');
     if (hot.length) {
@@ -1799,9 +1833,12 @@ export class Play {
     const more = { colors: ['#fff', '#ffc1e6', '#ff7ac6'] };
     if (e.outer) this.hop(this.own('pictureframe'), `+${plural(e.outer, 'line')}`, more);
     if (e.n > e.rows.length + e.cols.length * (this.map.tall || 1) + (e.outer || 0)) this.hop(this.own('scoops'), '+1 line', more);
-    if (e.bombed.length) {
+    const rolls = new Set(e.how?.along);
+    for (const i of rolls) this.start('pop', i, 170, { cell: gone.get(i), wait: 20 });
+    const bombed = e.bombed.filter((i) => !rolls.has(i));
+    if (bombed.length) {
       const { lite } = paintOf(e.main);
-      for (const i of e.bombed) {
+      for (const i of bombed) {
         const [x, y] = this.spot(i);
         const wait = 150 + far(i) * 30;
         this.start('pop', i, 270, { cell: gone.get(i), wait });
@@ -1836,7 +1873,8 @@ export class Play {
     const middleX = left + FRAME + (map.w / 2) * css;
     const colX = cols.length && !rows.length ? left + FRAME + (cols.reduce((s, c) => s + c + 0.5, 0) / cols.length) * css : middleX;
     let y = top + FRAME + mid * css;
-    if (n > 1 || strike) {
+    if (e.idle) fx.label(middleX, y, 'Not golden!', { size: 27, colors: ['#ffffff', '#a9b8ee'], life: 1, rise: 16, wait: 60 }); // it clears squares and keeps the combo, but that is all
+    else if (n > 1 || strike) {
       const size = Math.min(34 + n * 5 + (strike ? 6 : 0), 58, innerWidth / ((word.length - 1) * 0.95));
       y = clamp(y, top + FRAME + 2.2 * css, top + FRAME + (map.h - 3) * css);
       const level = this.run.patterns[e.pattern];

@@ -64,6 +64,21 @@ const level = (id, name, way, unit, stages, one, many) => ({
   }],
 });
 
+/** How many stones come along in a level with a rule of its own, on Easy, Normal and Hard. */
+const TOSS = { 1: [1, 1, 2], 2: [2, 2, 3], 3: [2, 3, 4] };
+/**
+ * A level with a rule of its own, which holds all the time: `trick`. A few single stones land as well. There is one before
+ * every boss, and it is what makes one level feel different from the next.
+ */
+const twist = (id, name, trick, does, more = {}) => ({
+  id, name, kind: 'A level', twist: true, stages: [1, 2, 3],
+  phases: [{
+    every: (stage) => fall(stage).every, trick, does, what: (n) => (n === 1 ? 'A stone' : 'Stones'),
+    attack: (stage) => TOSS[Math.min(3, stage)].map((n) => `one*${n + Math.max(0, stage - 3)}`),
+  }],
+  ...more,
+});
+
 // ---------------------------------------------------------------- the bosses
 
 const boss = (id, name, text, talk, phases, more = {}) => ({ id, name, text, talk, kind: 'A boss', boss: true, phases, ...more });
@@ -100,6 +115,12 @@ export const FIGHTS = Object.fromEntries([
   level('slide', 'Rock slide', 'row', 4, [2, 3], 'a row lands', '{n} rows land'),
   level('pillars', 'Falling pillars', 'col', 4, [2, 3], 'a pillar lands', '{n} pillars land'),
   level('meteor', 'Meteors', 'slab', 6, [3], 'a meteor lands', '{n} meteors land'),
+  // `gold`: how many golden lines there are. `belts`: how many rows move along, in each stage. `drop`: a block falls from where the
+  // player lets it go. `huge`: this many blocks to a tray, and all of them big ones.
+  twist('golden', 'Golden lines', { gold: 4 }, 'Only golden lines fill the bar', { tune: 0.53 }),
+  twist('belts', 'Moving belts', { belts: [2, 2, 2] }, 'Some rows move along after every block', { tune: 0.92 }),
+  twist('dropzone', 'Drop zone', { drop: true }, 'Blocks fall when you let go', { tune: 0.95 }),
+  twist('huge', 'Big blocks', { huge: 2 }, 'Big blocks, but only 2 a tray', { tune: 1.2 }),
 
   // ---- bosses of the first stage
   boss('sticky', 'Sticky', 'Sticks gum on your squares. A pop only takes the gum off: the square stays. So pop them before the gum lands.',

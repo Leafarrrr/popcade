@@ -8,6 +8,8 @@
 import { PATTERN, V, patternOf, power } from './goods.js';
 import { mapOf } from './maps.js';
 
+// A duo crown belongs to two builds at once: it counts for both of them, and brings a rule of its own that ties them
+// together. It turns up once a run has a crown of each, and a shelf only ever gets one.
 export const RARITY = [
   { name: 'Brick', price: 4 },
   { name: 'Stack', price: 6 },
@@ -39,6 +41,7 @@ export const N = {
   cherry: 18, paint: 80, easel: 5, chameleon: 6, licorice: 14, bomb: 80, bombFrom: 6,
   yoyo: 2, pins: 300, shuffle: 15, lunch: 150, ball: 70, balls: 2, trays: 2, spins: 1,
   duck: 20, socks: 40, tips: 2, egg: 2, buzzer: 150,
+  jelly: 2, melt: 90, dominoes: 3, tip: 120, falls: 3, slip: 15, wreck: 100, marble: 70, shot: 120,
   glue: 1, shoes: 200, warm: 25, yolk: 280, gavel: 180, green: 3, dozer: 50, sack: 20, slime: 2, box: 15, popper: 25, balloon: 10, claw: 2, key: 1,
   loot: 2, blind: 90, top: 12, topTop: 72, shades: 5, shadesTop: 100, hat: 3, hatTop: 6, can: 4, scepter: 30, rush: 300, locket: 40, pip: 30, hand: 2, two: 2,
 };
@@ -135,8 +138,20 @@ const list = [
   { id: 'whiteglove', name: 'White Glove', build: 'wild', rar: 3, boss: 'demo', hidden: true, text: () => `His hand plays for you now: every [k:${N.hand}nd tray] it places a block that [k:pops a line].` },
   { id: 'playertwo', name: 'Player Two', build: 'wild', rar: 3, boss: 'proto', hidden: true, text: () => 'Every pop pays [x:double], and there is room for [k:1 more] crown.' },
 ];
+// ---- Duos: the two builds each belongs to, in `duo`
+const duos = [
+  { id: 'wrecker', name: 'Wrecking Ball', duo: ['smash', 'bigpop'], text: () => `Full lines pop even with [k:stones] in them, for [p:+${N.wreck} points] a stone.`, add: (x) => N.wreck * (x.rocks || 0) },
+  { id: 'domino', name: 'Domino Run', duo: ['bigpop', 'streak'], text: () => `When a line pops, the lines [k:beside it] tip over too if they miss [k:only 1 square], for [p:+${N.tip} points] each.`, add: (x) => N.tip * (x.tips || 0) },
+  { id: 'avalanche', name: 'Avalanche', duo: ['streak', 'brink'], text: () => `When a row pops, [k:everything above it falls], for [p:+${N.slip} points] a square. What fills up pops too.` },
+  { id: 'jellymold', name: 'Jelly Mold', duo: ['brink', 'paint'], text: () => `A block can lie on [k:${N.jelly} squares of its own color], for [p:+${N.melt} points] each.` },
+  { id: 'marbles', name: 'Marbles', duo: ['paint', 'juggle'], text: () => `Once a tray, a block from your pocket pops with [k:all of its color] that it touches, for [p:+${N.marble} points] a square.`, add: (x) => N.marble * (x.along || 0) },
+  { id: 'slingshot', name: 'Slingshot', duo: ['juggle', 'smash'], text: () => `Once a tray, a block from your pocket can land [k:on anything]. It smashes that for [p:+${N.shot} points] a square.` },
+];
+list.push(...duos.map((d) => ({ ...d, build: d.duo[0], rar: 2 })));
 export const LIST = list;
 export const CROWNS = Object.fromEntries(list.map((d) => [d.id, d]));
+/** The builds a crown counts for: its own, or both of a duo. */
+export const homesOf = (id) => CROWNS[id].duo || [CROWNS[id].build];
 
 // ---------------------------------------------------------------- asking about a run's crowns
 
@@ -146,8 +161,10 @@ export const here = (me) => me.away == null;
 export const has = (run, id) => id !== hidden && run.crowns.some((me) => me.id === id && here(me));
 /** What `fn` says when the run doesn't have this crown: the difference is what the crown is worth. */
 export function without(id, fn) { hidden = id; try { return fn(); } finally { hidden = null; } }
-/** Can this crown turn up in this run? Not before the player has earned it, and those for hammers wait until a player on a map with small blocks has some. */
-export const useful = (run, id) => !run.locked?.includes(id) && (!['anvil', 'piledriver', 'bulldozer'].includes(id) || mapOf(run).bag !== 'small' || power(run, 'heavy') || has(run, 'steamroller')) && !(id === 'popper' && mapOf(run).colors);
+/** The duo crown on this shelf, if there is one. */
+export const duoOf = (run) => run.crowns.find((me) => CROWNS[me.id].duo)?.id || null;
+/** Can this crown turn up in this run? Not before the player has earned it, and those for hammers wait until a player on a map with small blocks has some. A duo waits for a crown of each of its builds. */
+export const useful = (run, id) => !run.locked?.includes(id) && (!CROWNS[id].duo || (!duoOf(run) && CROWNS[id].duo.every((build) => run.crowns.some((me) => CROWNS[me.id].build === build)))) && (!['anvil', 'piledriver', 'bulldozer'].includes(id) || mapOf(run).bag !== 'small' || power(run, 'heavy') || has(run, 'steamroller')) && !(id === 'popper' && mapOf(run).colors);
 const turn = (run, id, every) => has(run, id) && run.crowns.find((me) => me.id === id).n % every === every - 1;
 
 /** A new crown for the shelf. `made`: the points it has brought in so far. */
@@ -155,10 +172,10 @@ export const fresh = (id) => ({ id, up: 0, n: 0, made: 0 });
 /** The builds of a run's crowns, the one with the most crowns first. */
 export function buildsOf(run) {
   const count = {};
-  for (const { id } of run.crowns) { const { build } = CROWNS[id]; if (build !== 'wild') count[build] = (count[build] || 0) + 1; }
+  for (const { id } of run.crowns) for (const build of homesOf(id)) if (build !== 'wild') count[build] = (count[build] || 0) + 1;
   return Object.entries(count).sort((a, b) => b[1] - a[1]);
 }
-export const matching = (run) => Object.keys(BUILDS).some((build) => run.crowns.filter((me) => here(me) && CROWNS[me.id].build === build).length >= 3);
+export const matching = (run) => Object.keys(BUILDS).some((build) => run.crowns.filter((me) => here(me) && homesOf(me.id).includes(build)).length >= 3);
 
 /** Is this pop the one a Volcano Kit erupts on, or the one a Double Scoop counts as one line more? */
 export const erupts = (run) => turn(run, 'volcano', N.erupt);
@@ -176,7 +193,7 @@ export function timesOf(run, n) {
 }
 export const heartsOf = (run) => 3 + (mapOf(run).hearts || 0) + (has(run, 'teddy') ? 1 : 0);
 /** How many blocks a tray shows, and how many of them get placed. */
-export function trayOf(run) { const place = (mapOf(run).hand || 3) + (has(run, 'lunchbox') ? 1 : 0); return { place, show: place + (has(run, 'crystalball') && run.fight.no % N.trays === 0 ? N.balls : 0) }; }
+export function trayOf(run) { const place = (run.fight.hand || mapOf(run).hand || 3) + (has(run, 'lunchbox') ? 1 : 0); return { place, show: place + (has(run, 'crystalball') && run.fight.no % N.trays === 0 ? N.balls : 0) }; }
 
 export const extraSwaps = (run) => (has(run, 'yoyo') ? N.yoyo : 0) + (has(run, 'shuffler') ? 1 : 0) + (power(run, 'swapper') ? V.swaps : 0);
 

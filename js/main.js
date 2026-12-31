@@ -49,7 +49,7 @@ const app = {
     const { seen = daily || test ? [] : [...meta.met], first = !meta.runs && !daily } = opts;
     // The daily is the same for everybody: every crown is in it, but for the two nobody has heard of.
     const locked = test ? [] : daily ? G.LIST.filter((d) => d.hidden).map((d) => d.id) : lockedIds(meta);
-    this.run = G.newRun({ seed, map, token: difficulty, seen, locked });
+    this.run = G.newRun({ seed, map, token: difficulty, seen, first, locked });
     Object.assign(this.run, { seen, first, daily, test, before: { ...meta.best } });
     if (test) G.rig(this.run, test); else { meta.runs++; meet(this.run); }
     if (G.mapOf(this.run).proto || test?.n || test?.boss) { this.fight(); return; } // his game gives nothing to begin with

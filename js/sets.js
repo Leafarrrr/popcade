@@ -3,7 +3,7 @@
 // hands. It isn't there to pay points, so a fight still takes as long as it should.
 //
 // In a text, [p:…] are points and [k:…] the words that matter most.
-import { CROWNS, here } from './crowns.js';
+import { here, homesOf } from './crowns.js';
 
 /** With this many crowns of a build its trick is on, and with this many it is as good as it gets. */
 export const SET = { from: 2, top: 4 };
@@ -40,13 +40,13 @@ export const SETS = {
 };
 
 /** How many crowns of a build are on the shelf. One that somebody has put on the board doesn't count. */
-export const manyOf = (run, build) => run.crowns.filter((me) => here(me) && CROWNS[me.id].build === build).length;
+export const manyOf = (run, build) => run.crowns.filter((me) => here(me) && homesOf(me.id).includes(build)).length;
 /** How good the trick of a build is in this run: 0 if it is off, and 1, 2 or 3 with 2, 3 or 4 crowns. Wild crowns have none. */
 export const gradeOf = (run, build) => (SETS[build] ? Math.max(0, Math.min(SET.top, manyOf(run, build)) - SET.from + 1) : 0);
 /** One of the numbers above, as this run has it. 0 without the trick. */
 export const setOf = (run, build, numbers) => { const grade = gradeOf(run, build); return grade ? numbers[grade - 1] : 0; };
 /** The builds of a run that have two crowns or more, the best one first: `[{ build, many, grade }]`. */
 export function setsOf(run) {
-  return Object.keys(SETS).map((build) => ({ build, many: manyOf(run, build), grade: gradeOf(run, build) })).filter((s) => s.grade)
-    .sort((a, b) => b.many - a.many || run.crowns.findIndex((me) => CROWNS[me.id].build === a.build) - run.crowns.findIndex((me) => CROWNS[me.id].build === b.build));
+  const first = (build) => run.crowns.findIndex((me) => homesOf(me.id).includes(build));
+  return Object.keys(SETS).map((build) => ({ build, many: manyOf(run, build), grade: gradeOf(run, build) })).filter((s) => s.grade).sort((a, b) => b.many - a.many || first(a.build) - first(b.build));
 }

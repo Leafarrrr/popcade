@@ -3,6 +3,7 @@ import * as G from './rules.js';
 import { heartHome } from './foes.js';
 import { INK, paintOf, picture, prop, square } from './art.js';
 import { calm, clamp, coinArt, rnd, spring } from './fx.js';
+import { sink } from './ground.js';
 import { boosterTag, words } from './look.js';
 import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
@@ -360,6 +361,7 @@ export const ON = {
 
   /** Everything drops to the bottom of its column. Lines that fill up pop after. */
   gravity(play, e) {
+    if (e.own) { sink(play, e); return; } // no booster did this
     play.step(640, (fast) => {
       const { view: v } = play;
       const was = v.board.slice();

@@ -35,7 +35,7 @@ const RULES = [
     g.shadowBlur = 0;
     bar(9, 57, 66, 11, 0.68, '#ffc41c');
   }],
-  ['Collect crowns', (run) => `A crown adds points to your pops, or bends a rule. You can hold ${run ? G.shelfOf(run) : `${G.SHELF} on most maps`}. Two crowns of one build turn on a trick, and more of them make it better!`, () => `<span class="shot three">${['trampoline', 'jackbox', 'rocket'].map((id) => chip(id)).join('')}</span>`],
+  ['Collect crowns', (run) => `A crown adds points to your pops, or bends a rule. You can hold ${run ? G.shelfOf(run) : `${G.SHELF} on most maps`}. Two crowns of one build turn on a trick, and more of them make it better! A two-colored crown counts for two builds.`, () => `<span class="shot three">${['trampoline', 'jackbox', 'rocket'].map((id) => chip(id)).join('')}</span>`],
   ['Pop big, pop often', `1 line pays ${G.PAY[1]}, but 5 at once pay ${G.PAY[5].toLocaleString('en-US')}. Pop again within 3 blocks and every pop pays more, up to ×3.`, (g, { text }) => {
     text('Combo', SIZE / 2, 22, 18, '#fff'); text('×1.4', SIZE / 2, 45, 27, '#ffe14a');
     [1, 1, 0].forEach((on, k) => { g.beginPath(); g.arc(28 + k * 14, 67, 5, 0, 7); g.fillStyle = on ? '#ffe14a' : INK; g.fill(); g.lineWidth = 2; g.strokeStyle = INK; g.stroke(); });
@@ -72,7 +72,7 @@ const RULES = [
     g.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + (k * Math.PI) / 5; const r = k % 2 ? 6 : 12.5; g.lineTo(42 + Math.cos(a) * r, 42.5 + Math.sin(a) * r); } g.closePath();
     g.strokeStyle = INK; g.lineWidth = 4.5; g.stroke(); g.fillStyle = '#ff8a1c'; g.fill();
   }],
-  ['Nine fights', 'Every win pays coins for the shop. Every third fight is a boss with 3 bars. The last is a champion with 5 bars and one big trick: beat it, and it’s knocked out! One pop breaks one bar at most. Beat a boss to get a heart back.', (g, { bar, text }) => {
+  ['Nine fights', 'Every win pays coins for the shop. Every third fight is a boss with 3 bars, and one level before it has a rule of its own. The last is a champion with 5 bars and one big trick: beat it, and it’s knocked out! One pop breaks one bar at most. Beat a boss to get a heart back.', (g, { bar, text }) => {
     bar(7, 50, 20, 11, 0, ''); bar(32, 50, 20, 11, 0.55, '#fb3b50'); bar(57, 50, 20, 11, 1, '#fb3b50');
     text('Boss', SIZE / 2, 27, 23, '#ffb3a6');
   }],

@@ -2,10 +2,12 @@
 // crowns and boosters on the shelf. What happens in it is up to market.js.
 import { patternCanvas } from './art.js';
 import { FIGHTS } from './bosses.js';
-import { BUILDS, CROWNS, stateOf } from './crowns.js';
+import { BUILDS, CROWNS, homesOf, stateOf } from './crowns.js';
+import { levelPic } from './looks.js';
+import { aheadOf } from './rules.js';
 import { calm, coinArt, rnd } from './fx.js';
 import { BOOSTER, PACK_SIZE, PATTERN, POWER, packName, packText, powerText } from './goods.js';
-import { CHEVRON, COIN, GLOW, PIP, ROUND, boosterArt, boosterTag, buildTag, colorsOf, brings, fillShelf, nameTag, paintSets, packArt, refill, sparkles, sticker, tag, tagsOf, words } from './look.js';
+import { CHEVRON, COIN, GLOW, PIP, ROUND, boosterArt, boosterTag, bossArt, colorsOf, brings, fillShelf, homeTag, nameTag, paintSets, packArt, refill, rimOf, sparkles, sticker, tag, tagsOf, words } from './look.js';
 import * as M from './market.js';
 import { patternText } from './cards.js';
 import { SET, SETS, manyOf } from './sets.js';
@@ -143,13 +145,18 @@ export class Shop {
     $('.reroll .candy', n.offers).classList.toggle('off', run.coins < cost);
     // Patterns are drawn on canvases, which go in once the card is there.
     shop.offers.forEach((o, k) => { const node = n.offers.children[k]; if (o.kind === 'pattern' && fresh.includes(node)) $('.art', node).append(patternCanvas(o.id, 70)); });
-    // The one for the player's build has a ribbon. It comes and goes by itself, since another crown can make another build the best one.
+    // The one for the player's build has a ribbon, and so do its partner and a duo. They come and go by themselves, since
+    // another crown can make another build the best one.
     const best = M.mainOf(run);
+    const [both, mine, mate] = shop.offers.length > 2 ? ['Duo!', 'For you', 'Partner'] : ['Duo crown!', 'For your build', 'Good partner']; // three cards or four: no room for more
     shop.offers.forEach((o, k) => {
       const card = $('.card', n.offers.children[k]);
-      const mine = o.kind === 'crown' && !o.sold && CROWNS[o.id].build === best;
+      const { build, duo } = (o.kind === 'crown' && !o.sold && CROWNS[o.id]) || {};
+      const says = duo ? both : !build ? '' : build === best ? mine : o.mate ? mate : '';
       const old = $('.rib', card);
-      if (!mine) old?.remove(); else if (!old) card.insertAdjacentHTML('beforeend', '<i class="rib">For your build</i>');
+      if (old?.textContent === says) return;
+      old?.remove();
+      if (says) card.insertAdjacentHTML('beforeend', `<i class="rib ${duo ? 'forboth' : build === best ? '' : 'formate'}">${says}</i>`);
     });
 
     const price = ticket ? M.powerPrice(run) : 0;
@@ -198,9 +205,9 @@ export class Shop {
   /** One card on the top shelf: a crown, or now and then a pattern or a booster. */
   offer(o, k) {
     const crown = o.kind === 'crown';
-    const [label, colors] = crown ? [buildTag(CROWNS[o.id].build), colorsOf(o.id)] : [`<i class="what">${CARD[o.kind][0]}</i>`, CARD[o.kind][1](o.id)];
+    const [label, colors] = crown ? [homeTag(o.id), colorsOf(o.id)] : [`<i class="what">${CARD[o.kind][0]}</i>`, CARD[o.kind][1](o.id)];
     const pic = crown ? sticker(o.id) : o.kind === 'booster' ? boosterArt(o.id) : '';
-    return `<button class="item ${o.sold ? 'sold' : ''}" data-do="look" data-arg="card:${k}"><span class="sway" style="--d:${-k * 0.8}s"><span class="card ${crown ? `t${CROWNS[o.id].rar}` : `c-${o.kind}`}" style="${colors}">${o.held ? '<i class="kept">Held</i>' : ''}<span class="face">${label}<span class="art${crown ? '' : ` fit ${o.kind}`}">${pic}</span>${nameTag(nameOf(o))}</span></span></span></button>`;
+    return `<button class="item ${o.sold ? 'sold' : ''}" data-do="look" data-arg="card:${k}"><span class="sway" style="--d:${-k * 0.8}s"><span class="card ${crown ? rimOf(o.id) : `c-${o.kind}`}" style="${colors}">${o.held ? '<i class="kept">Held</i>' : ''}<span class="face">${label}<span class="art${crown ? '' : ` fit ${o.kind}`}">${pic}</span>${nameTag(nameOf(o))}</span></span></span></button>`;
   }
 
   paintDeck() {
@@ -209,8 +216,12 @@ export class Shop {
     for (const own of $$('.tile', shelf)) own.classList.toggle('on', picked === (own.dataset.own != null ? `own:${own.dataset.own}` : `boo:${own.dataset.booster}`));
     const it = picked && this.describe(picked);
     if (!it) {
-      const foe = FIGHTS[run.fights[run.n + 1].id];
-      refill(deck, [`<div class="idle"><p>${run.coins < 3 ? 'All spent! Ready for the next one?' : `${this.app.known.shop ? '' : 'Spend your coins here!<br>'}Tap an item to see what it does`}</p><div class="nav"><button class="candy blue knob" data-do="mine" aria-label="Your run"><img src="img/icons/backpack.webp" alt=""></button><button class="candy go big" data-do="next"><span>${foe.last ? 'Last fight' : foe.boss ? 'Boss fight' : 'Next level'}</span>${CHEVRON}</button></div></div>`]);
+      // Nothing is picked: then it says who is next, and what they do. That is what the shopping is for.
+      const next = run.fights[run.n + 1];
+      const foe = FIGHTS[next.id];
+      const seen = FIGHTS[next.as || next.id];
+      const ahead = `<p class="ahead"><span class="pic">${seen.boss ? bossArt(seen.id) : levelPic(seen.id, 'gold')}</span><span><b>Next: ${seen.name}</b>${aheadOf(run)}</span></p>`;
+      refill(deck, [`<div class="idle">${this.app.known.shop ? ahead : '<p>Spend your coins here!<br>Tap an item to see what it does</p>'}<div class="nav"><button class="candy blue knob" data-do="mine" aria-label="Your run"><img src="img/icons/backpack.webp" alt=""></button><button class="candy go big" data-do="next"><span>${foe.last ? 'Last fight' : foe.boss ? 'Boss fight' : 'Next level'}</span>${CHEVRON}</button></div></div>`]);
       return;
     }
     const sell = /^(own|boo):/.test(picked);
@@ -362,23 +373,30 @@ export class Shop {
     move($$(which, this.node.shelf).pop(), [{ transform: 'scale(1.3, .7)' }, { transform: 'scale(.9, 1.14)', offset: 0.4 }, { transform: 'none' }], { duration: 340 });
     if (which === '[data-own]') this.soon(calm() ? 0 : 340, () => this.trick());
   }
-  /** Did the crown that just came turn on the trick of its build, or make it better? That is worth a sign, and it says what is new. */
+  /** Did the crown that just came turn on the trick of its build, or make it better? That is worth a sign, and it says what is new. A duo crown gets one of its own. */
   trick() {
     const { run, fx } = this;
-    const { build } = CROWNS[run.crowns[run.crowns.length - 1]?.id] || {};
-    const many = SETS[build] ? manyOf(run, build) : 0;
-    if (many < SET.from || many > SET.top) return;
+    const { id } = run.crowns[run.crowns.length - 1] || {};
+    if (!id) return;
+    const { duo } = CROWNS[id];
+    const on = homesOf(id).filter((b) => SETS[b] && manyOf(run, b) >= SET.from && manyOf(run, b) <= SET.top);
+    if (!on.length && !duo) return;
+    const build = on[0] || duo[0];
+    const many = manyOf(run, build);
     const [[lite], color] = [BUILDS[build].colors, GLOW[build]];
-    const { name, says } = SETS[build];
+    const { says } = SETS[build];
+    const name = duo ? duo.map((b) => BUILDS[b].name).join(' + ') : SETS[build].name;
+    const sub = !duo ? `Your ${BUILDS[build].name} trick ${many === SET.from ? 'is on' : 'got better'}` : on.length > 1 ? 'Both your tricks are on' : 'It counts for both builds';
     const [x, y] = [innerWidth / 2, innerHeight * 0.44];
     fx.flash(0.25, lite);
     fx.ring(x, y, 30, 230, { width: 20, life: 0.5, color: lite });
-    fx.boom(x, y, `${name}!`, { sub: `Your ${BUILDS[build].name} trick ${many === SET.from ? 'is on' : 'got better'}`, color, lite, size: Math.min(44, innerWidth / (name.length * 0.66)), life: 2 });
+    if (duo) fx.ring(x, y, 20, 190, { width: 16, life: 0.62, color: BUILDS[duo[1]].colors[0] });
+    fx.boom(x, y, `${name}!`, { sub, color, lite, size: Math.min(44, innerWidth / (name.length * 0.66)), life: 2 });
     fx.stars(x, y, 24, { power: 2.2, size: 22, five: true, colors: [lite, '#fff', '#ffe14a'] });
-    run.crowns.forEach((me, k) => { if (CROWNS[me.id].build === build) move($(`[data-own="${k}"]`, this.node.shelf), [{ transform: 'none' }, { transform: 'translateY(-12px) scale(1.22) rotate(-6deg)', offset: 0.4 }, { transform: 'none' }], { duration: 420, delay: k * 80 }); });
+    run.crowns.forEach((me, k) => { if (homesOf(me.id).some((b) => (duo || [build]).includes(b))) move($(`[data-own="${k}"]`, this.node.shelf), [{ transform: 'none' }, { transform: 'translateY(-12px) scale(1.22) rotate(-6deg)', offset: 0.4 }, { transform: 'none' }], { duration: 420, delay: k * 80 }); });
     sound.allClear();
     buzz.go([20, 30, 50]);
-    this.say(`<span>${words(says[many - SET.from])}</span>`, 5200);
+    this.say(`<span>${duo ? `<b>${CROWNS[id].name}:</b> ${words(CROWNS[id].text())}` : words(says[many - SET.from])}</span>`, 5200);
   }
 
   /** The Blockprint is bought: it fills the screen, bursts, and counts from now on. */

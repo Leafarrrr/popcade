@@ -8,7 +8,7 @@ import { calm } from './fx.js';
 import { helpHtml, helpPictures } from './help.js';
 import { icon } from './icons.js';
 import { COIN, boosterArt, bossArt, chip, powerArt, stepsOf, tagsOf, tokenArt, words } from './look.js';
-import { art, bigStar, boardPreview, cloud, hands, iconPic, island, mapBadge, mascot, note, padlock, paintTitles, paintedHead, pointer, sparkles, title, titlePic } from './looks.js';
+import { art, bigStar, boardPreview, cloud, hands, iconPic, island, levelPic, mapBadge, mascot, note, padlock, paintTitles, paintedHead, pointer, sparkles, title, titlePic } from './looks.js';
 import * as music from './music.js';
 import * as G from './rules.js';
 import { SHAPES } from './shapes.js';
@@ -362,7 +362,7 @@ export function stageIntro(app) {
   const last = run.n + 2;
   const boss = G.FIGHTS[run.fights[last].as || run.fights[last].id];
   const bars = G.sizesOf(run, last).length;
-  const card = (r) => `<div class="lvl ${r === 0 ? 'now' : ''} ${r === 2 ? 'foe' : ''}" style="--i:${r}"><b class="name">${dashed(run.fights[run.n + r].at)}</b><span class="pic">${r === 2 ? bossArt(boss.id) : bigStar(r ? 'gold' : 'silver')}</span><small>${r === 2 ? 'Break' : 'Fill'}</small><strong>${r === 2 ? plural(bars, 'bar') : fmt(G.sizesOf(run, run.n + r)[0])}</strong></div>`;
+  const card = (r) => `<div class="lvl ${r === 0 ? 'now' : ''} ${r === 2 ? 'foe' : ''}" style="--i:${r}"><b class="name">${dashed(run.fights[run.n + r].at)}</b><span class="pic">${r === 2 ? bossArt(boss.id) : levelPic(run.fights[run.n + r].id, r ? 'gold' : 'silver')}</span><small>${r === 2 ? 'Break' : 'Fill'}</small><strong>${r === 2 ? plural(bars, 'bar') : fmt(G.sizesOf(run, run.n + r)[0])}</strong></div>`;
   const cover = openCover('stage', `
     <div class="deco sky">${cloud('c1')}${cloud('c2')}${cloud('c3')}</div>${sparkles(16, 3)}
     <div class="deco ground">${cloud('g0', true)}${cloud('g1', true)}${cloud('g2', true)}${cloud('g3', true)}</div>
@@ -837,9 +837,10 @@ export function book() {
     if (isLocked(meta, d.id)) return `<button data-lock="${d.id}" aria-label="A locked crown"><span class="tile blank lock">${padlock()}</span></button>`;
     return meta.tiles.includes(d.id) ? `<button data-tile="${d.id}" aria-label="${d.name}">${chip(d.id)}</button>` : blank;
   };
-  // The crowns by build, rarest last. The bosses' crowns have a shelf of their own.
+  // The crowns by build, rarest last. Duos and the bosses' crowns have shelves of their own.
   const shelves = [
-    ...Object.entries(G.BUILDS).map(([id, b]) => [b.name, G.LIST.filter((d) => !d.boss && d.build === id), b.colors, G.SETS[id] && id]),
+    ...Object.entries(G.BUILDS).map(([id, b]) => [b.name, G.LIST.filter((d) => !d.boss && !d.duo && d.build === id), b.colors, G.SETS[id] && id]),
+    ['Duo crowns', G.LIST.filter((d) => d.duo), ['#7be3ff', '#2a95f8']],
     ['Boss crowns', G.LIST.filter((d) => d.boss), ['#ffb3c0', '#d61f45']],
   ].filter(([, list]) => list.length);
   const paper = openSheet('Stickers', `<div class="scroll book">

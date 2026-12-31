@@ -1,14 +1,16 @@
 // Between the fights: coins, the shop, packs and gifts. Only what happens, nothing about how it looks.
 //
-// The shop has two cards on top, which can be swapped for new ones. One is always a crown for the build the player has
-// most of, and the other anything, mostly a crown too. Below them a Blockprint, the same for a whole stage until it is
-// bought, and two packs of patterns, boosters, crowns or chaos boosters, in three sizes: a normal pack shows 3 cards and
-// you pick 1, a Chunk shows 5 and you pick 1, a Cluster shows 5 and you pick 2.
+// The shop has two cards on top, which can be swapped for new ones. One is a crown for the build the player has most of,
+// until there are three of it: from then on it is anything, mostly a crown too. The other is a crown for a second build
+// that goes with it, or a duo crown that belongs to both. That is what makes one run different from the next. Below them
+// a Blockprint, the same for a whole stage until it is bought, and two packs of patterns, boosters, crowns or chaos
+// boosters, in three sizes: a normal pack shows 3 cards and you pick 1, a Chunk shows 5 and you pick 1, a Cluster shows 5
+// and you pick 2.
 //
 // `run.shop` is the shop that is open, and `run.gift` a choice the player still has to make: a crown to start with, the
 // crown a boss leaves behind, or the cards of a pack. Both are kept with the run, so a page that is closed and opened
 // again shows the same cards. What a player can't do answers 'poor', 'full', 'held' or 'no', and what they can 'ok'.
-import { CROWNS, LIST, N, RARITY, buildsOf, fresh, has, heartsOf, shelfOf, useful } from './crowns.js';
+import { BUILDS, CROWNS, LIST, N, RARITY, buildsOf, fresh, has, heartsOf, shelfOf, useful } from './crowns.js';
 import { BOOSTER, BOOSTERS, CARDS, CHAOS, HOLD_PRICE, PACK, PACKS, PACK_SIZE, PACK_SIZES, PATTERNS, PATTERN_PRICE, POWER, POWERS, POWER_COST, V, power, showOf, slotsOf } from './goods.js';
 import { FIGHTS } from './bosses.js';
 import { mapOf, rulesOf } from './maps.js';
@@ -18,6 +20,9 @@ export const REROLL = 2;                 // coins for new cards, and 1 more each
 /** How likely a card is a Brick, a Stack, a Tower or a Monument: in the first shops, later, and in packs. */
 const LUCK = { early: [58, 34, 8, 0], late: [38, 38, 24, 0], pack: [34, 42, 22, 2], latepack: [22, 42, 31, 5] };
 const LEAN = 0.6;                        // how often the first card of a pack belongs to a build the player already has
+const ENOUGH = 3;                        // with this many crowns of one build, the shop stops looking for more of them
+const DUO = 0.4;                         // how often a duo crown comes in the place of the second card, once there can be one
+const TIES = 3;                          // how much more often the second build is one that has a duo with the first
 
 // ---------------------------------------------------------------- prices
 
@@ -50,7 +55,7 @@ function weighted(run, list, w = (x) => x.w) {
 }
 /** A crown of a rarity picked by luck, that the player doesn't have and that isn't in `taken`. */
 function find(run, luck, taken, lean = 0) {
-  const all = LIST.filter((d) => !taken.has(d.id) && !run.crowns.some((me) => me.id === d.id) && useful(run, d.id));
+  const all = LIST.filter((d) => !d.duo && !taken.has(d.id) && !run.crowns.some((me) => me.id === d.id) && useful(run, d.id));
   let left = roll(run) * luck.reduce((s, x) => s + x, 0);
   let rar = luck.findIndex((x) => (left -= x) < 0);
   while (!all.some((d) => d.rar === rar)) rar = (rar + 3) % 4; // none left of this kind: one rarity lower
@@ -63,9 +68,20 @@ function find(run, luck, taken, lean = 0) {
 }
 /** The build of most of a player's crowns: the one the shop has a card for. */
 export const mainOf = (run) => buildsOf(run)[0]?.[0] || null;
-/** A crown for that build, but never a Monument. One the shop has just shown only comes again if there is no other. Null if the player has them all. */
-function match(run, luck, taken, before) {
-  const all = LIST.filter((d) => d.build === mainOf(run) && d.rar < 3 && !taken.has(d.id) && !run.crowns.some((me) => me.id === d.id) && useful(run, d.id));
+/** The build that goes with it: the one with the second most crowns, or else a new one each time. Rather one that has a duo with the first. */
+function mateOf(run) {
+  const [[main] = [], [mate] = []] = buildsOf(run);
+  return mate || weighted(run, Object.keys(BUILDS).filter((b) => b !== 'wild' && b !== main), (b) => (LIST.some((d) => d.duo?.includes(b) && d.duo.includes(main)) ? TIES : 1));
+}
+/** A duo crown for this shelf, or null. The more crowns there are of its builds, the more likely it is that one. */
+function pair(run, not = new Set()) {
+  const all = LIST.filter((d) => d.duo && !not.has(d.id) && useful(run, d.id));
+  const many = Object.fromEntries(buildsOf(run));
+  return all.length ? weighted(run, all, (d) => (many[d.duo[0]] + many[d.duo[1]]) ** 2).id : null;
+}
+/** A crown for this build, but never a Monument or a duo. One the shop has just shown only comes again if there is no other. Null if the player has them all. */
+function match(run, build, luck, taken, before) {
+  const all = LIST.filter((d) => d.build === build && !d.duo && d.rar < 3 && !taken.has(d.id) && !run.crowns.some((me) => me.id === d.id) && useful(run, d.id));
   const fresh = all.filter((d) => !before.has(d.id));
   const pool = fresh.length ? fresh : all;
   return pool.length ? weighted(run, pool, (d) => luck[d.rar] / pool.filter((x) => x.rar === d.rar).length).id : null;
@@ -77,6 +93,8 @@ function booster(run, taken = new Set(), list = BOOSTERS) {
   taken.add(id);
   return id;
 }
+/** Something on the top shelf, with its price. */
+const offer = (run, kind, id, more = {}) => ({ kind, id, price: cardPrice(run, { kind, id }), sold: false, ...more });
 const late = (run) => run.fights.slice(0, run.n + 1).some(({ id }) => FIGHTS[id].boss);
 const shown = (run) => new Set([...run.shop.offers.filter((o) => o.kind === 'crown').map((o) => o.id), ...(run.hold?.kind === 'crown' ? [run.hold.id] : [])]);
 
@@ -100,13 +118,23 @@ export function welcome(run, first = false) {
 }
 /** The first boss of a run leaves a Tower behind, and every one after it a Monument. */
 export const prizeRar = (run) => (run.fights.slice(0, run.n).some(({ id }) => FIGHTS[id].boss) ? 3 : 2);
-/** The three crowns to pick from then. One of the player's best build is always there: the best one that is still to be had. Lesser ones fill the gaps, if there are any. */
+/**
+ * The three crowns to pick from then: one of the player's best build, one of the build that goes with it, and one of
+ * another, each the best that is still to be had. A duo comes in the place of the third, and from the second boss on it
+ * always does, if there can be one. Lesser crowns fill the gaps, if there are any.
+ */
 function prizes(run) {
-  const some = (rar) => shuffled(run, LIST.filter((d) => d.rar === rar && !run.crowns.some((me) => me.id === d.id) && useful(run, d.id)).map((d) => d.id));
+  const some = (rar) => shuffled(run, LIST.filter((d) => d.rar === rar && !d.duo && !run.crowns.some((me) => me.id === d.id) && useful(run, d.id)).map((d) => d.id));
   const all = [];
   for (let rar = prizeRar(run); rar >= 0; rar--) all.push(...some(rar));
-  const best = buildsOf(run).map(([b]) => all.find((id) => CROWNS[id].build === b)).find(Boolean);
-  return shuffled(run, [...new Set([best, ...all].filter(Boolean))].slice(0, 3));
+  const got = [];
+  const add = (id) => { if (id && got.length < 3 && !got.includes(id)) got.push(id); };
+  const own = [mainOf(run), mateOf(run)];
+  for (const build of own) add(all.find((id) => CROWNS[id].build === build));
+  if (prizeRar(run) > 2 || roll(run) < DUO) add(pair(run));
+  add(all.find((id) => !own.includes(CROWNS[id].build)));
+  all.forEach(add);
+  return shuffled(run, got);
 }
 /** What is in a pack. */
 function cardsOf(run, { id, size }) {
@@ -202,26 +230,30 @@ function stock(run) {
   const before = new Set(shop.offers.map((o) => o.id));
   shop.offers = shop.offers.filter((o) => o.held && !o.sold);
   if (run.hold) {
-    if (run.hold.kind !== 'crown' || !run.crowns.some((me) => me.id === run.hold.id)) shop.offers.push({ ...run.hold, price: cardPrice(run, run.hold), sold: false, held: true });
+    if (run.hold.kind !== 'crown' || !run.crowns.some((me) => me.id === run.hold.id)) shop.offers.push(offer(run, run.hold.kind, run.hold.id, { held: true }));
     run.hold = null;
   }
   const want = 2 + (power(run, 'window') ? 1 : 0);
   const left = shop.rolls || shop.free ? null : LIST.find((d) => d.boss === run.fight.id && !shown(run).has(d.id) && !run.crowns.some((me) => me.id === d.id) && useful(run, d.id));
-  if (left) shop.offers.push({ kind: 'crown', id: left.id, price: cardPrice(run, { kind: 'crown', id: left.id }), sold: false });
-  // The first card is for the player's build, unless the boss's crown is.
-  const own = !left || left.build !== mainOf(run);
-  for (let i = left ? 1 : 0; i < want; i++) card(run, before, own && i === (left ? 1 : 0));
+  if (left) shop.offers.push(offer(run, 'crown', left.id));
+  // The first card is for the player's build, as long as there is something to get for it. The crown of a boss comes in
+  // its place. The second is for the build that goes with it.
+  const [[main, many] = [null, 0]] = buildsOf(run);
+  if (!left) card(run, before, many < ENOUGH ? main : null);
+  const duo = roll(run) < DUO && pair(run, new Set([...before, ...shown(run)]));
+  if (duo) shop.offers.push(offer(run, 'crown', duo)); else card(run, before, mateOf(run), true);
+  if (want > 2) card(run, before);
 }
-/** One more card for the top shelf. Never two the same, and never a crown the player already has. `own`: it is a crown for the player's build, if there is one left. */
-function card(run, before = new Set(), own = false) {
+/** One more card for the top shelf. Never two the same, and never a crown the player already has. `build`: it is a crown for this one, if there is one left. `mate`: that is the build that goes with theirs. */
+function card(run, before = new Set(), build = null, mate = false) {
   const { offers } = run.shop;
   const luck = late(run) ? LUCK.late : LUCK.early;
-  const mine = own && match(run, luck, shown(run), before);
+  const mine = build && match(run, build, luck, shown(run), before);
   const taken = new Set([...offers.map((o) => o.id), ...before]);
   const kind = mine ? 'crown' : weighted(run, CARDS).id;
   const id = mine || (kind === 'crown' ? find(run, luck, new Set([...taken, ...shown(run)]))
     : kind === 'pattern' ? weighted(run, PATTERNS.filter((p) => !taken.has(p.id))).id : booster(run, taken));
-  offers.push({ kind, id, price: cardPrice(run, { kind, id }), sold: false });
+  offers.push(offer(run, kind, id, mate && mine ? { mate: true } : {}));
 }
 
 // ---------------------------------------------------------------- buying and selling
