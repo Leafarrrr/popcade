@@ -158,9 +158,9 @@ await test('the version is the same everywhere, and every script, style and pict
   has('tiles', G.LIST.map((d) => d.id)); has('boosters', Object.keys(G.BOOSTER)); has('powers', Object.keys(G.POWER)); has('bosses', [...G.BOSSES[1], ...G.BOSSES[2], ...G.CHAMPS, ...G.CHAMPS.map((id) => `${id}dazed`)]); has('icons', FEATS.filter((f) => f.pic[0] === 'icon').map((f) => f.pic[1]));
   for (const [, id] of [...readdirSync(at('js')).filter((f) => all.has(f)).map((f) => read(`js/${f}`)).join('\n').matchAll(/\bprop\('(\w+)'\)/g)]) has('props', [id]);
 });
-await test('every champion has a song, and every song is kept', () => {
+await test('the game, every champion and his own game have a song, and every song is kept', () => {
   const files = readdirSync(at('music')).sort(); const songs = read('js/music.js').split('export const SONGS = {')[1].split('\n};')[0]; const plays = [...songs.matchAll(/^ {2}(\w+): \{[^}]*?file: 'music\/([^']+)'/gms)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(plays.map(([id]) => id).sort(), [...G.CHAMPS, G.LAST].sort()); assert.deepEqual(plays.map(([, file]) => file).sort(), files); assert.deepEqual(read('sw.js').match(/const MUSIC = '([^']+)'/)[1].split(' ').map((name) => `${name}.mp3`).sort(), files); for (const file of files) assert.equal(readFileSync(at(`music/${file}`))[0], 0xff, file);
+  assert.deepEqual(plays.map(([id]) => id).sort(), ['home', ...G.CHAMPS, G.LAST, 'machine'].sort()); assert.deepEqual(plays.map(([, file]) => file).sort(), files); assert.deepEqual(read('sw.js').match(/const MUSIC = '([^']+)'/)[1].split(' ').map((name) => `${name}.mp3`).sort(), files); for (const file of files) assert.equal(readFileSync(at(`music/${file}`))[0], 0xff, file);
 });
 await test('no style of something else catches a full screen of cards', () => {
   // The cards a boss leaves behind once sat in a corner, out of reach: another screen had a style for a picture named "boss".
