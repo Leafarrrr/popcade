@@ -25,10 +25,10 @@ export function dayName(date) {
 /** Where to play: this page, without index.html. */
 export const link = () => `${location.origin}${location.pathname.replace(/index\.html$/, '')}`;
 
-/** The words that go with the picture. */
+/** The words that go with the picture, in two lines. */
 export function cardText(date, r) {
-  const how = r.won ? 'I beat every stage' : `I got to level ${r.at}`;
-  return `Popcade Daily, ${dayName(date)}: ${how}. My biggest pop paid ${fmt(r.best || 0)} points. Can you beat it?`;
+  const how = r.won ? 'I beat every stage!' : `I got to level ${r.at}!`;
+  return `Popcade Daily, ${dayName(date)}: ${how}\nBiggest pop: ${fmt(r.best || 0)}. Can you beat it?`;
 }
 
 // ---------------------------------------------------------------- pictures
@@ -405,7 +405,7 @@ export async function drawCard(date, r) {
   // The panel and what is on it.
   const ph = 332;
   slab(g, 10.25, at, 369.5, ph);
-  mittens(g, W / 2, at - 20);
+  if (!won) mittens(g, W / 2, at - 20); // the winner has both hands in the air
   const c = at + 20;
   g.font = `800 20.6px ${FACE}`;
   const where = [map.name, won ? `Stage ${stageAt(r.at)}` : `Level ${r.at.replace('-', '\u2013')}`];
