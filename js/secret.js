@@ -1,5 +1,5 @@
 // The test panel: a hidden screen for trying parts of the game, such as the last fight on Classic or any boss's fight,
-// without playing all the way to them, and for listening to the champions' music. Hold the version number at the
+// without playing all the way to them, and for listening to the music. Hold the version number at the
 // bottom of the settings for five seconds, then enter the code.
 //
 // Only a salted hash of the code is kept here. The game's code is public, so this keeps players from stumbling in and
@@ -183,7 +183,7 @@ function panel(app) {
     </div>
     <h3 data-px="- BOSS MUSIC -" data-size="2.5" data-color="#ffd23a"></h3>
     <div class="tm-list">
-      ${[...G.CHAMPS, G.LAST].map((id) => row('tune', id, id === G.LAST ? 'HIM' : G.FIGHTS[id].name.toUpperCase(), listen.id === id, listen.id === id ? 'STOP' : 'PLAY')).join('')}
+      ${Object.keys(music.SONGS).map((id) => row('tune', id, { home: 'THE GAME', [G.LAST]: 'HIM', machine: 'HIS GAME' }[id] || G.FIGHTS[id].name.toUpperCase(), listen.id === id, listen.id === id ? 'STOP' : 'PLAY')).join('')}
       ${row('hurry', '', 'AS IN THE LAST BAR', listen.last)}
     </div>
     <h3 data-px="- TEST RUNS -" data-size="2.5" data-color="#ffd23a"></h3>
@@ -289,16 +289,12 @@ function panel(app) {
   list.scrollTop = was;
 }
 
-/** The panel's music stops. If a fight with music of its own is on the screen, that comes back. */
+/** The panel's music stops, and what belongs to the screen comes back. */
 function hush(app) {
   if (!listen.id) return;
   listen.id = null;
   music.last(false);
-  music.stop();
-  const { play, run } = app;
-  if (play.root.hidden || run?.fight?.phase !== 'play') return;
-  const id = G.actorOf(run);
-  if (G.FIGHTS[id].boss) music.play(id, { again: true });
+  app.tune();
 }
 
 /** However the panel is left, its music stops with it. */

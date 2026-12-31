@@ -329,7 +329,7 @@ export function protoIntro(app) {
     app.begin();
   };
   const later = (ms, fn) => setTimeout(() => { if (!gone && cover.classList.contains('proto')) fn(); }, calm() ? ms / 3 : ms);
-  music.ready('demo'); // his song starts with his words, in a few seconds
+  music.ready('machine'); // his song starts with his words, in a few seconds
   sound.level();
   later(700, () => {
     cover.classList.add('glitch');

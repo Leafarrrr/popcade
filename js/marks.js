@@ -210,10 +210,15 @@ export const UPSET = {
       mind(i, { dx: way === 'row' ? far * by : 0, dy: way === 'row' ? 0 : far * by, turn: last ? (0.1 + 0.05 * Math.sin(now / 190)) * by : 0 });
     });
   },
-  slam({ map }, { side }, now, { mind }) {
-    const [dx, dy] = { left: [1, 0], right: [-1, 0], top: [0, 1], bottom: [0, -1] }[side];
-    const q = shove(now - HIT * KNOCK, KNOCK, 0.24) * 0.13;
-    if (q) for (const i of map.cells) mind(i, { dx: dx * q, dy: dy * q });
+  /** Everything on these lines has come loose: it rattles, and with each knock it jumps, this way and that. */
+  slam(play, { way, ns }, now, { mind }) {
+    const q = shove(now - HIT * KNOCK, KNOCK, 0.3);
+    const row = way === 'row';
+    for (const line of G.shaken({ way, ns })) line.forEach((i, k) => {
+      const to = (k * 5 + i) % 3 - 1 || (k % 2 ? 1 : -1);
+      const [along, over] = [Math.sin(now / 37 + i * 1.9) * 0.022 + 0.15 * to * q, Math.cos(now / 43 + i * 2.3) * 0.012 - 0.13 * q];
+      mind(i, { dx: row ? along : over * to, dy: row ? over : along, turn: Math.sin(now / 51 + i * 2.7) * 0.035 + 0.13 * to * q });
+    });
   },
   king(play, { cells }, now, { shiver }) { for (const i of cells) shiver(i); },
   /** Those that will fall the furthest go pale: they are the ones that turn to stone. With a block in hand, as it would be then. */
@@ -580,15 +585,16 @@ export const PLAN = {
   },
   /** A hand is about to leave its print here. What is under it is hard to see then. */
   print(play, g, now, { r, c }) { drawPrint(play, g, r, c, 0.26 + 0.14 * play.near + 0.1 * Math.sin(now / 230)); },
-  /** A fist knocks on one side, and everything on the board jumps a little the other way. */
-  slam(play, g, now, { side }) {
+  /** A fist knocks on the side of the board, right beside the lines that will fly apart. */
+  slam(play, g, now, { side, ns }) {
     const { cell: s, map } = play;
     const [dx, dy] = { left: [1, 0], right: [-1, 0], top: [0, 1], bottom: [0, -1] }[side];
     // It comes in, knocks, and goes off again: half of the time nothing is in front of the squares there.
     const t = (now / KNOCK) % 1;
     const far = t < HIT ? 1 - (t / HIT) ** 2 : t < 0.36 ? 0.1 * Math.sin(((t - HIT) / 0.2) * Math.PI) : t < 0.56 ? ((t - 0.36) / 0.2) ** 2 : 1;
     if (far >= 1) return;
-    g.translate(X(play, map.w / 2), Y(play, map.h / 2)); g.rotate(Math.atan2(dy, dx)); // from here on that side is the left one
+    const mid = ns.reduce((sum, n) => sum + n + 0.5, 0) / ns.length || (dx ? map.h : map.w) / 2;
+    g.translate(X(play, dx ? map.w / 2 : mid), Y(play, dx ? mid : map.h / 2)); g.rotate(Math.atan2(dy, dx)); // from here on that side is the left one
     g.translate(((dx ? map.w : map.h) / -2) * s - s * (0.12 + far * 1.6), 0); g.rotate(Math.PI / 2);
     paintPose(g, t > 0.12 && t < 0.4 ? 32 : 31, 0, s * 0.62, (s / 40) * UNIT * 0.92);
   },

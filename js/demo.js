@@ -704,6 +704,9 @@ function hello(play) {
   saveMeta();
   return lines;
 }
+/** What plays in his fights. In his own game it is another song, and that one goes on whoever he borrows from. */
+const songOf = (play) => (play.map.proto ? 'machine' : HE);
+const sing = (play, how) => { play.app.song = songOf(play); music.play(play.app.song, how); };
 /** And then he takes over. The first time he takes his time. */
 export function comes(play) {
   const { app, guest, run } = play;
@@ -722,7 +725,7 @@ export function comes(play) {
     dress(play);
     play.paintLine();
     dim(true);
-    if (!guest) music.ready(HE);
+    if (!guest) music.ready(songOf(play));
     if (fast) { arena.show(null); return; }
     play.later(1400, () => arena.show(null)); // by then nobody can see it any more
     const now = performance.now();
@@ -734,7 +737,7 @@ export function comes(play) {
   });
   // He types, and his song starts in the dark.
   shot(play, sayTime(lines, per, hold) + (again ? 60 : 120), (fast) => {
-    music.play(HE);
+    sing(play);
     if (fast) return;
     const q = pace(play);
     onBoard(play, glass);
@@ -861,7 +864,7 @@ export function sync(play) {
   dim(true);
   if (phase === 'play') setting(play);
 }
-/** The sky and the song that go with his fight: grey, and his own, or those of the champion he borrows from, gone wrong. */
+/** The sky that goes with his fight, grey, or that of the champion he borrows from, gone wrong. And his song. */
 export function setting(play) {
   const { who } = play.view;
   const { body } = document;
@@ -869,7 +872,7 @@ export function setting(play) {
   body.classList.toggle('glitched', !!who);
   dim(true);
   if ((document.body.dataset.arena || '') !== who) arena.show(who || null);
-  music.play(who || HE, { again: true });
+  sing(play, { again: true });
 }
 
 // ================================================================ what he marked comes down
@@ -1401,7 +1404,7 @@ export const HINTS = {
 
   lift: 'He moves that block of yours. Pop it, or fill its new place!',
   print: 'His hand leaves a print there. It hides those squares for 2 trays.',
-  slam: 'He slams that side after this tray. Everything slides away from it!',
+  slam: 'The shaking lines fly apart after this tray. Pop them first!',
   held: 'He holds a block of yours. Place another one, and he lets go.',
   held2: 'He holds two of your blocks. Place the other one, and he lets one go.',
   rew: 'He records this tray, and takes it back. Pop a line to stop him!',
@@ -1415,14 +1418,15 @@ export const WARN = {
   rew: 'He rewinds this tray: pop a line!',
   bin: 'He wants your Swap: use one now!',
   trade: 'He wants that block: use it first!',
+  slam: 'A slam! Pop the shaking lines!',
 };
-/** What he was up to is off: the tape has stopped, or he lets go of the Swap button. */
+/** What he was up to is off: the tape has stopped, he lets go of the Swap button, or there is nothing left to shake. */
 export function foiled(play, k) {
   const swap = k === 'bin';
   const node = swap ? play.node.bin : play.node.face;
   const [x, y] = middle(node);
   play.fx.ring(x, y, 14, 62, { color: '#7dffa0', width: 9 });
-  play.fx.label(clamp(x, 84, innerWidth - 84), swap ? y - 34 : y + node.offsetHeight * 0.62, swap ? 'Swap saved!' : 'Tape stopped!', { size: 22, colors: ['#fff', '#7dffa0'], life: 1, rise: 12, tilt: -0.05 });
+  play.fx.label(clamp(x, 84, innerWidth - 84), swap ? y - 34 : y + node.offsetHeight * 0.62, { bin: 'Swap saved!', slam: 'Slam stopped!' }[k] || 'Tape stopped!', { size: 22, colors: ['#fff', '#7dffa0'], life: 1, rise: 12, tilt: -0.05 });
   sound.cover();
 }
 
@@ -1539,8 +1543,8 @@ export const ON = {
     });
   },
 
-  /** His fist hits one side of the cabinet, and everything slides over to the other. */
-  slam(play, { side, falls }) {
+  /** His fist hits one side of the cabinet, and the lines that shook fly apart. */
+  slam(play, { side, way, ns, falls }) {
     const { hand, palm } = him(play);
     const [ox, oy] = SIDE[side];
     const still = calm();
@@ -1552,6 +1556,7 @@ export const ON = {
       const s = handSize(play) * 1.12;
       const box = play.node.board.getBoundingClientRect();
       at = [box.left + box.width * (0.5 + ox * 0.5) - ox * 8, box.top + box.height * (0.5 + oy * 0.5) - oy * 8];
+      if (ns.length) { const k = way === 'row' ? 1 : 0; at[k] = midOf(play, G.shaken({ way, ns }).flat())[k]; } // right beside those lines
       // Against the top the fist comes down from above: he never reaches up over the whole board.
       const arm = side === 'top' ? { rx: innerWidth * 0.56 + (at[0] - innerWidth / 2) * 0.3, ry: -clamp(innerHeight * 0.32, 200, 420) } : shoulder(at[0]);
       come(play, palm, ...at, 200 * UNIT * s, { arm, s, pose: 31, pin: KNOCK }).to({ x: at[0] + ox * 44, y: at[1] + oy * 44 - (side === 'top' ? 0 : 26) }, 440 / q, 'out');
@@ -1569,7 +1574,7 @@ export const ON = {
       if (!at) { for (const [, to] of falls) play.start('jelly', to, 380); sound.stomp(); return; }
       for (const [from, to] of falls) {
         const [dx, dy] = [G.colOf(from) - G.colOf(to), G.rowOf(from) - G.rowOf(to)];
-        if (dx || dy) play.start('shift', to, 190 + 42 * Math.abs(dx + dy), { dx, dy, wait: 60 });
+        play.start('step', to, 300 + 36 * Math.abs(dx + dy), { dx, dy, high: 0.55 + 0.08 * Math.abs(dx + dy), wait: 60 + (to % 5) * 16 });
       }
       const [x, y] = at;
       palm.set({ pose: 32 }).to({ x, y }, 65 / q, 'in').to({ sq: 0.14 }, 55 / q, 'out').to({ sq: 0 }, 150 / q, 'out').to({ pose: 31 }, 90 / q);
@@ -1783,10 +1788,7 @@ export const ON = {
   /** He borrows a champion's moves, and its board: the channel changes. Or he is done with them. */
   remap(play, { on, who }) {
     const lent = who === HE ? '' : who;
-    if (lent) {
-      music.ready(lent); // its song starts once he has said so
-      shot(play, 900, (fast) => { if (!fast) say(play, `borrowing ${G.FIGHTS[lent].name.toLowerCase()}’s moves.`, 1500); });
-    }
+    if (lent) shot(play, 900, (fast) => { if (!fast) say(play, `borrowing ${G.FIGHTS[lent].name.toLowerCase()}’s moves.`, 1500); });
     shot(play, lent ? 760 : 480, (fast) => {
       Object.assign(play.view, { who: lent, fog: null, marks: null, moves: null, frozen: { rows: [], cols: [] } });
       play.remap(G.MAP[on]);
@@ -1833,7 +1835,7 @@ export const ON = {
       dim(true);
       play.crumble(stones, fast);
       play.paintHud();
-      music.play(HE); // from the top
+      sing(play); // from the top
       if (fast) return;
       say(play, 'time for round 2.', 1500);
       sound.reel();

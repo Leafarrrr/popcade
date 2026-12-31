@@ -761,7 +761,7 @@ function blocksOn(run, taken) {
   }
   return [...whole, ...shuffled(run, parts).slice(0, Math.max(2, 10 - whole.length))];
 }
-/** Where everything goes when one side of the board is slammed, as [from, to]. Slammed on the right, it all goes left. */
+/** Where everything goes when it all slides away from one side of the board, as [from, to]. From the right it goes left. */
 function slide(board, side) {
   const falls = [];
   for (const own of side === 'left' || side === 'right' ? map.rows : map.cols) {
@@ -776,6 +776,34 @@ function slide(board, side) {
   return falls;
 }
 const moved = (board, falls) => { const out = board.slice(); for (const [i] of falls) out[i] = null; for (const [i, to] of falls) out[to] = board[i]; return out; };
+/** The lines of a slam: rows or columns, `ns` says which. */
+export const shaken = ({ way, ns }) => ns.map((n) => lineOf(way, n));
+/**
+ * These lines get shaken apart, as [from, to]. Whatever is on them comes down anywhere on its own line, with other gaps in
+ * between. It never fills a line, and of a few ways it turns out the one that is worst for the player.
+ */
+function apart(run, board, lines) {
+  const full = (b) => { const { rows, cols } = fullLines(b); return rows.length + cols.length; };
+  const [falls, was] = [[], full(board)];
+  let now = board;
+  for (const line of lines) {
+    const from = line.filter((i) => board[i]);
+    if (!from.length || from.length === line.length || from.some((i) => board[i].k === 'king')) continue; // there is nothing on it, or no room
+    let worst = null;
+    for (let k = 0; k < 14; k++) {
+      const to = shuffled(run, line);
+      const own = from.map((i, j) => [i, to[j]]);
+      const next = moved(now, own);
+      if (full(next) > was) continue;
+      const { all } = comfort(solid(next, Boolean), rowsOf(next, isStone));
+      if (!worst || all < worst.all) worst = { all, next, own };
+    }
+    if (!worst) continue;
+    now = worst.next;
+    falls.push(...worst.own.filter(([i, to]) => i !== to));
+  }
+  return falls;
+}
 
 // ---------------------------------------------------------------- the King and his guards, who walk on the board
 
@@ -1423,16 +1451,20 @@ const PLAN = {
     return { k: 'push', way, n, by: roll(run) < 0.5 ? 1 : -1 };
   },
   light: (run) => ({ k: 'light', ...lightsOf(run, run.fight.frozen) }),
-  // The side that leaves the player the worst board.
-  slam(run) {
+  // The rows or the columns with the most on them, whichever have more: they shake until he slams, and then they fly apart.
+  // A line with a stone in it can't pop, so nobody could save it: he only shakes one of those if there are no others.
+  slam(run, moves, { n }) {
     const { board } = run.fight;
-    const sides = shuffled(run, ['left', 'right', 'top', 'bottom']).map((side) => {
-      const falls = slide(board, side);
-      const next = moved(board, falls);
-      const { rows, cols } = fullLines(next);
-      return { side, v: comfort(solid(next, Boolean), rowsOf(next, isStone)).all + 6 * (rows.length + cols.length) + (falls.length < 3 ? 99 : 0) };
-    });
-    return { k: 'slam', side: sides.reduce((a, x) => (x.v < a.v ? x : a)).side };
+    const most = (way, lines) => {
+      const best = lines.flatMap((line, k) => {
+        const on = line.filter((i) => board[i]);
+        return on.length && on.length < line.length ? [{ k, v: on.length + roll(run) - (on.some((i) => isStone(board[i])) ? 99 : 0) }] : [];
+      }).sort((a, b) => b.v - a.v).slice(0, n || 2).filter((x, _, [first]) => x.v > 0 || first.v < 0);
+      return { way, ns: best.map(({ k }) => k).sort((a, b) => a - b), v: best.reduce((sum, x) => sum + x.v, 0) };
+    };
+    const [rows, cols] = [most('row', map.rows), most('col', map.cols)];
+    const { way, ns } = rows.v >= cols.v ? rows : cols;
+    return { k: 'slam', way, ns, side: pick(run, way === 'row' ? ['left', 'right'] : ['top', 'bottom']) };
   },
   // A hand flat on the glass, where the most is going on.
   print(run) {
@@ -1513,6 +1545,12 @@ function foil(f, how) {
   for (const m of mine) m.off = true;
   return mine.map((m) => m.k);
 }
+/** Lines that have popped can't be shaken apart any more. When none is left, that stops the slam. Returns what `foil` does. */
+function steady(f, rows, cols) {
+  let [had, left] = [0, 0];
+  for (const m of f.moves || []) if (m.k === 'slam' && !m.off) { had += m.ns.length; m.ns = m.ns.filter((n) => !(m.way === 'row' ? rows : cols).includes(n)); left += m.ns.length; }
+  return had && !left ? foil(f, 'lines') : [];
+}
 /** What is coming, in a few words, and what to do about it. */
 export function comingOf(run) {
   const f = run.fight;
@@ -1543,7 +1581,7 @@ function land(run, events) {
   // A line that waits is as good as popped: nothing happens to it.
   const { rows, cols } = ripeOf(f);
   const safe = cellsOf(rows, cols);
-  if (safe.length) { saved(f, safe); foil(f, 'pop'); }
+  if (safe.length) { saved(f, safe); foil(f, 'pop'); steady(f, rows, cols); }
   callOff(f);
   const late = digIn(run, events, safe);
   // A box! Nothing else matters to Mochi now.
@@ -1586,7 +1624,7 @@ function land(run, events) {
   const bills = came.filter((m) => m.bill).length;
   if (bills) f.prize = Math.max(0, f.prize - bills);
   const foiled = moves.filter((m) => STOP[m.k] && m.off).length;
-  const perfect = marks.length + foiled > 0 && !came.length && !f.robbed && !moves.some((m) => STOP[m.k] && !m.off);
+  const perfect = marks.length + foiled > 0 && !came.length && !f.robbed && !moves.some((m) => STOP[m.k] && !m.off && m.k !== 'slam'); // a slam is hard to stop, and spoils nothing
   f.robbed = false;
   // The nine squares of a nap, or of a shoe, are one thing to stop.
   const blocked = met.filter((m) => !WHOLE.has(m.way)).length + [...works.values()].filter((ok) => !ok).length + foiled;
@@ -1642,7 +1680,7 @@ export const deep = ([i, to]) => Math.abs(colOf(i) - colOf(to));
  * that fall equally far, it looks like chance who comes first, but it stays the same for the whole tray.
  */
 export function tumbling(board, side, lot = 0) {
-  const falls = slide(board, BACK[side]); // as if it was slammed on the other side
+  const falls = slide(board, BACK[side]);
   const turn = (i) => ((i + 1) * 37 + lot * 23) % 67;
   const far = falls.filter((x) => deep(x) >= FAR && isSquare(board[x[0]]) && !board[x[0]].k).sort((a, b) => deep(b) - deep(a) || turn(a[0]) - turn(b[0]));
   return { falls, far, most: Math.floor(map.cells.filter((i) => !board[i]).length / 4) };
@@ -1731,11 +1769,11 @@ const MOVE = {
     lane.forEach((i, k) => { board[i] = k ? was[k - 1] : null; });
     events.push({ t: 'push', way, n, by, lane, lost: was[was.length - 1] });
   },
-  slam(run, { side }, events) {
+  slam(run, { side, way, ns }, events) {
     const f = run.fight;
-    const falls = slide(f.board, side);
+    const falls = apart(run, f.board, shaken({ way, ns }));
     f.board = moved(f.board, falls);
-    events.push({ t: 'slam', side, falls });
+    events.push({ t: 'slam', side, way, ns, falls });
   },
   print(run, { r, c }, events) {
     run.fight.fog = { r, c, n: FOG };
@@ -1830,11 +1868,13 @@ function setUp(run) {
   f.duo = duo ? { left: [Math.ceil(f.left / 2), Math.floor(f.left / 2)], out: -1, no: 0, up: false } : null;
   if (!turn) f.his = null; else f.his ||= upTo(3).map(() => pick(run, HAND));
 }
-/** A fight that was saved before 3.3 goes on by the rules of today. */
+/** A fight that was saved before 3.3 goes on by the rules of today, and a slam from before 3.4 shakes lines like any other. */
 export function mend(run) {
   const f = run.fight;
-  if (f?.phase !== 'play' || f.fuse != null) return run;
+  if (f?.phase !== 'play') return run;
   look(run);
+  for (const m of f.moves || []) if (m.k === 'slam' && !m.ns) Object.assign(m, PLAN.slam(run, f.moves, {}));
+  if (f.fuse != null) return run;
   const { attack, trick } = phaseOf(run);
   f.fuse = 1;
   f.knock ||= 0;
@@ -2007,7 +2047,7 @@ function pop(run, rows, cols, how, events, crushed = 0) {
   events.push({
     t: 'pop', rows: b.rows, cols: b.cols, cells: b.lines, broke: b.broke, cracked: b.cracked, freed: b.freed, saved: safe, extra: b.extra, bombed: b.bombed, splash: b.splash, main: b.main,
     n, combo: f.combo, times: b.times, sum: b.sum, gain: b.gain, by: b.by, pattern: b.pattern, plus: b.plus, how, top: b.x.top, full: b.x.full / map.cells.length, blown: b.blown, boom: b.boom,
-    ...(b.grey ? { grey: b.grey, cut: b.cut } : {}), ...(b.stolen ? { stolen: b.stolen } : {}), ...(b.outer ? { outer: b.outer } : {}), ...(f.knock ? { knock: true } : f.lamp?.on === 'green' ? { green: true } : {}), foiled: foil(f, 'pop'),
+    ...(b.grey ? { grey: b.grey, cut: b.cut } : {}), ...(b.stolen ? { stolen: b.stolen } : {}), ...(b.outer ? { outer: b.outer } : {}), ...(f.knock ? { knock: true } : f.lamp?.on === 'green' ? { green: true } : {}), foiled: [...foil(f, 'pop'), ...steady(f, b.rows, b.cols)],
   });
   if (dice) events.push({ t: 'roll', k: run.crowns.indexOf(dice), up: dice.up });
   if (n >= 2 && has(run, 'skeletonkey')) { f.swaps += N.key; helped(run, events, 'skeletonkey', { swaps: f.swaps }); }

@@ -58,7 +58,7 @@ function* pressing(play) {
   yield* tricks(play);
   if (v.marks) {
     const own = [...(v.moves || []).filter((m) => !m.off).map((m) => m.k), ...v.marks.map((m) => m.way)].filter((way) => D.HINTS[way]);
-    for (const way of own) yield [`his-${way}`, D.HINTS[way]];
+    for (const way of own) yield [way === 'slam' ? 'his-shake' : `his-${way}`, D.HINTS[way]]; // a slam was something else before 3.4: who knows that one gets to read this
     const ways = new Set(v.marks.map((m) => m.way));
     if (ways.has('guard') || ways.has('flank')) yield ['guards', 'Block their way in, or trap a guard in a full line: <b>strike</b>!'];
     const kinds = new Set(v.marks.filter((m) => !D.HINTS[m.way] && !m.d).map((m) => G.PARTS[m.way]));
