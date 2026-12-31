@@ -23,8 +23,8 @@ import { $, $$, closeCover, closeSheet, coverOpen, dismissSheet, icon, paintRays
 import { check as checkCrowns, lockedIds } from './unlocks.js';
 
 const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
-/** The champions of a run, and those he borrows from in his own game: only their songs have to be downloaded. */
-const songs = (run) => [...run.fights.flatMap(({ id, as }) => [as, id]), ...(run.acts || [])].filter((id) => G.FIGHTS[id]?.last);
+/** The songs of a run: those of its last fights, or the one of his own game. Only these have to be downloaded. */
+const songs = (run) => (G.mapOf(run).proto ? ['machine'] : run.fights.flatMap(({ id, as }) => [as, id]).filter((id) => G.FIGHTS[id]?.last));
 /** What the first steps have shown: no hint has to say it again. */
 const STEPS = ['lesson', 'drag', 'bar', 'mark', 'stone'];
 
@@ -33,6 +33,7 @@ const app = {
   run: null,
   slot: 'run',            // which save this run lives in: 'run', 'daily' or 'test' (a run from the test panel). The first steps live in none
   then: null,             // what comes after the first steps
+  song: '',               // what plays now: see `tune`
   installPrompt: null,
 
   // ---------------------------------------------------------------- runs
@@ -170,9 +171,12 @@ const app = {
     for (const k of [0, 1, 2]) document.body.style.setProperty(`--s${k + 1}`, sky ? sky[k] : '');
     arena.show(foe?.last && !his ? id : null);
     D.dim(his && !hush, true);
-    if (foe?.boss && !hush) music.play(id, { again: true }); else music.stop();
+    this.song = hush ? '' : foe?.boss && map.proto ? 'machine' : foe?.boss && music.SONGS[id] ? id : 'home';
+    this.tune();
     if (foe?.boss) temper(play, this.run.fight.bar);
   },
+  /** Plays what belongs to the screen, from where it was: the song of whoever this fight is against, or the game's own. */
+  tune() { if (this.song && !this.hushed) music.play(this.song, { again: true }); else music.stop(); },
   /** The title's sky and quiet, once the card at the end of a fight hides the change. */
   calm() { setTimeout(() => { if (coverOpen() && !this.fx.wipe) this.mood(); }, 350); },
 
@@ -304,7 +308,7 @@ const app = {
       title.enter(true);
       this.crashing = false;
       title.busy = true;
-      setTimeout(() => T.admit(title, () => { title.busy = this.hushed = false; this.cheer(); }), 2200);
+      setTimeout(() => T.admit(title, () => { title.busy = this.hushed = false; this.tune(); this.cheer(); }), 2200); // it stays quiet until then
     });
   },
 

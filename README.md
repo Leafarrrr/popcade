@@ -104,7 +104,7 @@ Installed copies keep their own files, so **change `VERSION` in `sw.js` whenever
 | `js/art.js`, `js/fx.js` | The board, blocks and effects, drawn in code |
 | `js/look.js`, `js/looks.js`, `js/icons.js`, `js/stickers.js` | Item pictures, the mascot, scenery and icons |
 | `js/arena.js` | Each champion's moving background |
-| `music/`, `js/music.js` | Each champion's song, what plays it, and themes made in code for when a song can't be had. Phones download a song the first time a run needs it and keep it through updates, so a song that changes needs a new file name |
+| `music/`, `js/music.js` | The game's own song and each champion's, what plays them, and themes made in code for when a champion's can't be had. Phones download a song the first time it is needed and keep it through updates, so a song that changes needs a new file name |
 | `js/sound.js` | Sound effects, made in code |
 | `img/` | The painted pictures, with the champions' props in `img/props`. `img/blocks` is kept but not shown: the board and blocks are drawn |
 | `css/` | How everything looks and moves: the title and sheets, the board, the shop and the big screens |
@@ -114,6 +114,6 @@ Installed copies keep their own files, so **change `VERSION` in `sw.js` whenever
 
 ## Credits
 
-The champions' songs were made for Popcade with [Suno](https://suno.com).
+The songs were made for Popcade with [Suno](https://suno.com).
 
 The words on the Run over, Settings and stage screens are set in **Lilita One** (`fonts/LilitaOne-Regular.ttf`), Copyright (c) 2011 Juan Montoreano, with Reserved Font Name "Lilita One". It is licensed under the [SIL Open Font License, Version 1.1](https://openfontlicense.org), which travels inside the font file too.

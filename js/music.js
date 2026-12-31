@@ -1,16 +1,18 @@
-// Boss music: a song for every champion, and one for him. All of it is original, made for Popcade. It plays through
-// the same speakers as the sound effects, a bit under them, and in the last stretch of a fight it hurries. When a
-// song can't be had, a little band made in code plays the champion's theme: it gets wilder when the champion is angry,
-// and climbs a key at the end.
+// The music: a quiet song for the game itself, one for every champion, one for him, and one for his own game. All of it
+// is original, made for Popcade. It plays through the same speakers as the sound effects, a bit under them, and in the
+// last stretch of a last fight it hurries. When a champion's song can't be had, a little band made in code plays its
+// theme: it gets wilder when the champion is angry, and climbs a key at the end.
 import { audio } from './sound.js';
 
 const LOOK = 0.14;   // how far ahead notes are scheduled, in seconds
 const TICK = 30;     // how often the scheduler wakes, in milliseconds
+const SLOW = 240;    // and for a song, which only has to be told in time that it goes round
 const LOUD = 0.75;   // the whole band, at full Music volume
 let level = 0.7;     // the Music volume setting, from 0 to 1
 let now = null;      // the theme playing
 let want = null;     // a theme asked for before sound could start
 let timer = 0;
+let rest = 0;        // no song begins before this moment: a fanfare rings out, or another song runs down
 let master = null;   // the Music volume
 let rig = null;      // for the tests: a context of their own to play into
 
@@ -404,16 +406,24 @@ const KIT = {
 
 // ================================================================ songs
 //
-// Every last fight has a song, made for Popcade with Suno: one for each champion, and one for whoever takes the fight
-// over with the Gold Token. A song is a sound file of a few MB. A run downloads the ones it needs early (`bring`), and
-// before one can play it has to be unpacked (`ready`). Only one is kept unpacked: that takes about 50 MB.
+// The songs were made for Popcade with Suno. `home` is the game's own: it plays on the title, in the shop, in every
+// level and against the bosses that have no song. Every last fight has one: each champion, and whoever takes the fight
+// over with the Gold Token, who plays `machine` in a game of his own. A song is a sound file of a few MB. A run
+// downloads the ones it needs early (`bring`), and before one can play it has to be unpacked (`ready`). Besides the
+// one that plays only one is kept unpacked: that takes about 50 MB.
 //
-// A song goes round for as long as the fight does. Each round starts `round` seconds after the one before, right on
-// the beat, while the end of that one rings out. `vol` puts it as loud as the band, `key` is its keynote and `hurry`
-// how much faster, and so higher, it gets in the last stretch. `beats` are some of its beats, as [second, beat], and
-// `count` how many a round has, for the pictures that move with the music.
+// A song goes round for as long as it is wanted. Each round starts `round` seconds after the one before, right on the
+// beat, while the end of that one rings out. `vol` puts it as loud as the band, `key` is its keynote and `hurry` how
+// much faster, and so higher, it gets in the last stretch. `beats` are some of its beats, as [second, beat], and
+// `count` how many a round has, for the pictures that move with the music. A song that is `low` stays far below the
+// sounds of the game, about a third as strong as the others, and goes on when a fight is won.
 
 export const SONGS = {
+  home: {
+    // Its last hit falls on the first beat of the next round.
+    file: 'music/candy-cane-arcade.mp3', vol: 0.15, round: 96.42, key: 60, hurry: 1, low: true,
+    count: 164, beats: [[0.293, 0], [96.711, 164]],
+  },
   king: {
     file: 'music/the-kings-last-stand.mp3', vol: 0.43, round: 147.16, key: 61, hurry: 1.06,
     count: 286, beats: [[0.126, 0], [33.201, 64], [72.826, 141], [133.406, 259], [146.771, 285]],
@@ -450,6 +460,11 @@ export const SONGS = {
   demo: {
     file: 'music/3-am-arcade.mp3', vol: 0.42, round: 124.23, key: 58, hurry: 1,
     count: 246, beats: [[0.056, 0], [31.786, 63], [95.311, 190], [111.751, 221], [124.781, 247]],
+  },
+  machine: {
+    // It ends with the lonely music box it begins with, so it starts over once that has rung out.
+    file: 'music/the-machine-wakes-up.mp3', vol: 0.42, round: 164.65, key: 55, hurry: 1.06, count: 333,
+    beats: [[0.481, 0], [1.001, 1], [54.886, 109], [73.676, 147], [109.016, 219], [149.496, 302], [152.091, 307], [160.641, 324], [164.501, 332]],
   },
 };
 let unpacked = null; // the song that can play now: { id, buffer, wait }
@@ -502,9 +517,10 @@ async function start(s, from = 0) {
     if (!THEMES[s.id]) return;
     Object.assign(s, { song: null, full: 1, at: audio.ctx.currentTime + 0.08 });
     if (!s.fading) s.bus.gain.setTargetAtTime(1, audio.ctx.currentTime, 0.3);
+    wake();
     return;
   }
-  const at = audio.ctx.currentTime + 0.03;
+  const at = Math.max(audio.ctx.currentTime + 0.03, rest);
   Object.assign(s, { buffer, t0: at, p0: from, laps: 1 });
   // From its start it opens as it was made. Somewhere in the middle it is faded in.
   if (!s.fading) { if (from) s.bus.gain.setTargetAtTime(s.full, at, 0.15); else s.bus.gain.setValueAtTime(s.full, at); }
@@ -558,6 +574,7 @@ function runDown(s, seconds) {
     o.src.playbackRate.linearRampToValueAtTime(0.05, t + seconds);
   }
   end(s, seconds * 0.6, seconds * 0.12);
+  rest = t + seconds;
 }
 
 /** Which beat a song is on, counted on through every round. */
@@ -606,12 +623,17 @@ function playStep(s, at, step) {
   }
 }
 
+/** The next look at what has to be played: in a blink for the band, and in a while for a song. */
+function wake() {
+  clearTimeout(timer);
+  timer = setTimeout(() => { tick(); if (now || want) wake(); }, now && !now.song ? TICK : SLOW);
+}
 function tick() {
   const ctx = audio.ctx;
   if (!ctx) return;
   if (want && band()) { const w = want; want = null; begin(w.id, w); }
   const s = now;
-  if (!s) { if (!want) { clearInterval(timer); timer = 0; } return; }
+  if (!s) return;
   if (s.song) { goRound(s); return; }
   if (ctx.state !== 'running') { s.at = ctx.currentTime + 0.06; return; }
   if (s.at < ctx.currentTime - 0.25) s.at = ctx.currentTime + 0.03; // the page was asleep: carry on from here
@@ -661,7 +683,6 @@ function end(s, after = 0, fade = 0.25) {
 /** Starts a champion's theme or a song, or keeps it going if it is already playing. `again`: a song goes on from where it was. */
 export function play(id, { rage = false, again = false } = {}) {
   if (!THEMES[id] && !SONGS[id]) return;
-  if (!timer) timer = setInterval(tick, TICK);
   const s = now;
   if (s && s.id === id && !s.ending) {
     // Coming back to the same fight: the theme was only fading.
@@ -672,10 +693,12 @@ export function play(id, { rage = false, again = false } = {}) {
       s.bus.gain.cancelScheduledValues(audio.ctx.currentTime);
       s.bus.gain.setTargetAtTime(s.full, audio.ctx.currentTime, 0.1);
     }
+    if (s.song && !s.buffer) start(s, again ? s.song.left || 0 : 0); // it could not be had the last time: maybe now
     return;
   }
   if (s) end(s, 0, 0.12);
-  if (band()) begin(id, { rage, again }); else want = { id, rage, again };
+  if (band()) begin(id, { rage, again }); else { want = { id, rage, again }; ready(id); } // it is there by the first touch
+  wake();
 }
 
 /** Fades the music out. A play() of the same theme right after keeps it going. */
@@ -753,10 +776,10 @@ export function record(ctx, noise, id, { bars = 8, rage = false, last = false, v
   }
 }
 
-/** The champion is beaten: a fanfare, and the music ends. */
+/** The champion is beaten: a fanfare, and the music ends. The game's own song just goes on. */
 export function win() {
   const s = now;
-  if (!s || !audio.ctx || s.fading) return;
+  if (!s || !audio.ctx || s.fading || s.song?.low) return;
   const { song, theme = THEMES.king } = s;
   const at = audio.ctx.currentTime + 0.04;
   let { bus } = s;
@@ -773,6 +796,7 @@ export function win() {
   for (const d of [0, 4, 7]) synth(bus, at + 0.27, hz(root + d), 0.9, { ...theme.bass, wave: 'triangle', vol: 0.07, sus: 0.6 });
   KIT.kick(bus, at + 0.27, 1.2);
   KIT.clap(bus, at + 0.27, 1.2);
+  rest = at + 1.4;
 }
 
 /** A song runs down like a tape, and stops. */

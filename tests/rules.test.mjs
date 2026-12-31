@@ -429,10 +429,35 @@ test('he hands the blocks out one at a time, and there is always an order that w
   assert.ok(n > 40, `${n}`);
 });
 test('swapping a block he holds makes him let go of it', () => { const run = set(B0, { fight: G.LAST, tray: 'dot q2 h3', swaps: 1 }); run.fight.tray[1].held = run.fight.tray[2].held = true; assert.ok(G.swap(run, 2)); assert.deepEqual([run.fight.tray[1].held, run.fight.tray[2].held], [true, undefined]); });
-test('a slam sends everything to the other side, in the same order, stones too', () => {
-  const at = (side, lines) => { const { run, ev } = his(lines, [], { moves: [{ k: 'slam', side }], r: 7, c: 7 }); return { rows: text(run), ev, run }; };
-  assert.deepEqual(at('right', ['..1.o.2.', E, E, E, E, E, E, E]).rows[0], '1o2.....'); assert.deepEqual(at('left', ['..1.o.2.', E, E, E, E, E, E, E]).rows[0], '.....1o2'); let x = at('top', ['3.......', E, '1.......', E, E, E, E, E]); assert.deepEqual([x.rows[6], x.rows[7]], ['3.......', '1......0']); x = at('bottom', [E, '3.......', E, '1.......', E, E, E, E]); assert.deepEqual([x.rows[0], x.rows[1]], ['3......0', '1.......']);
-  x = at('bottom', ['1.......', '.1......', '..1.....', '...1....', '....1...', '.....1..', '......1.', E]); assert.deepEqual(one(x.ev, 'pop').rows, [0]); assert.deepEqual(one(x.ev, 'slam').falls.length, 7);
+const slams = (m) => [{ k: 'slam', side: m.way === 'row' ? 'left' : 'top', ...m }];
+test('a slam shakes its lines apart: all that is on them stays on its own line, stones too, and nothing else moves', () => {
+  const LINES = ['1.2.o.30', '.1......', '..12..o.', '11111.11', E, '2.......', E, E]; const flip = (rows) => rows.map((_, k) => rows.map((row) => row[k]).join('')); const squares = (row) => [...row.replace(/\./g, '')].sort().join(''); let moves = 0;
+  for (const way of ['row', 'col']) for (let k = 0; k < 10; k++) {
+    const ns = [[0, 3], [0, 2], [3, 5]][k % 3]; const { run, ev } = his(way === 'row' ? LINES : flip(LINES), [], { moves: slams({ way, ns }), rng: 1000 + k * 7919 }); const now = way === 'row' ? text(run) : flip(text(run)); const s = one(ev, 'slam'); moves += s.falls.length;
+    assert.deepEqual([s.way, s.ns], [way, ns]); assert.equal(all(ev, 'pop').length, 0); LINES.forEach((row, n) => { if (n === 7) return; if (ns.includes(n)) assert.equal(squares(now[n]), squares(row)); else assert.equal(now[n], row); });
+    for (const [i, j] of s.falls) assert.ok(i !== j && (way === 'row' ? Math.floor(i / 8) === Math.floor(j / 8) : i % 8 === j % 8));
+  }
+  assert.ok(moves > 60, String(moves));
+});
+test('a line that pops before the slam is safe from it, and when all of them pop he leaves it', () => {
+  const LINES = [E, '.1111111', '..22.2..', E, E, E, E, '3.......']; let run = set(LINES, { fight: G.LAST, his: null, tray: 'dot dot -', marks: [], moves: slams({ way: 'row', ns: [1, 2] }) });
+  assert.deepEqual(one(G.place(run, 0, 1, 0), 'pop').foiled, []); assert.deepEqual(run.fight.moves[0].ns, [2]); let ev = G.place(run, 1, 1, 4); const s = one(ev, 'slam'); assert.deepEqual(s.ns, [2]); assert.equal(text(run)[1], '....0...'); assert.equal(text(run)[2].replace(/\./g, ''), '222'); // the new square on the first line stays where it is
+  run = set(LINES, { fight: G.LAST, his: null, tray: 'dot dot -', marks: [], moves: slams({ way: 'row', ns: [1] }) }); const { blocked } = run.stats; assert.deepEqual(one(G.place(run, 0, 1, 0), 'pop').foiled, ['slam']); ev = G.place(run, 1, 5, 5); assert.equal(all(ev, 'slam').length, 0); assert.equal(run.stats.blocked, blocked + 1); assert.equal(one(ev, 'land').perfect, true);
+});
+test('he shakes the two fullest lines that can still pop, and a slam never fills one or leaves the player more room', () => {
+  const room = (board) => G.BAG.reduce((s, p) => { let n = 0; for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) if (G.fits(board, p.s, r, c)) n++; return s + Math.log2(1 + n); }, 0); const full = (board, way, n) => G.lineOf(way, n).filter((i) => board[i]).length; let [marked, slammed, better, rocky] = [0, 0, 0, 0];
+  for (const how of ['careful', 'casual', 'hasty']) for (let k = 0; k < 5; k++) {
+    const run = G.newRun({ seed: 'slams' + k, fights: [G.LAST], hearts: 9 }); G.start(run); run.fight.bar = 4; run.fight.left = G.phaseOf(run).size; const rand = B.dice(how + k);
+    for (let m = 0; m < 70 && run.fight.phase === 'play'; m++) {
+      if (G.stuck(run)) { if (!(run.fight.swaps > 0 ? G.swap(run, B.trade(run)) : G.giveUp(run))) break; continue; } const p = B.plan(run, how, rand); const ev = p && G.place(run, p.slot, p.r, p.c); if (!ev) break; run.fight.left = G.phaseOf(run).size; run.hearts = 9;
+      for (const e of all(ev, 'mark')) for (const { way, ns } of e.moves.filter((x) => x.k === 'slam')) { marked++; const least = Math.min(...ns.map((n) => full(run.fight.board, way, n))); const hard = (w, n) => G.lineOf(w, n).some((i) => G.isStone(run.fight.board[i])); const eight = [0, 1, 2, 3, 4, 5, 6, 7]; assert.ok(ns.length && ns.length <= 2 && ns.every((n) => full(run.fight.board, way, n) < 8)); if (ns.some((n) => hard(way, n))) { rocky++; assert.ok(['row', 'col'].every((w) => eight.every((n) => hard(w, n) || [0, 8].includes(full(run.fight.board, w, n))))); continue; } const other = eight.filter((n) => !ns.includes(n) && !hard(way, n)).map((n) => full(run.fight.board, way, n)).filter((n) => n && n < 8); assert.ok(Math.max(0, ...other) <= least && (ns.length === 2 || !other.length)); }
+      const at = ev.findIndex((e) => e.t === 'slam'); if (at < 0 || !ev[at].falls.length) continue; slammed++; assert.notEqual(ev[at + 1]?.t, 'pop'); if (ev.slice(at + 1).some((e) => ['plays', 'pop', 'heart', 'dig'].includes(e.t))) continue; const after = run.fight.board; const before = after.slice(); for (const [, j] of ev[at].falls) before[j] = null; for (const [i, j] of ev[at].falls) before[i] = after[j]; if (room(after) > room(before)) better++;
+    }
+  }
+  assert.ok(marked > 40 && slammed > 30, [marked, slammed].join()); assert.ok(better <= slammed * 0.05, better + ' of ' + slammed); assert.ok(rocky <= marked * 0.1, rocky + ' of ' + marked);
+});
+test('a run that was saved with the old slam in it goes on with the new one', () => {
+  const run = set(['11111.11', '1.......', E, E, E, E, E, '222.2222'], { fight: G.LAST, his: null, tray: 'dot - -', marks: [], moves: [{ k: 'slam', side: 'right' }] }); run.fight.fuse = 1; const back = G.mend(JSON.parse(JSON.stringify(run))); const [m] = back.fight.moves; assert.deepEqual([m.k, m.way, m.ns, ['left', 'right'].includes(m.side)], ['slam', 'row', [0, 7], true]); const ev = G.place(back, 0, 4, 4); assert.ok(one(ev, 'slam').falls.length > 1); assert.equal(text(back)[0].replace(/\./g, ''), '1111111');
 });
 test('the first time his last bar is empty he shakes it until it is half full, and only once', () => {
   const run = set(ROW, { fight: G.LAST, bar: 4, left: 50, tray: 'dot dot dot', fog: { r: 0, c: 0, n: 1 }, marks: [{ i: 0, g: 0, way: 'one' }], moves: [] }); run.fight.tray[2].held = true; const { size: s } = G.phaseOf(run); const ev = G.place(run, 0, 7, 0); const x = one(ev, 'shake'); const half = Math.round(s / 100) * 50; assert.deepEqual([x.left, run.fight.left, run.fight.bar, run.fight.phase, run.fight.marks, run.fight.fog], [half, half, 4, 'play', null, null]); assert.equal(all(ev, 'bar').length + all(ev, 'won').length, 0); assert.ok(!run.fight.tray.some((p) => p?.held));

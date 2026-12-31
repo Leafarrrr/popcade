@@ -2,13 +2,13 @@
 //
 // When any file changes, change VERSION too. The new files are then downloaded in the
 // background, and the game offers a restart once all of them have arrived.
-const VERSION = '3.3.0';
+const VERSION = '3.4.0';
 const CACHE = `popcade-${VERSION}`;
 
-// The songs of the last fights, in music/. They are big, so they are not part of an update: each one is downloaded
-// once, when a run needs it (js/music.js), and kept from then on. A song that changes needs a new name.
+// The songs, in music/. They are big, so they are not part of an update: each one is downloaded once, when it is
+// needed (js/music.js), and kept from then on. A song that changes needs a new name.
 const SONGS = 'popcade-songs';
-const MUSIC = '3-am-arcade built-like-a-tower donut-dash red-light-rush red-vs sticky-tango the-cheaters-jackpot the-kings-last-stand zoomies-naptime';
+const MUSIC = '3-am-arcade built-like-a-tower candy-cane-arcade donut-dash red-light-rush red-vs sticky-tango the-cheaters-jackpot the-kings-last-stand the-machine-wakes-up zoomies-naptime';
 
 // The painted pictures the game shows, by folder in img/. A picture the game shows must be named
 // here too. The board and the blocks are drawn in code, so img/blocks is not shown and not listed.

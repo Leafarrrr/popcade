@@ -35,8 +35,8 @@ export const PARTS = {
 };
 /** What works as a whole or not at all: stop one square of it, and nothing comes of the rest. */
 export const WHOLE = new Set(['nap', 'p2', 'lift']);
-/** What stops a move that has no squares: a pop, a swap, or placing the block he looks at. */
-export const STOP = { rew: 'pop', bin: 'swap', trade: 'place' };
+/** What stops a move that has no squares: a pop, a swap, placing the block he looks at, or a pop of every line he shakes. */
+export const STOP = { rew: 'pop', bin: 'swap', trade: 'place', slam: 'lines' };
 
 /** The colors of Spark & Splash. */
 export const [RED, BLUE] = [0, 3];
@@ -78,7 +78,7 @@ const HIS = {
   toss: { what: 'Stones', attack: ['one*2', 'one*3', 'one*4'] },
   lift: { what: 'His move', attack: ['lift one', 'lift one*2', 'lift one*3'] },
   print: { what: 'A handprint', attack: ['print one', 'print one*2', 'print one*3'] },
-  slam: { what: 'A slam', attack: ['slam one', 'slam one*2', 'slam one*3'] },
+  slam: { what: 'A slam', attack: ['slam:2 one', 'slam:2 one*2', 'slam:2 one*3'] },
   // What he brings along later, one more with every meeting: see `MEETINGS`.
   rew: { what: 'The remote', attack: ['rew one', 'rew one*2', 'rew one*3'], does: 'Rewinds the blocks you place' },
   take: { what: 'A grab', attack: ['take one', 'take one*2', 'take one*3'], does: 'Puts one of your crowns on the board' },

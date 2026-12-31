@@ -211,6 +211,8 @@ export function plan(run, how, rand) {
   const [cover, popped, clears, thrown] = [marked('cover'), marked('pop'), marked('clear'), marked('tray')];
   const wanted = f.marks ? f.tray.findIndex((p) => p?.want) : -1;
   const tape = !!f.moves?.some((m) => m.k === 'rew' && !m.off); // a pop stops it
+  const slam = f.moves?.find((m) => m.k === 'slam' && !m.off); // these lines fly apart, unless they pop first
+  const loose = ['row', 'col'].map((way) => (slam?.way === way ? mask(slam.ns) : 0));
   const still = [mask(f.frozen.rows), mask(f.frozen.cols)];
   const unit = G.phaseOf(run).size / 5;
   const t = taste(run, wise);
@@ -398,6 +400,7 @@ export function plan(run, how, rand) {
           }
           // The marks: covered, popped in time, or kept clear. And the block he wants goes first.
           let met = tape && (rows || cols) ? 1.5 : 0;
+          if (slam) met += 1.5 * (POP[rows & loose[0] & 255] + POP[(rows & loose[0]) >> 8] + POP[cols & loose[1]]);
           for (let k = 0; k < high; k++) met += POP[cover[k] & nb[k]] + 0.8 * POP[popped[k] & ~nb[k]] - 1.2 * POP[clears[k] & nb[k] & ~ns[k]];
           if (walls && cover.some(Boolean) && cover.every((row, k) => !(row & ~nb[k]))) joy += prize; // nothing gets through: he is knocked out
           for (const x of wholes) if (nb.some((row, k) => (x.cover[k] & row) || (x.pop[k] & ~row))) met += x.v;

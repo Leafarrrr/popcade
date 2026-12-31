@@ -133,7 +133,7 @@ function draw(s) {
 /** How hard the music hits right now: 1 on each beat, falling away before the next. */
 function beat(s) {
   const p = music.pulse();
-  if (p && p.id === s.id) { s.step = p.step; return (1 - p.beat) ** 3; }
+  if (p) { s.step = p.step; return (1 - p.beat) ** 3; }
   const b = (s.t * s.bpm) / 60;
   s.step = Math.floor(b * 4);
   return (1 - (b % 1)) ** 3;

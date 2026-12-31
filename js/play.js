@@ -1695,6 +1695,7 @@ export class Play {
       for (const i of e.freed) if (v.board[i]) v.board[i] = { ...v.board[i], g: undefined };
       for (const i of e.cracked) if (v.board[i]) v.board[i] = { ...v.board[i], hp: v.board[i].hp - 1 };
       for (const m of saves) m.off = true;
+      for (const m of v.moves || []) if (m.k === 'slam') m.ns = m.ns.filter((n) => !(m.way === 'row' ? e.rows : e.cols).includes(n)); // these don't shake any more
       this.foil(e.foiled, fast);
       const splash = () => { for (const i of e.splash) if (v.board[i]) v.board[i] = { ...v.board[i], c: e.main }; };
       this.paintCombo();
