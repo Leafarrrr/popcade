@@ -26,6 +26,7 @@ Runs are saved on your phone. On an iPhone, the home screen app and Safari keep 
 - Lines popped together pay more, and every crown adds points of its own. Your **combo** multiplies the lot, for as long as you keep popping.
 - When no block fits, you lose a **heart**, and the stones on the board crumble. You have three hearts for the whole run.
 - You always see trouble **one tray ahead**: it hangs over the board, right where it will come down. Put a block under it, and it can't land. A stone keeps its row and column from popping until a line beside it pops, and big blocks carry a **hammer** that crushes the stones they land on.
+- One level before each boss has **a rule of its own**. Only golden lines fill the bar, two rows move along like belts after every block, blocks fall when you let go, or every block is big and you get two a tray.
 - Every third fight is a **boss**, with three bars and a trick of its own. One tips the whole board over, another makes everything land twice. Beat some of them at their own trick, and they are **knocked out**: for a moment, every pop counts double. One pop never breaks more than one bar.
 - The last one on each map is that map's **champion**, with five bars, its own song and a moving background. No two of them fight alike. One swings a crane over your board and lets you pick the moment it drops. One eats a tunnel through your blocks. One turns the board into a slot machine, and you stop the reels. Each of their tricks can be turned against them, and it gets bigger with every bar.
 - Don't like a block? Tap **Swap**, then tap the block to trade it. You usually get three swaps a fight, and each one left pays a coin.
@@ -42,13 +43,15 @@ Every run starts with two choices, and then a crown to begin with:
 
 After every fight there is something new on the shelves:
 
-- **Two crowns.** They sit on your shelf and pay on every pop that suits them, all run long. Each belongs to a build, a way to play, and one of the two is there for the build you have most of. Pay a little to see two others, or a coin to hold one for the next shop.
+- **Two crowns.** They sit on your shelf and pay on every pop that suits them, all run long. Each belongs to a build, a way to play. One of the two is there for the build you have most of, and the other is often a good partner for it, so you can mix two. Pay a little to see two others, or a coin to hold one for the next shop.
 - **One Blockprint a stage.** It lasts the whole run, and you never see the same one twice in a run.
 - **Two packs.** Pick from a few cards: a crown, a booster, a chaos booster that may bite back, or a level-up for a pattern.
 
+The shop also tells you who is next and what they do, so you can get ready.
+
 Each boss along the way leaves a prize as well, a pick from three rare crowns: Towers after the first one, and Monuments after the next.
 
-There are 69 crowns in six builds, from common Bricks to rare Monuments, plus 11 Blockprints, 21 boosters, 17 bosses and 8 champions. Some crowns stay locked until you do something that suits them, and every boss opens a crown of its own. The daily run is the same for everyone, map included, and one tap shares how you did: a picture, a few words and a link that opens the same daily. A run that is won can go on for as long as you last.
+There are 75 crowns in six builds, from common Bricks to rare Monuments, plus 11 Blockprints, 21 boosters, 17 bosses and 8 champions. Some crowns stay locked until you do something that suits them, and every boss opens a crown of its own. The daily run is the same for everyone, map included, and one tap shares how you did: a picture, a few words and a link that opens the same daily. A run that is won can go on for as long as you last.
 
 ### Builds and their tricks
 
@@ -62,6 +65,19 @@ Two crowns of one build turn on its trick, and a third and a fourth make it bett
 | Brink | Steady Hands | While half of the board is full, your combo can't run out |
 | Paint | Your Color | You pick a color before each fight, and one block of every tray has it |
 | Juggle | Pockets | A pocket keeps one block for later |
+
+### Duo crowns
+
+A duo crown belongs to two builds. It counts for both of their tricks, and it changes a rule. One can turn up as soon as you have a crown of each.
+
+| Duo crown | Builds | What it does |
+| --- | --- | --- |
+| Wrecking Ball | Smash and Big Pop | Full lines pop even with stones in them |
+| Domino Run | Big Pop and Streak | When a line pops, the lines beside it tip over too if they miss only one square |
+| Avalanche | Streak and Brink | When a row pops, everything above it falls, and what fills up pops too |
+| Jelly Mold | Brink and Paint | A block can lie on two squares of its own color |
+| Marbles | Paint and Juggle | Once a tray, a block from your pocket pops with all of its color that it touches |
+| Slingshot | Juggle and Smash | Once a tray, a block from your pocket can land on anything, and smashes it |
 
 ### Big moments and achievements
 
@@ -97,6 +113,7 @@ Installed copies keep their own files, so **change `VERSION` in `sw.js` whenever
 | `js/marks.js`, `js/tricks.js`, `js/foes.js` | How attacks are shown, how they land, and how bosses come and go |
 | `js/finals.js` | The champions' big tricks on the screen |
 | `js/gear.js`, `js/helps.js` | What boosters and crowns look like at work |
+| `js/ground.js` | Boards with a rule of their own: golden lines, moving belts and falling blocks |
 | `js/shop.js`, `js/cards.js` | The shop, and cards to pick from |
 | `js/title.js`, `js/screens.js` | The title screen and every other screen |
 | `js/lesson.js`, `js/hints.js`, `js/help.js` | The first four moves, the hints, and "How to play" |
