@@ -25,11 +25,44 @@ export function dice(text) {
 const can = (b, f, r, c) => { for (let i = 0; i < f.h; i++) if (b[r + i] & (f.rows[i] << c)) return false; return true; };
 const bitsOf = (list) => { const out = new Array(map.h).fill(0); for (const i of list) out[i >> 3] |= 1 << (i & 7); return out; };
 const mask = (list) => list.reduce((n, k) => n | (1 << k), 0);
+let [hard, drops, caves, tipsy] = [false, false, false, false]; // stones don't stop a line, blocks drop, what is above a row that pops falls, lines tip over
 /** The full lines of a board of bits: the rows and the columns, as bits. `s`: the stones. `still`: lines that can't pop. */
 function linesOf(b, s, still) {
-  let [rows, cols] = [0, map.wide];
-  for (let r = 0; r < map.h; r++) { const row = b[r] & ~s[r]; cols &= row; if (row === 255) rows |= 1 << r; }
-  return [rows & ~still[0], cols & ~still[1]];
+  let [rows, cols, own] = [0, map.wide, 0];
+  for (let r = 0; r < map.h; r++) { const mine = b[r] & ~s[r]; const row = hard ? b[r] : mine; cols &= row; own |= mine & map.bits[r]; if (row === 255 && (!hard || mine & map.bits[r])) rows |= 1 << r; }
+  return [rows & ~still[0], cols & ~still[1] & (hard ? own : 255)];
+}
+/** The lines that tip over beside these: the rows and the columns with them, as bits. */
+function tipped(b, s, rows, cols, still) {
+  let left = G.N.dominoes;
+  const lack = (way, n) => { let k = 0; for (const i of (way ? map.cols : map.rows)[n]) if (!on(b, i)) k++; else if (!hard && on(s, i)) return 9; return k; };
+  for (let more = true; more && left;) {
+    more = false;
+    for (let n = 0; n < Math.max(map.h, map.w) && left; n++) {
+      if (n < map.h && !((rows | still[0]) >> n & 1) && (rows >> (n + 1) & 1 || (n && rows >> (n - 1) & 1)) && lack(0, n) === 1) { rows |= 1 << n; left--; more = true; }
+      if (n < map.w && left && !((cols | still[1]) >> n & 1) && (cols >> (n + 1) & 1 || (n && cols >> (n - 1) & 1)) && lack(1, n) === 1) { cols |= 1 << n; left--; more = true; }
+    }
+  }
+  return [rows, cols];
+}
+/** What was above these rows comes down, on boards of bits, as in `fallBits`. */
+function fallen(rows, ...boards) {
+  boards = boards.filter(Boolean);
+  const low = 31 - Math.clz32(rows);
+  G.shafts().forEach((col) => {
+    const bit = 1 << (col[0] & 7);
+    const at = col.map((i) => i >> 3);
+    const taken = (r) => boards[0][r] & bit;
+    const go = (from, to) => { for (const b of boards) { if (b[from] & bit) b[to] |= bit; else b[to] &= ~bit; b[from] &= ~bit; } };
+    if (drops) { let to = at.length; for (let k = at.length - 1; k >= 0; k--) if (!(rows >> at[k] & 1) || taken(at[k])) { to--; if (to > k) go(at[k], at[to]); } }
+    if (caves) { let floor = at.length; for (let k = at.length - 1; k >= 0; k--) if (taken(at[k])) { if (at[k] < low && floor - 1 > k) { floor--; go(at[k], at[floor]); } else floor = k; } }
+  });
+}
+/** Does something hold a block up here? Where blocks fall, they only stay where something does. */
+function propped(b, form, r, c) {
+  if (r + form.h >= map.h) return true;
+  for (let k = 0; k < form.h; k++) if (((form.rows[k] & ~(form.rows[k + 1] || 0)) << c) & b[r + k + 1]) return true;
+  return false;
 }
 /** Takes lines off a board of bits, and hits the stones beside them. `h`: the stones that need two hits. `g`: the gum. */
 function clear(b, s, h, g, rows, cols, gong) {
@@ -107,6 +140,21 @@ function tumbled(b, s, side, n) {
   return { b: nb, s: ns, stones: Math.min(n, long.length) };
 }
 
+/** The belts move a board of bits along, and all that is on it. */
+function rolled(belts, ...boards) {
+  for (const { n, d } of belts) {
+    const lane = map.rows[n].map((i) => i & 7);
+    for (const b of boards) if (b) { const was = lane.map((c) => b[n] >> c & 1); lane.forEach((_, k) => { const c = lane[(k + d + lane.length) % lane.length]; if (was[k]) b[n] |= 1 << c; else b[n] &= ~(1 << c); }); }
+  }
+}
+/** How far along these lines are, given as bits: a line that is nearly full counts for much more than two half full ones. One with a stone in it counts for nothing. */
+function along(b, s, rows, cols, much = 3) {
+  let v = 0;
+  for (let r = 0; r < map.h; r++) if (rows >> r & 1 && !s[r]) v += (POP[b[r] & map.bits[r]] / map.rows[r].length) ** much;
+  for (let c = 0; c < map.w; c++) if (cols >> c & 1) { let n = 0; for (const i of map.cols[c]) n += on(s, i) ? -99 : on(b, i); if (n > 0) v += (n / map.cols[c].length) ** much; }
+  return v;
+}
+
 /** What a block that is kept for later is worth to them: they only use it where it does more than that. */
 const HOLD = { careful: 4, normal: 4, casual: 5.5, hasty: 5.5 };
 const PLAYERS = { careful: { beam: 10, slip: 0, wise: 1, keep: 1 }, normal: { beam: 4, slip: 5, wise: 1, keep: 1 }, casual: { beam: 0, slip: 8, wise: 0.5, keep: 1 }, hasty: { beam: 0, slip: 6, sees: 0.5, tidy: 0.35, marks: 2.4, wise: 0, keep: 0 } };
@@ -166,8 +214,8 @@ function taste(run, wise) {
     ripe: 0.7 * n('megaphone', 'scoops', 'trophy', 'kaleido', 'yolk', 'gavel', 'skeletonkey'),
     square: Math.max(0.2, 0.55 - 0.12 * n('sardines', 'tightrope', 'cooker', 'record', 'safetynet')),
     half: 1.3 * n('tightrope', 'cooker', 'safetynet'),
-    stone: Math.max(0.6, 2.2 - 0.5 * n('pickaxe', 'gong', 'steamroller', 'piledriver', 'bulldozer')),
-    mark: 1 + 0.8 * n('glove'),
+    stone: Math.max(n('wrecker') ? 0.1 : 0.6, 2.2 - 0.5 * n('pickaxe', 'gong', 'steamroller', 'piledriver', 'bulldozer') - 1.6 * n('wrecker')),
+    mark: 1 + 0.8 * n('glove') - 0.7 * n('wrecker'),
   };
 }
 /** Roughly what a pop later in the tray would pay: its colors, its age and how well it fits are guessed. */
@@ -215,6 +263,15 @@ export function plan(run, how, rand) {
   const loose = ['row', 'col'].map((way) => (slam?.way === way ? mask(slam.ns) : 0));
   const still = [mask(f.frozen.rows), mask(f.frozen.cols)];
   const unit = G.phaseOf(run).size / 5;
+  // Levels with a rule of their own: golden lines, rows that move along, and blocks that drop. And crowns that change what a line is.
+  const { belts } = f;
+  [hard, drops, caves, tipsy] = [G.has(run, 'wrecker'), !!f.drop, G.has(run, 'avalanche'), G.has(run, 'domino')];
+  const hues = G.has(run, 'jellymold') ? [0, 1, 2, 3, 4].map((c) => bitsOf(f.board.flatMap((cell, i) => (cell && !cell.k && !cell.g && cell.c === c ? [i] : [])))) : null;
+  const people = bitsOf(f.board.flatMap((cell, i) => (cell?.k && !G.isStone(cell) ? [i] : [])));
+  const shiny = f.gold ? [mask(f.gold.rows), mask(f.gold.cols)] : null;
+  // What one more line would pay. That is what a golden one is worth, as far as it is filled.
+  const worth = shiny ? (9 * guess(run, { combo: f.combo, dry: 0, got: 0 }, 1, 0, 0, FORM.dot, false, 30, 0)) / unit : 0;
+  const fills = (rows, cols, gilt) => (!gilt || (rows & gilt[0]) || (cols & gilt[1]) ? 1 : 0);
   const t = taste(run, wise);
   const [spins, gong, endless, glue, lamps] = [G.has(run, 'spinner'), G.has(run, 'gong'), G.has(run, 'slinky'), G.has(run, 'gluepot'), G.lampsOf(run)];
   const maySpin = (i) => spins && G.maySpin(run, i);
@@ -296,23 +353,52 @@ export function plan(run, how, rand) {
   const count = (bits) => bits.reduce((sum, x, k) => sum + POP[x & map.bits[k]], 0);
   const live = [
     ...f.tray.map((p, i) => p && !p.hid && { i, p, after: held.indexOf(i) + 1 }),
-    ...kept.map((p, k) => kept.findIndex((q) => q.s === p.s) === k && { i: G.KEPT + k, p, after: 0, extra: true }),
-  ].filter(Boolean).map((one, bit) => ({ ...one, bit: 1 << bit, forms: (maySpin(one.i) && !one.p.tied && !one.p.held ? G.turnsOf(one.p.s) : [one.p.s]).map((id, turns) => ({ ...FORM[id], turns, big: G.hammer(run, id) })) }));
+    ...kept.map((p, k) => kept.findIndex((q) => q.s === p.s && q.c === p.c) === k && { i: G.KEPT + k, p, after: 0, extra: true }),
+  ].filter(Boolean).map((one, bit) => ({ ...one, may: G.lies(run, one.p, one.i), rolls: one.extra && one.p.pocket && !f.rolled && G.has(run, 'marbles'), bit: 1 << bit, forms: (maySpin(one.i) && !one.p.tied && !one.p.held ? G.turnsOf(one.p.s) : [one.p.s]).map((id, turns) => ({ ...FORM[id], turns, big: G.hammer(run, id) })) }));
+  // What a block could do out of a pocket, with the crowns for that: roll away with all of its color, or land where it fills a line.
+  const waits4 = (id) => G.has(run, id) && !kept.some((p) => p.pocket);
+  const hopes = live.map(({ p, extra }) => {
+    if (extra) return 0;
+    let hope = 0;
+    if (waits4('marbles')) {
+      const seen = new Set();
+      let most = 0;
+      for (const i of map.cells) if (f.board[i] && !f.board[i].k && !f.board[i].g && f.board[i].c === p.c && !seen.has(i)) { const list = [i]; seen.add(i); for (const j of list) for (const q of map.beside[j]) if (!seen.has(q) && f.board[q] && !f.board[q].k && !f.board[q].g && f.board[q].c === p.c) { seen.add(q); list.push(q); } most = Math.max(most, list.length); }
+      if (most > 1) hope += (9 * G.N.marble * (most + SHAPES[p.s].size) * G.timesOf(run, Math.max(1, f.combo))) / unit + 0.5 * most;
+    }
+    if (waits4('slingshot')) {
+      const form = FORM[p.s];
+      let most = 0;
+      for (let r = 0; r + form.h <= high; r++) for (let c = 0; c + form.w <= wide; c++) { const nb = b.slice(); const ns = s.slice(); for (let k = 0; k < form.h; k++) { nb[r + k] |= form.rows[k] << c; ns[r + k] &= ~(form.rows[k] << c); } const [rows, cols] = linesOf(nb, ns, still); most = Math.max(most, POP[rows & 255] + POP[rows >> 8] + POP[cols]); }
+      if (most) hope += 4 + (9 * guess(run, { combo: f.combo, dry: 0, got: 0 }, (1 << most) - 1, 0, 0, FORM.dot, false, 30, 0)) / unit;
+    }
+    return hope * 0.8 * minds;
+  });
   /** Puts a block in a pocket: the board stays as it is, and the tray is done sooner. */
   const away = (node, { i, p, bit }, depth) => {
-    const cost = 3 + 0.9 * SHAPES[p.s].size;
+    const cost = 3 + 0.9 * SHAPES[p.s].size - hopes[31 - Math.clz32(bit)];
     const lost = !depth && node.want >= 0 && i !== node.want ? node.lost : 0;
     return { ...node, left: node.left - 1, room: node.room - 1, used: node.used | bit, want: i === node.want ? -1 : node.want, lost, owe: node.owe + cost, first: node.first || { slot: i, stash: true }, v: health(node.b, node.s, tidy, t) + (9 * Math.min(node.got, f.left + unit * 2)) / unit + t.combo * Math.min(6 + 4 * wise, node.combo) + lost - node.owe - cost + (rand() - 0.5) * slip };
   };
-  const step = (node, { i, p, forms, bit, extra }, depth) => {
+  const step = (node, { i, p, forms, bit, extra, may, rolls }, depth) => {
     const out = [];
     const last = !extra && node.left <= 1;
     const owe = node.owe + (extra ? hold : 0);
     for (const form of forms) {
       const see = form.big ? node.b.map((x, r) => x & ~node.s[r]) : node.b;
+      // What it may lie on besides: anything at all, out of a slingshot, or two squares of its own color.
+      const shoots = may.any && !node.shot;
+      const soft = shoots ? node.b.map((_, r) => map.bits[r] & ~people[r]) : hues && hues[p.c] ? hues[p.c].map((x, r) => x & ~node.s[r]) : null;
+      const under = soft && see.map((x, r) => x & ~soft[r]);
       for (let r = 0; r + form.h <= high; r++) {
         for (let c = 0; c + form.w <= wide; c++) {
-          if (!can(see, form, r, c)) continue;
+          let over = 0;
+          if (drops && !(shoots && !can(node.b, form, r, c)) && !propped(node.b, form, r, c)) continue;
+          if (!can(see, form, r, c)) {
+            if (!soft || !can(under, form, r, c)) continue;
+            for (let k = 0; k < form.h; k++) over += POP[(form.rows[k] << c) & node.b[r + k] & ~node.s[r + k]];
+            if (!shoots && over > G.N.jelly) continue;
+          }
           if (sees < 1 && out.length && rand() > sees) continue;
           const nb = node.b.slice();
           const ns = node.s.slice();
@@ -321,11 +407,16 @@ export function plan(run, how, rand) {
           const nh = node.h ? node.h.slice() : null;
           const ng = node.g ? node.g.slice() : null;
           let [rows, cols] = linesOf(nb, ns, still);
-          let { combo, lamps: lit, got, dry, armed, hot: heat, cone, open, want, again, ripe } = node;
+          let { combo, lamps: lit, got, dry, armed, hot: heat, cone, open, want, again, ripe, gilt, shot } = node;
+          let tips = 0;
+          if (tipsy && depth && (rows || cols)) { const had = POP[rows & 255] + POP[rows >> 8] + POP[cols]; [rows, cols] = tipped(nb, ns, rows, cols, still); tips = POP[rows & 255] + POP[rows >> 8] + POP[cols] - had; }
+          const tells = fills(rows, cols, gilt);
           const n = POP[rows & 255] + POP[rows >> 8] + POP[cols];
+          const grows = G.timesOf(run, Math.max(1, combo));
+          if (shoots && over) { shot = true; got += G.N.shot * over * grows; } else if (over) got += G.N.melt * over * grows;
           const times = mine ? thief(rows, cols, nb) : 1; // a line with a block of his in it pays double
           let x = null;
-          if (n && !depth) {
+          if ((n || rolls) && !depth) {
             // The very next move: a player sees what it would do, and so does the bot
             const list = extra ? kept : f.tray;
             const at = extra ? i - G.KEPT : i;
@@ -340,7 +431,7 @@ export function plan(run, how, rand) {
           if (wait) {
             look = [nb.slice(), ns.slice()];
             clear(...look, nh && nh.slice(), ng && ng.slice(), rows, cols, gong);
-            soon = 1.15 * guess(run, node, rows, cols, 0, form, last, count(nb), count(look[0]), times);
+            soon = (tells || 0.3) * 1.15 * guess(run, node, rows, cols, 0, form, last, count(nb), count(look[0]), times);
             ripe = wait;
             dry++;
           } else if (n) {
@@ -351,9 +442,10 @@ export function plan(run, how, rand) {
               for (let k = 0; k < high; k++) { nb[k] &= ~gone[k]; ns[k] &= ~gone[k]; }
               if (nh) for (const k of x.cracks) nh[k >> 3] &= ~(1 << (k & 7));
               if (ng) for (const k of x.freed) ng[k >> 3] &= ~(1 << (k & 7));
-              got += x.gain + x.stones + x.coins * unit / 4;
+              got += x.gain + x.stones - (over ? (shoots ? G.N.shot : G.N.melt) * over * grows : 0) + x.coins * unit / 4;
             } else {
               const full = count(nb);
+              const rocks = hard ? ns.reduce((sum, row, k) => sum + POP[row & (rows >> k & 1 ? 255 : cols)], 0) : 0;
               for (let q = (heat % G.N.erupt === G.N.erupt - 1 ? 2 : 0) + (endless && G.steps(run, combo) ? 1 : 0); q; q--) {
                 let best = 0; let way = 0; let at = 0;
                 for (let k = 0; k < Math.max(high, wide); k++) {
@@ -363,9 +455,28 @@ export function plan(run, how, rand) {
                 if (best) { if (way) cols |= 1 << at; else rows |= 1 << at; }
               }
               clear(nb, ns, nh, ng, rows, cols, gong);
-              got += guess(run, node, rows, cols, cone % G.N.scoop === G.N.scoop - 1 ? 1 : 0, form, last, full, count(nb), times);
+              if (hard) got += G.N.wreck * grows * rocks;
+              if (tips) got += tells * G.N.tip * grows * tips;
+              got += tells * guess(run, node, rows, cols, cone % G.N.scoop === G.N.scoop - 1 ? 1 : 0, form, last, full, count(nb), times);
             }
             combo++; lit = lamps; dry = 0; armed = false; heat++; cone++; again++;
+            if (tells && gilt) gilt = [gilt[0] & ~rows, gilt[1] & ~cols];
+            // What was above a row comes down, and that can fill another one.
+            for (let k = 0, gone = x ? mask(x.rows) : rows; gone && (drops || caves) && k < G.N.falls; k++) {
+              const were = caves && !drops ? nb.slice() : null;
+              fallen(gone, nb, ns, nh, ng);
+              if (were) got += G.N.slip * grows * nb.reduce((sum, row, k) => sum + POP[row & ~were[k] & map.bits[k]], 0);
+              const [r2, c2] = linesOf(nb, ns, still);
+              if (!r2 && !c2) break;
+              const full = count(nb);
+              clear(nb, ns, nh, ng, r2, c2, gong);
+              got += fills(r2, c2, gilt) * guess(run, { ...node, combo }, r2, c2, 0, form, last, full, count(nb));
+              combo++;
+              gone = r2;
+            }
+          } else if (x?.bombed.length) { // his marbles roll without a line
+            for (const k of x.bombed) drop(nb, k);
+            got += x.stones - (over ? (shoots ? G.N.shot : G.N.melt) * over * grows : 0);
           } else { dry++; if (combo && (brim > 64 || count(nb) < brim) && !(red && node.lamp === 'red') && --lit <= 0) { if (endless) lit = lamps; else { combo = glue ? combo >> 1 : 0; if (combo) lit = lamps; } } }
           // The King and his guards: who is still there takes a step, and may fill a line with it.
           let { men } = node;
@@ -382,6 +493,13 @@ export function plan(run, how, rand) {
             if (!men.length) joy += prize; // the last one: he is knocked out
             joy -= (f.marks ? 1 : 0.4) * t.stone * men.reduce((sum, m) => sum + (m.big ? 3 : 1), 0); // the next ones come, and these are stones
           }
+          if (belts) {
+            const go = wait ? belts.filter(({ n }) => !(rows >> n & 1) && !map.rows[n].some((i) => cols >> (i & 7) & 1)) : belts;
+            rolled(go, nb, ns, nh, ng, ...(look || []));
+            const [r2, c2] = wait ? [0, 0] : linesOf(nb, ns, still);
+            if (r2 || c2) { const full = count(nb); clear(nb, ns, nh, ng, r2, c2, gong); got += guess(run, { ...node, combo }, r2, c2, 0, form, last, full, count(nb)); combo++; lit = lamps; }
+          }
+          if (gilt) joy += 3 * minds * worth * along(nb, ns, ...gilt);
           let now = null;
           if (tricky) {
             now = tricks({ ...node, got, ends: node.left - (extra ? 0 : 1) <= 0 }, look ? look[0] : nb, look ? look[1] : ns, n, x, !!wait, p);
@@ -407,14 +525,14 @@ export function plan(run, how, rand) {
           if (want >= 0) { if (!depth && i !== want) for (let k = 0; k < high; k++) met -= 1.6 * POP[thrown[k] & ~nb[k]]; want = -1; }
           const v = health(...(look || [nb, ns]), tidy, t) + (9 * Math.min(got + soon, f.left + unit * 2)) / unit + likes * t.mark * met + joy + turn + node.lost + t.combo * Math.min(6 + 4 * wise, combo + (soon ? 1 : 0)) - owe + (rand() - 0.5) * slip;
           const lost = !depth && node.want >= 0 && i !== node.want ? -3 : node.lost;
-          out.push({ ...(now ? { ko: now.at.ko, fun: now.at.fun, lamp: now.at.lamp, lit: now.at.lit, guest: now.at.guest, hearts: now.at.hearts } : TAME), b: nb, s: ns, h: nh, g: ng, men, combo, lamps: lit, got, dry, armed, hot: heat, cone, open, want, lost, again, ripe, owe, room: node.room, left: node.left - (extra ? 0 : 1), used: node.used | bit, first: node.first || { slot: i, r, c, turns: form.turns, pops: got > 0 }, v });
+          out.push({ ...(now ? { ko: now.at.ko, fun: now.at.fun, lamp: now.at.lamp, lit: now.at.lit, guest: now.at.guest, hearts: now.at.hearts } : TAME), b: nb, s: ns, h: nh, g: ng, gilt, shot, men, combo, lamps: lit, got, dry, armed, hot: heat, cone, open, want, lost, again, ripe, owe, room: node.room, left: node.left - (extra ? 0 : 1), used: node.used | bit, first: node.first || { slot: i, r, c, turns: form.turns, pops: got > 0 }, v });
         }
       }
     }
     return out;
   };
   const h0 = f.board.some((cell) => cell?.hp > 1) ? bitsOf(f.board.flatMap((cell, i) => (cell?.hp > 1 ? [i] : []))) : null;
-  let nodes = [{ ko: false, fun: 0, lamp: f.lamp?.on, lit: f.lamp?.n || 0, guest: f.guest && { ...f.guest, ate: f.guest.ate.length }, hearts: broken.length ? broken : null, b, s, h: h0, g: gum.length ? bitsOf(gum) : null, men: G.menOf(f.board), combo: f.combo, lamps: f.lamps, got: 0, dry: f.dry, armed: f.armed, hot, cone: run.crowns.find((me) => me.id === 'scoops')?.n, again: f.again || 0, open: false, want: wanted, lost: 0, used: 0, first: null, ripe: f.ripe || 0, owe: 0, room: G.pocketRoom(run), left: f.need }];
+  let nodes = [{ ko: false, fun: 0, lamp: f.lamp?.on, lit: f.lamp?.n || 0, guest: f.guest && { ...f.guest, ate: f.guest.ate.length }, hearts: broken.length ? broken : null, b, s, h: h0, g: gum.length ? bitsOf(gum) : null, gilt: shiny, shot: !!f.shot, men: G.menOf(f.board), combo: f.combo, lamps: f.lamps, got: 0, dry: f.dry, armed: f.armed, hot, cone: run.crowns.find((me) => me.id === 'scoops')?.n, again: f.again || 0, open: false, want: wanted, lost: 0, used: 0, first: null, ripe: f.ripe || 0, owe: 0, room: G.pocketRoom(run), left: f.need }];
   let best = null;
   let end = null; // the best way to finish the tray
   const goes = Math.min(f.need, f.tray.filter((p) => p && !p.hid).length);
@@ -581,10 +699,12 @@ const WORTH = [22, 33, 48, 80];
 /** How much a player wants a crown: its rarity, and more when it goes with what they have. A hasty one just points. */
 export function want(run, how, rand, id) {
   if (how === 'hasty') return rand() * 60 + 10 * G.CROWNS[id].rar;
-  const { build, rar } = G.CROWNS[id];
-  const mates = run.crowns.filter((me) => G.CROWNS[me.id].build === build && me.id !== id && build !== 'wild').length;
   const late = run.fights.length - run.n <= 3 && ['egg', 'tipjar', 'tophat', 'lootbag'].includes(id) ? -30 : 0;
-  return WORTH[rar] + 7 * mates + late + rand() * (how === 'casual' ? 14 : 5);
+  const n = {};
+  for (const me of run.crowns) if (me.id !== id) for (const b of G.homesOf(me.id)) if (b !== 'wild') n[b] = (n[b] || 0) + 1;
+  // More of a build is better up to three, and a second build is worth having: with two crowns its trick starts too.
+  const goes = (build) => (build === 'wild' ? 0 : 7 * Math.min(2, n[build] || 0) + ((n[build] || 0) < 2 && Object.entries(n).some(([b, x]) => b !== build && x) ? 9 : 0));
+  return WORTH[G.CROWNS[id].rar] + G.homesOf(id).reduce((sum, build) => sum + goes(build), 0) + late + rand() * (how === 'casual' ? 14 : 5);
 }
 const best = (list, score) => list.reduce((b, x) => { const v = score(x); return !b || v > b.v ? { x, v } : b; }, null);
 const worst = (run, how, rand) => best(run.crowns.map((me, k) => ({ id: me.id, k })), ({ id }) => -want(run, how, rand, id));

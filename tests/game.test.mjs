@@ -130,7 +130,7 @@ await test('a beaten boss opens its crown, which is the first one in the shop', 
 
 await test('a won run goes on for as long as it lasts, each stage harder than the one before', () => {
   const run = G.newRun({ seed: 'on', map: 'tower', token: 1 }); let was = 0;
-  for (let stage = 4; stage <= 9; stage++) { run.n = run.fights.length - 1; G.start(run); run.fight.phase = 'won'; assert.equal(G.goOn(run), true); const more = run.fights.slice(-3); assert.deepEqual(more.map((f) => f.at), [1, 2, 3].map((k) => `${stage}-${k}`)); run.n = run.fights.length - 3; G.start(run); const [size] = G.sizesOf(run); assert.ok(size > was); was = size; const { does, every } = G.phaseOf(run); assert.ok(every >= 1 && does.length > 5 && !/undefined|NaN/.test(does), does); assert.equal(G.goOn(run), false, 'not in the middle'); }
+  for (let stage = 4; stage <= 9; stage++) { run.n = run.fights.length - 1; G.start(run); run.fight.phase = 'won'; assert.equal(G.goOn(run), true); const more = run.fights.slice(-3); assert.deepEqual(more.map((f) => f.at), [1, 2, 3].map((k) => `${stage}-${k}`)); run.n = run.fights.length - 3; G.start(run); const size = G.sizesOf(run)[0] / (G.FIGHTS[run.fights[run.n].id].tune || 1); assert.ok(size > was); was = size; const { does, every } = G.phaseOf(run); assert.ok(every >= 1 && does.length > 5 && !/undefined|NaN/.test(does), does); assert.equal(G.goOn(run), false, 'not in the middle'); }
   assert.equal(run.fights[17].id, 'rivet', 'the champion of the map ends every third stage');
 });
 
