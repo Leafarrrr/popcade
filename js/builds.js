@@ -17,6 +17,8 @@ export const nudge = (play, build) => { const node = $(`.bset.${build}`, play.no
 const across = (piece) => (piece.bonus ? 1.4 : Math.max(3, SHAPES[piece.s].w, SHAPES[piece.s].h));
 const inside = (node) => node.clientWidth * 0.8;
 const BONUS = { s: 'dot', c: 1, bonus: 1 };
+/** Will a crown do something with the next block that comes out of a pocket? Each of them does that once a tray. */
+const loaded = (run) => (G.has(run, 'slingshot') && !run.fight.shot) || (G.has(run, 'marbles') && !run.fight.rolled);
 /** Shows them as the screen has them now. A block that is in the player's hand, or on its way back, is left out. */
 export function paintSide(play) {
   const { node: { side, low }, run, view: { kept, combo } } = play;
@@ -49,6 +51,7 @@ export function paintSide(play) {
       if (piece) node.prepend(blockCanvas(piece, inside(node), across(piece)));
     }
     if (piece) $('canvas', node).classList.toggle('dim', !play.goes(piece, G.KEPT + k));
+    node.classList.toggle('loaded', !!piece?.pocket && loaded(run)); // a crown does something with it
   }
   if (!pile) return;
   const left = gifts.length - (gifts.includes(away) ? 1 : 0);
@@ -188,7 +191,7 @@ export function blast(play, from, blown, had, wait, { word = true } = {}) {
     play.start('pop', i, 260, { cell, wait: ms });
     fx.cubes(...play.spot(i), css, cell ? (cell.s || cell.c) : 3, 4, 1.25, ms + 40);
   }
-  if (!word || !bombs.length) return;
+  if (!word || play.shot || !bombs.length) return; // what came out of a Slingshot has a word already
   const [x, y] = play.spot(bombs[0]);
   const size = Math.min(38, innerWidth / 10);
   const [left, top] = play.fromBoard(0, 0);

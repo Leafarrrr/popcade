@@ -23,6 +23,20 @@ const TWIST = {
   jumbo: 'A big board and room for <b>6 crowns</b>, but only 2 hearts!',
   jackpot: 'Pop <b>3 lines at once</b> on this board and win 7 coins!',
 };
+/** What a level with a rule of its own is about. */
+const LEVELS = {
+  golden: 'Only <b>golden</b> lines fill the bar here. Others still pop, but they pay nothing!',
+  belts: 'The rows with arrows <b>move along</b> after every block. Plan one step ahead!',
+  dropzone: 'Blocks <b>fall</b> when you let go. And when a row pops, all above it comes down!',
+  huge: 'Only <b>big blocks</b> here, but just <b>2 to a tray</b>. Keep some room!',
+};
+/** What a crown of two builds lets a block do, the first time it can. */
+function* duos({ run, fight: f }) {
+  const pocket = f.kept?.some((p) => p.pocket);
+  if (pocket && G.has(run, 'slingshot') && !f.shot) yield ['duo-slingshot', 'Your pocket is loaded! Drag its block <b>onto anything</b> to smash it.'];
+  if (pocket && G.has(run, 'marbles') && !f.rolled) yield ['duo-marbles', 'Drop the block from your pocket next to <b>squares of its color</b>: all of them pop!'];
+  if (G.has(run, 'jellymold')) yield ['duo-jelly', `Blocks can lie on ${G.N.jelly} squares of <b>their own color</b> now. Try it!`];
+}
 /** What happens to the whole board. */
 const MOVE = {
   quarter: 'The whole board turns after this tray!',
@@ -55,6 +69,7 @@ function* pressing(play) {
   const { fight: f, view: v, actor: foe, map } = play;
   const [he, heIs, wants] = HE[foe.id] || ['He', 'He is', 'wants'];
   if (play.hurt) yield ['heart', `That cost <b>a heart</b>! ${play.hurt.stones ? 'But all stones are gone, and here' : 'Here'} are ${plural(f.tray.filter(Boolean).length, 'small block')}.`];
+  if (LEVELS[play.foe.id]) yield [`level-${play.foe.id}`, LEVELS[play.foe.id]];
   yield* tricks(play);
   if (v.marks) {
     const own = [...(v.moves || []).filter((m) => !m.off).map((m) => m.k), ...v.marks.map((m) => m.way)].filter((way) => D.HINTS[way]);
@@ -110,6 +125,7 @@ function* restful(play) {
   if (run.boosters.length) yield ['booster', 'The round pictures are <b>boosters</b>. Tap one to see what it does!'];
   if (v.swaps > 0 && !v.binned && f.no > 2) yield ['swap', 'Don’t like a block? Tap <b>Swap</b>, then the block!'];
   if (v.combo > 1) yield ['combo', `Pop again within ${G.lampsOf(run)} blocks: every pop in a row pays more.`];
+  yield* duos(play);
   if (G.has(run, 'spinner')) yield ['spinner', 'Tap a block to turn it. One block of each tray can turn.'];
   if (f.no > 3) yield ['ask', 'Tap the hearts, a bar or a face to see what it is about.'];
 }
@@ -179,6 +195,7 @@ const ABOUT = {
     const { foe, view: v, run, guest } = play;
     if (guest === '') return null; // nobody is there
     const { does } = G.phaseOf(run, v.bar);
+    if (LEVELS[foe.id]) return [foe.name, LEVELS[foe.id], 'A few stones land as well. You see where one tray before: put a block there, and it can’t land!'];
     if (!foe.boss) return [foe.name, `${does}. One tray before, you see where: put a block there, and it can’t land!`, ''];
     const who = G.FIGHTS[guest] || (v.who ? play.actor : foe);
     return [who.name, `${who.text}${who.knock ? ` ${words(who.knock)}` : ''}`, `Bar ${v.bar + 1} of ${foe.phases.length}: ${guest ? D.doesOf(play) : does}`];

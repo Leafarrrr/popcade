@@ -115,6 +115,8 @@ img.art { display: block; object-fit: contain; -webkit-user-select: none; user-s
 .tile.t2 { --rim: #ffe23d; }
 /* A Monument glows */
 .tile.t3 { --rim: #ff9cf2; filter: drop-shadow(0 0 5px rgba(255, 120, 235, .75)); }
+/* A duo crown has the colors of both its builds */
+.tile.twotone { background: linear-gradient(rgba(255, 255, 255, .34), rgba(255, 255, 255, 0) 55%, rgba(20, 24, 74, .18)), linear-gradient(118deg, var(--a) 49.7%, var(--b) 50.3%); }
 /* A crown with no painted picture yet: a gold crown over its initials */
 /* A Genie Lamp brought this booster back once: next time it goes for good */
 .tile.worn::after { content: ""; position: absolute; right: -2px; top: -2px; width: 13px; height: 13px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #fff6b0, #ffc41c 60%); box-shadow: 0 0 0 2px var(--ink); }
@@ -403,6 +405,8 @@ p.big { font-size: 17.5px; text-align: center; text-wrap: balance; }
 /* A crown's builds as little tags in their colors */
 .builds { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; margin: 1px 0 5px; }
 .bt { display: inline-block; padding: 3px 8px 4px; border-radius: 7px; background: linear-gradient(var(--a), var(--b)); color: #fff; font: 400 12px/1 var(--display); font-style: normal; letter-spacing: .02em; -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; box-shadow: 0 0 0 2px var(--ink); white-space: nowrap; }
+.bt.twotone { background: linear-gradient(rgba(255, 255, 255, .28), rgba(255, 255, 255, 0) 50%, rgba(20, 24, 74, .2)), linear-gradient(105deg, var(--a) 49.5%, var(--b) 50.5%); }
+.bt u { margin: 0 .12em; text-decoration: none; }
 .bt.wild { background: linear-gradient(90deg, #ff8a9e, #ffc35a, #8ff0a0, #8fd8ff, #c79bff); }
 /* A crown's rarity, as a tag like its builds' */
 .bt.rar.t0 { --a: #ffab80; --b: #e05c2a; }

@@ -193,6 +193,19 @@ export const padlock = () => { const g = key('l'); return svg('0 0 44 52', `<def
 /** A faceted star with its shadow, painted. `kind`: silver or gold. */
 export const bigStar = (kind) => `<img class="bigstar ${kind}" src="img/icons/star${kind}.webp" alt="" draggable="false">`;
 
+/** What the levels with a rule of their own look like on a card: a golden line, a belt, a block that falls, and a big one. */
+const floor = `<rect x="5" y="7" width="54" height="51" rx="10" fill="#26329a" stroke="${K}" stroke-width="5"/>`;
+const holes = (rows) => rows.flatMap((y) => [10.5, 25.5, 40.5].map((x) => `<rect x="${x}" y="${y}" width="13" height="12" rx="3.4" fill="#3b4bc4"/>`)).join('');
+const arrow = (x, y, d) => shape(`M${x} ${y - 7}l${9 * d} 7l${-9 * d} 7z`, '#7fd8ff', 4);
+const LEVEL_ART = {
+  golden: `${floor}${holes([12, 42])}<rect x="1.5" y="24" width="61" height="17" rx="6" fill="url(#GOLD)" stroke="${K}" stroke-width="5"/>${stroke('M8 28h34', '#fff', 2.6, 'opacity=".85"')}<path d="${starPath(32, 33, 13.5)}" fill="#fff3a0" stroke="${K}" stroke-width="4" stroke-linejoin="round"/>`,
+  belts: `${floor}${holes([12, 42])}<rect x="3" y="24.5" width="58" height="16" fill="#59b6ff" stroke="${K}" stroke-width="4.5"/>${stroke('M11 27.5l5 5l-5 5M42 27.5l5 5l-5 5', '#e8f7ff', 3.4)}${mini(21, 24, 17, SET.r)}${arrow(59, 32.5, 1)}${arrow(-4, 32.5, 1)}`,
+  dropzone: `${floor}${holes([12])}${mini(9, 41, 14.5, SET.g)}${mini(24.5, 41, 14.5, SET.b)}${stroke('M17 11v7M47 11v7', '#9fc4ff', 3.4, 'opacity=".7"')}${mini(24.5, 1, 15, SET.r)}${mini(24.5, 15.5, 15, SET.r)}${stroke('M24.5 32.5l7.5 7l7.5-7', K, 8)}${stroke('M24.5 32.5l7.5 7l7.5-7', '#fff', 4)}`,
+  huge: `<rect x="4" y="4" width="56" height="56" rx="10" fill="${K}"/>${[0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => mini(6.5 + c * 17.2, 6.5 + r * 17.2, 16.6, SET.p))).join('')}`,
+};
+/** The picture of a level: a star, or what its own rule is about. */
+export const levelPic = (id, kind) => { if (!LEVEL_ART[id]) return bigStar(kind); const g = key('v'); return svg('-1 0 66 64', `<defs>${gold(g)}</defs>${LEVEL_ART[id].replaceAll('url(#GOLD)', `url(#${g})`)}`, `bigstar ${id}`); };
+
 // ---------------------------------------------------------------- maps
 
 const DOUGH = '#f2b765';

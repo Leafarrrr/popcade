@@ -1,10 +1,10 @@
 // Cards to pick from: the crown a run starts with, the Monument a boss leaves behind, and what is in a pack: patterns,
 // boosters, crowns or chaos boosters. Also the show of a pattern that goes up a level.
 import { PAINT, patternCanvas } from './art.js';
-import { BUILDS, CROWNS, RARITY, stateOf } from './crowns.js';
+import { BUILDS, CROWNS, RARITY, buildsOf, homesOf, stateOf } from './crowns.js';
 import { calm } from './fx.js';
 import { BOOSTER, CHAOS_IDS, PATTERN } from './goods.js';
-import { COIN, PACK_TINT, boosterArt, boosterTag, brings, buildTag, chip, nameTag, packArt, plain, tag, tagsOf, words } from './look.js';
+import { COIN, PACK_TINT, boosterArt, boosterTag, brings, chip, homeTag, nameTag, packArt, plain, tag, tagsOf, words } from './look.js';
 import * as M from './market.js';
 import { SET, SETS, manyOf } from './sets.js';
 import { FIGHTS } from './bosses.js';
@@ -27,10 +27,13 @@ function wordsFor(run) {
   }
   return [`Pick ${['', 'one', 'two', 'three'][left]}${took ? ' more' : ''}!`, 'Tap a card to see what it does'];
 }
-/** The ribbon on the prize that is there for the player's build. A Monument that makes its trick as good as it gets finishes it. */
+/** The ribbon on the prize that is there for the player's build, on the one for the build that goes with it, and on a duo. A Monument that makes a trick as good as it gets finishes it. */
 function ribbon(run, id) {
-  const { build, rar } = CROWNS[id];
-  if (run.gift.why !== 'boss' || build !== M.mainOf(run)) return '';
+  const { build, duo, rar } = CROWNS[id];
+  if (run.gift.why !== 'boss') return '';
+  if (duo) return '<i class="rib forboth">Duo crown!</i>';
+  if (build === buildsOf(run)[1]?.[0]) return '<i class="rib formate">Good partner</i>';
+  if (build !== M.mainOf(run)) return '';
   return `<i class="rib">${rar === 3 && manyOf(run, build) + 1 >= SET.top ? `Finishes ${BUILDS[build].name}` : 'For your build'}</i>`;
 }
 /** What a pattern pays on top of its lines, on this level. */
@@ -198,7 +201,7 @@ export class Cards {
   card(run, kind, id, k) {
     const face = (cls, art, name, small, says, more = '') => `<button class="pick ${cls}" data-do="pick" data-arg="${k}" aria-label="${name}. ${says}"><span class="flip"><span class="front"><span class="art">${art}</span>${nameTag(name)}${small}</span><span class="rear">${MYSTERY}</span></span>${more}</button>`;
     if (kind === 'patterns') return face('c-pattern', '<span class="prize wide"></span>', PATTERN[id].name, `<small>Level ${run.patterns[id]} to ${run.patterns[id] + 1}</small>`, plain(patternText(id)));
-    if (kind === 'tiles') { const { name, build, rar, text } = CROWNS[id]; return face(`t${rar}`, `<span class="prize">${chip(id)}</span>`, name, buildTag(build), `${RARITY[rar].name}, ${BUILDS[build].name}. ${plain(text())}`, ribbon(run, id)); }
+    if (kind === 'tiles') { const { name, rar, text } = CROWNS[id]; return face(`t${rar}`, `<span class="prize">${chip(id)}</span>`, name, homeTag(id), `${RARITY[rar].name}, ${homesOf(id).map((b) => BUILDS[b].name).join(' and ')}. ${plain(text())}`, ribbon(run, id)); }
     const chaos = CHAOS_IDS.has(id);
     return face(chaos ? 'c-chaos' : 'c-booster', `<span class="prize badge-art"><span class="tile round">${boosterArt(id)}</span></span>`, BOOSTER[id].name, '<small>One use</small>', plain(BOOSTER[id].text));
   }

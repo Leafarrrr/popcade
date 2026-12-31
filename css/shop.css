@@ -80,6 +80,8 @@ img.sticker { object-fit: contain; -webkit-user-select: none; user-select: none;
 @keyframes glimmer { from { opacity: .25; } to { opacity: 1; } }
 .card .art { flex: 1; min-height: 0; width: 100%; padding: 0 3px 4px; }
 .card b { flex: none; align-self: stretch; display: grid; place-items: center; min-height: 31px; margin: 0 -3px; padding: 7px 4px 7px; border-radius: 50% 50% 0 0 / 9px 9px 0 0; background: linear-gradient(#d1a5a0, #c0918c), linear-gradient(var(--b), var(--b)); background-blend-mode: multiply, normal; box-shadow: inset 0 2.5px 0 rgba(255, 255, 255, .3); font-size: 16px; line-height: .95; text-align: center; -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; }
+.card.twotone .face { background: radial-gradient(circle at 50% 38%, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0) 52%), linear-gradient(rgba(255, 255, 255, .2), rgba(255, 255, 255, 0) 50%, rgba(20, 24, 74, .16)), linear-gradient(112deg, var(--a) 49.8%, var(--b) 50.2%); }
+.card.twotone .bt { max-width: calc(100% + 2px); padding-inline: 5px; font-size: clamp(9.5px, 2.85vw, 11px); letter-spacing: 0; -webkit-text-stroke-width: 2.6px; }
 .card.t0 { background: linear-gradient(#fffdf6, #ffeed6); }
 .card.t1 { background: linear-gradient(135deg, #b8ffe8, #2fdcae 45%, #c9fff0 60%, #1fc79b); }
 .card.t2 { background: linear-gradient(135deg, #fff6b0, #ffc41c 42%, #fffbd6 56%, #ff9c08); }
@@ -87,6 +89,11 @@ img.sticker { object-fit: contain; -webkit-user-select: none; user-select: none;
 .card .what { position: absolute; top: 5px; left: 50%; z-index: 2; transform: translateX(-50%); padding: 3px 7px 4px; border-radius: 7px; background: var(--ink); color: #fff; font: 400 10px/1 var(--display); letter-spacing: .04em; white-space: nowrap; box-shadow: 0 0 0 2px rgba(255, 255, 255, .85); }
 .card .what.bt { max-width: calc(100% - 8px); overflow: hidden; text-overflow: ellipsis; padding: 3px 7px 4px; background: linear-gradient(var(--a), var(--b)); font-size: 11px; box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px rgba(255, 255, 255, .85); }
 .card .what.bt.wild { background: linear-gradient(90deg, #ff8a9e, #ffc35a, #8ff0a0, #8fd8ff, #c79bff); }
+/* Three cards or four, and a prize: a duo has a line for each of its builds, and the ribbons are small */
+:is(.row[data-n="3"] .card, .row[data-n="4"] .card, .fan:not(.many) .front) .bt.twotone { display: inline-flex; flex-direction: column; align-items: center; gap: 1px; max-width: 100%; padding: 2px 4px 3px; background: linear-gradient(rgba(255, 255, 255, .3), rgba(255, 255, 255, 0) 45%), linear-gradient(var(--a) 49.5%, var(--b) 50.5%); font-size: 9.5px; letter-spacing: 0; -webkit-text-stroke-width: 2.4px; }
+:is(.row[data-n="3"] .card, .row[data-n="4"] .card, .fan:not(.many) .front) .bt.twotone u { display: none; }
+.row[data-n="4"] .card .bt { padding-inline: 4px; font-size: clamp(9px, 2.9vw, 11px); letter-spacing: 0; -webkit-text-stroke-width: 2.4px; }
+.row:is([data-n="3"], [data-n="4"]) .rib { top: -14px; padding: 4px 6px 5px; border-radius: 7px; font-size: clamp(9.5px, 2.8vw, 11px); -webkit-text-stroke-width: 3px; }
 #offers > .item:nth-child(1) .tag { transform: translateX(-50%) rotate(-3deg); }
 #offers > .item:nth-child(2) .tag { transform: translateX(-50%) rotate(2.6deg); }
 #offers > .item:nth-child(3) .tag { transform: translateX(-50%) rotate(-2deg); }
@@ -118,6 +125,11 @@ img.sticker { object-fit: contain; -webkit-user-select: none; user-select: none;
 .deck > * { position: absolute; inset: 0; }
 .deck > .info { top: auto; min-height: 100%; }
 .idle { display: grid; justify-items: center; align-content: center; gap: 11px; }
+.idle .ahead { display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 24px); padding: 5px 16px 6px 9px; text-align: left; font-size: max(13px, calc(15 * var(--u))); text-wrap: balance; }
+.idle .ahead b { display: block; color: #ffe27a; font: 400 max(15px, calc(17.5 * var(--u))) / 1.12 var(--display); letter-spacing: .01em; }
+.idle .ahead .pic { flex: none; width: 40px; height: 38px; }
+.idle .ahead .pic > * { display: block; width: 100%; height: 100%; object-fit: contain; overflow: visible; animation: nod 2.6s ease-in-out infinite; }
+@keyframes nod { 0%, 60%, 100% { rotate: 0deg; } 70% { rotate: -9deg; } 85% { rotate: 7deg; } }
 .idle p { padding: 6px 15px 8px; border-radius: 14px; background: rgba(4, 52, 50, .62); text-align: center; font: 800 max(14px, calc(16.5 * var(--u))) / 1.2 var(--text); }
 .nav { display: flex; align-items: center; gap: calc(14 * var(--u)); }
 .nav .big { width: calc(266 * var(--u)); height: calc(64 * var(--u)); min-height: 52px; padding: 0; gap: calc(16 * var(--u)); border-radius: calc(18 * var(--u)); font-size: max(25px, calc(32 * var(--u))); }
@@ -320,6 +332,9 @@ body[data-arena] #shelf > div { background: rgba(15, 20, 84, .62); }
 small.fits { color: #a9f57a; }
 /* A ribbon on the card that is there for the player's build */
 .rib { position: absolute; z-index: 3; left: 50%; top: -20px; padding: 5px 9px 6px; border-radius: 9px; background: linear-gradient(#ffe765, #ffb81c); box-shadow: 0 0 0 2.5px var(--ink), 0 3px 0 2.5px var(--ink); font: 400 13px/1 var(--display); font-style: normal; color: #fff; text-transform: uppercase; white-space: nowrap; -webkit-text-stroke: 3.5px var(--ink); paint-order: stroke fill; transform: translateX(-50%) rotate(-3deg); pointer-events: none; }
+/* and on the one for a second build that goes with it, and on a duo of both */
+.rib.formate { background: linear-gradient(#9df5ff, #27a8f2); }
+.rib.forboth { background: linear-gradient(100deg, #ff9ad2, #ffb84a 48%, #7ce8a0); }
 /* On a prize it lands once the card has turned over */
 .item .rib { transition: opacity .14s, scale .14s; }
 .item.on .rib { opacity: 0; scale: .8; } /* a card that is tapped comes up to the crowns, and the panel says what it does for the build */
@@ -353,6 +368,9 @@ small.fits { color: #a9f57a; }
 .flip .front .bt { margin-top: 5px; }
 .fan.many .flip .front b { font-size: min(14px, calc((min(104px, 28.5vw) - 12px) * 1.36 / var(--n, 8))); }
 .fan.many .flip .front .bt { margin-top: 3px; padding: 2px 6px 3px; font-size: 10.5px; -webkit-text-stroke-width: 2.5px; }
+.fan:not(.many) .flip .front .bt.twotone { margin-top: 4px; padding-inline: 7px; font-size: 10.5px; }
+.fan.many .flip .front .bt.twotone { padding-inline: 3px; font-size: clamp(8.8px, 2.75vw, 10px); letter-spacing: 0; -webkit-text-stroke-width: 2.3px; }
+.fan.many:has(.rib) { row-gap: 19px; } /* the ribbons of the lower cards stay clear of the upper ones */
 .flip .front .prize.badge-art, .flip .front .prize.wide { display: grid; place-items: center; position: relative; }
 .flip .front .prize.badge-art { width: 78px; height: 78px; }
 .fan.many .flip .front .prize.badge-art { width: 62px; height: 62px; }
@@ -420,6 +438,7 @@ small.fits { color: #a9f57a; }
   .fan .pick { height: 156px; }
   .fan.many .pick { height: 128px; }
   .fan.many { row-gap: 10px; }
+  .fan.many:has(.rib) { row-gap: 18px; }
   #cover:is(.deal, .won, .ready) { gap: 12px; }
   #cover:is(.deal, .won, .ready) .pays { padding: 11px 15px; gap: 4px; }
   #cover:is(.deal, .won, .ready) .pays .total { padding-top: 7px; }
@@ -445,6 +464,7 @@ small.fits { color: #a9f57a; }
   .fan:has(.rib) { margin-top: 17px; }
   .fan.many .pick { height: 116px; }
   .fan.many { row-gap: 8px; }
+  .fan.many:has(.rib) { row-gap: 17px; }
 }
 @media (max-width: 350px) {
   .bt .long { display: none; }

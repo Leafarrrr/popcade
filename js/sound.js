@@ -204,6 +204,8 @@ export const sound = {
   /** Something reaching in. */
   creak() { hiss({ f: 380, to: 900, q: 6, attack: 0.08, decay: 0.3, v: 0.08 }); },
   /** A hand sweeping the board clean. */
+  belt() { hiss({ type: 'lowpass', f: 1100, to: 420, decay: 0.08, v: 0.09 }); tone({ f: 150, to: 118, decay: 0.06, v: 0.07, type: 'triangle' }); },
+  rumble() { hiss({ type: 'lowpass', f: 260, to: 90, attack: 0.06, decay: 0.42, v: 0.4 }); tone({ f: 58, to: 40, glide: 0.3, attack: 0.04, decay: 0.4, v: 0.12, type: 'triangle' }); },
   sweep() { hiss({ f: 500, to: 3800, q: 0.8, attack: 0.12, decay: 0.5, v: 0.22 }); for (let i = 0; i < 6; i++) bloop(700 - i * 60, { wait: 0.15 + i * 0.07, v: 0.07 }); },
 
   // The champions: one sound for each thing they do.
