@@ -85,6 +85,22 @@ await test('a fight that was saved before 3.3 goes on with the new tricks', asyn
     G.look(now); const rand = B.dice(id + bar); for (let n = 0; g.phase === 'play' && n < 600; n++) B.move(now, 'careful', rand); assert.notEqual(g.phase, 'play', `${id} ends`);
   }
 });
+await test('a fight that was saved before 3.7 goes on with the new rules, and what lies there from before does no harm', async () => {
+  const S = await start(); const HAD = { sticky: ['gum', 'one'], slimeball: ['ooze'], speedy: ['one'], thief: ['grab', 'one'], blockhead: ['clump'], bigshot: ['gold', 'one'], frame: ['light', 'one'], leaky: ['drip', 'one'], giant: ['foot', 'one'], taxman: ['bill', 'one'], pooper: ['dust', 'one'], snatcher: ['snatch', 'one'] };
+  const NEW = ['glue', 'slip', 'runner', 'loot', 'vault', 'water', 'stomp', 'tread', 'tax', 'party', 'easy'];
+  for (const [id, ways] of Object.entries(HAD)) for (const bar of [0, 1, 2]) {
+    const run = G.newRun({ seed: `six${id}${bar}`, map: 'classic', token: 2, fights: [id], hearts: 9 }); G.start(run); run.coins = 5; const f = run.fight;
+    Object.assign(f, { bar, left: 99999, frozen: id === 'frame' ? { rows: [0], cols: [7] } : { rows: [], cols: [] }, marks: ways.filter((way) => way !== 'light').map((way, g) => ({ i: 20 + 3 * g, g, way })), moves: id === 'frame' ? [{ k: 'light', rows: [7], cols: [] }] : [], wait: 0 });
+    f.board.fill(null); ['gold', 'bill', 'slime'].forEach((s, k) => { f.board[9 + 2 * k] = { c: -1, k: 'stone', hp: s === 'gold' ? 2 : 1, s, ...(s === 'gold' ? { pay: 1 } : {}) }; });
+    for (const k of NEW) delete f[k];
+    S.saveRun('run', run); const now = S.loadRun('run'); const g = now.fight; const { size, trick } = G.phaseOf(now);
+    assert.ok(NEW.every((k) => k in g), id); assert.deepEqual([g.left, now.coins, g.frozen], [size, 6, { rows: [], cols: [] }], id); assert.deepEqual([!!g.slip, !!g.stomp], [!!trick.slip, !!trick.stomp], id);
+    assert.deepEqual([9, 11, 13].map((i) => g.board[i]), [9, 11, 13].map(() => ({ c: -1, k: 'stone', hp: 1 })), id);
+    if (id === 'speedy') assert.equal(g.marks.length, 1); else assert.deepEqual([g.marks, g.wait], [null, 1], `${id} does something else now`);
+    G.look(now); const rand = B.dice(id + bar); for (let n = 0; g.phase === 'play' && n < 600; n++) B.move(now, 'careful', rand); assert.notEqual(g.phase, 'play', `${id} ends`);
+  }
+  const won = winning(); win(won); won.fight.board[0] = { c: -1, k: 'stone', hp: 1, s: 'bill' }; S.saveRun('run', won); assert.equal(S.loadRun('run').fight.board[0].s, undefined, 'also when the fight is over');
+});
 await test('somebody new hears nothing about new rules', async () => { const S = await start(); assert.deepEqual([S.returned, S.meta.runs, S.meta.returned], ['', 0, undefined]); });
 
 // ---------------------------------------------------------------- achievements

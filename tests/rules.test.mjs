@@ -14,22 +14,24 @@ function test(name, fn) { if (nth++ % parts !== part - 1) return; try { fn(); go
 const all = (ev, t) => ev.filter((e) => e.t === t);
 const one = (ev, t) => { const l = all(ev, t); assert.equal(l.length, 1, `one ${t}, not ${l.length}`); return l[0]; };
 
-/** A fight on a board drawn as text: a number is a color, o a stone, O a hard one. */
-function set(lines, { fight = 'hail', tray = 'dot dot dot', level = 'normal', crowns = '', ...rest } = {}) {
-  const run = G.newRun({ seed: 'test', fights: [fight], level, crowns: crowns ? crowns.split(' ') : [] });
+const THINGS = { o: { k: 'stone', hp: 1 }, O: { k: 'stone', hp: 2 }, S: { k: 'speedy' }, $: { k: 'stone', hp: 3, s: 'safe', w: 99 } };
+/** A fight on a board drawn as text: a number is a color, o a stone, O a hard one, S is Speedy, and $ a safe. */
+function set(lines, { fight = 'hail', tray = 'dot dot dot', level = 'normal', crowns = '', map, ...rest } = {}) {
+  const run = G.newRun({ seed: 'test', fights: [fight], level, crowns: crowns ? crowns.split(' ') : [], ...(map ? { map } : {}) });
   G.start(run);
   const f = run.fight;
-  f.board = lines.flatMap((l) => [...l].map((ch) => (ch === '.' ? null : ch === 'o' ? { c: -1, k: 'stone', hp: 1 } : ch === 'O' ? { c: -1, k: 'stone', hp: 2 } : { c: Number(ch) })));
+  f.board = lines.flatMap((l) => [...l].map((ch) => (ch === '.' ? null : THINGS[ch] ? { c: -1, ...THINGS[ch] } : { c: Number(ch) })));
+  if (f.board.some(G.isSafe)) f.vault = { cells: f.board.flatMap((x, i) => (G.isSafe(x) ? [i] : [])), n: 3 };
   f.tray = tray.split(' ').map((s) => (s === '-' ? null : { s, c: 0 }));
   f.need = Math.min(f.need, f.tray.filter(Boolean).length);
-  f.marks = null;
+  f.marks = f.tax = null;
   f.wait = 9;
   for (const [k, v] of Object.entries(rest)) if (k in f) f[k] = v; else run[k] = v;
   return run;
 }
 const E = '........';
 const size = (id, bar = 0) => G.phaseOf(G.newRun({ seed: 'size', fights: [id] , level: 'normal' }).fights && { ...G.newRun({ seed: 'size', fights: [id] }), fight: { id, bar } }, bar).size;
-const text = (run) => Array.from({ length: 8 }, (_, r) => run.fight.board.slice(r * 8, r * 8 + 8).map((x) => (!x ? '.' : x.k ? (x.hp > 1 ? 'O' : 'o') : x.c)).join(''));
+const text = (run) => Array.from({ length: 8 }, (_, r) => run.fight.board.slice(r * 8, r * 8 + 8).map((x) => (!x ? '.' : G.isSafe(x) ? '$' : x.k === 'speedy' ? 'S' : x.k ? (x.hp > 1 ? 'O' : 'o') : x.c)).join(''));
 
 // ---- lines
 test('a block lies where it is put', () => { const run = set([E, E, E, E, E, E, E, E], { tray: 'q2 dot dot' }); const ev = G.place(run, 0, 2, 3); assert.deepEqual(one(ev, 'place').cells, [19, 20, 27, 28]); assert.equal(all(ev, 'pop').length, 0); assert.equal(run.fight.tray[0], null); });
@@ -277,7 +279,7 @@ test('a full line that has waited long enough pops by itself, and a tap pops it 
 });
 test('a waiting line: attacks on it miss, what moves the board pops it first, and boosters too', () => {
   const make = (more) => { const run = set(TWICE, { crowns: some('bigpop', 2), ...more }); G.place(run, 0, 7, 0); return run; };
-  let run = make({ tray: 'dot dot -', marks: [{ i: 60, g: 0, way: 'gum' }, { i: 50, g: 1, way: 'gum' }], moves: [], fight: 'sticky' }); const l = one(G.place(run, 1, 0, 0), 'land'); assert.deepEqual([l.met.map((m) => m.i), l.came.map((m) => m.i), run.fight.ripe, run.fight.board[60].g], [[60], [50], 1, undefined]);
+  let run = make({ tray: 'dot dot -', marks: [{ i: 60, g: 0, way: 'gum' }, { i: 50, g: 1, way: 'gum' }], moves: [], fight: 'hail' }); const l = one(G.place(run, 1, 0, 0), 'land'); assert.deepEqual([l.met.map((m) => m.i), l.came.map((m) => m.i), run.fight.ripe, run.fight.board[60].g], [[60], [50], 1, undefined]);
   run = make({ tray: 'dot dot -', marks: [], moves: [{ k: 'push', way: 'row', n: 7, by: 1 }], fight: 'stoplight' }); let ev = G.place(run, 1, 0, 0); assert.deepEqual([one(ev, 'pop').rows, run.fight.ripe, text(run)[7]], [[7], 0, E]); assert.ok(ev.findIndex((e) => e.t === 'pop') < ev.findIndex((e) => e.t === 'push'));
   for (const [id, spot] of [['hammer', 0], ['blackhole', 0], ['eraser', 49], ['gravity', null]]) { run = make({ boosters: [id] }); ev = G.use(run, 0, spot); assert.deepEqual(one(ev, 'pop').rows, [7], id); assert.equal(run.fight.ripe, 0); }
   run = make({ boosters: ['wand'] }); assert.deepEqual([one(G.use(run, 0), 'pop').rows, run.fight.ripe], [[6, 7], 0]); // it takes the next one, and both go
@@ -408,25 +410,22 @@ const spot = (r, c) => r * 8 + c;
 const lands = (lines, marks, { moves = [], r = 7, c = 7, ...rest } = {}) => { const run = set(lines, { tray: 'dot - -', marks: marks.map((m, k) => ({ g: k, ...m })), moves, ...rest }); return { run, ev: G.place(run, 0, r, c) }; };
 const B0 = [E, E, E, E, E, E, E, E];
 test('gum sticks to a square, and then a pop takes only the gum', () => {
-  const { run } = lands([E, E, E, E, E, E, E, '.111111.'], [{ i: spot(7, 3), way: 'gum' }], { fight: 'sticky', r: 0, c: 0 }); assert.equal(run.fight.board[spot(7, 3)].g, 1);
+  const { run } = lands([E, E, E, E, E, E, E, '.111111.'], [{ i: spot(7, 3), way: 'gum' }], { fight: 'hail', r: 0, c: 0 }); assert.equal(run.fight.board[spot(7, 3)].g, 1);
   run.fight.tray = [{ s: 'dot', c: 1 }, { s: 'dot', c: 1 }, { s: 'dot', c: 1 }]; run.fight.need = 3; run.fight.marks = null; run.fight.wait = 9; G.place(run, 0, 7, 0); const see = G.preview(run, 1, 7, 7); const p = one(G.place(run, 1, 7, 7), 'pop');
   assert.deepEqual([p.freed, p.gain, see.freed, see.gain], [[spot(7, 3)], 100, [spot(7, 3)], 100]); assert.equal(text(run)[7], '...1....'); assert.equal(run.fight.board[spot(7, 3)].g, undefined);
 });
-test('a mark to pop is met when its square pops in time', () => { const run = set([E, E, E, E, E, E, '3.......', '.1111111'], { tray: 'dot dot -', marks: [{ i: spot(7, 3), g: 0, way: 'gum' }, { i: spot(6, 0), g: 1, way: 'grab' }], moves: [], fight: 'sticky' }); assert.deepEqual(G.preview(run, 0, 7, 0).saves, [spot(7, 3)]); assert.deepEqual(one(G.place(run, 0, 7, 0), 'pop').saved, [spot(7, 3)]); const l = one(G.place(run, 1, 0, 0), 'land'); assert.deepEqual([l.met.length, l.came.map((m) => m.i)], [1, [spot(6, 0)]]); assert.ok(run.fight.board[spot(6, 0)].k); });
-test('a theft marks squares of one color', () => { const run = G.newRun({ seed: 'thief', fights: ['thief'] }); const rand = B.dice('thief'); G.start(run); let n = 0; B.fight(run, 'casual', rand, (ev) => { for (const e of all(ev, 'mark')) { const cells = e.marks.filter((m) => m.way === 'grab').map((m) => run.fight.board[m.i].c); if (cells.length) { n++; assert.equal(new Set(cells).size, 1); } } }); assert.ok(n > 3); });
+test('a mark to pop is met when its square pops in time', () => { const run = set([E, E, E, E, E, E, '3.......', '.1111111'], { tray: 'dot dot -', marks: [{ i: spot(7, 3), g: 0, way: 'gum' }, { i: spot(6, 0), g: 1, way: 'half' }], moves: [], fight: 'sweetheart' }); assert.deepEqual(G.preview(run, 0, 7, 0).saves, [spot(7, 3)]); assert.deepEqual(one(G.place(run, 0, 7, 0), 'pop').saved, [spot(7, 3)]); const l = one(G.place(run, 1, 0, 0), 'land'); assert.deepEqual([l.met.length, l.came.map((m) => m.i)], [1, [spot(6, 0)]]); assert.ok(run.fight.board[spot(6, 0)].k); });
 test('Mochi swats marked squares off the board, and leaves the others', () => { const { run, ev } = lands(['222.....', E, E, E, E, E, E, E], [{ i: 0, way: 'swat' }, { i: 2, way: 'swat' }], { fight: 'mochi' }); assert.equal(text(run)[0], '.2......'); assert.equal(one(ev, 'land').came.length, 2); });
 test('drips fill the bar with nothing: each one that lands leaks out of it, and one covered does not', () => { const { run, ev } = lands(B0, [{ i: spot(7, 7), way: 'drip' }, { i: 0, way: 'drip' }, { i: 9, way: 'drip' }], { fight: 'leaky', left: 1000 }); const { size: s } = G.phaseOf(run); const l = one(ev, 'leak'); assert.deepEqual([l.cells, l.left], [[0, 9], 1000 + Math.round(s * 2 * G.DRIP)]); assert.equal(run.fight.board[0], null); });
 test('a bar never leaks past empty', () => { const { run } = lands(B0, [{ i: 0, way: 'drip' }], { fight: 'leaky' }); assert.equal(run.fight.left, G.phaseOf(run).size); });
 test('confetti and paint land as squares, and fill lines that pop', () => { const { run, ev } = lands([E, E, E, E, E, E, E, '1111.111'], [{ i: spot(7, 4), way: 'dust', c: 2 }, { i: 0, way: 'splat', c: G.BLUE }], { fight: 'pooper', r: 3, c: 3 }); const p = one(ev, 'pop'); assert.deepEqual([p.rows, p.gain], [[7], 100]); assert.equal(run.fight.board[0].c, G.BLUE); });
-test('a foot turns squares under it to stone, and nothing under it is met', () => { const cells = [0, 1, 2, 8, 9, 10, 16, 17, 18]; const mark = (g) => cells.map((i) => ({ i, way: 'foot', g })); let x = lands(['2.......', '.2......', E, E, E, E, E, E], mark(0), { fight: 'giant' }); assert.deepEqual([one(x.ev, 'land').came.map((m) => m.i), text(x.run)[0], text(x.run)[1]], [[0, 9], 'o.......', '.o......']); x = lands(B0, mark(0), { fight: 'giant' }); const l = one(x.ev, 'land'); assert.deepEqual([l.came.length, l.met.length, l.perfect], [0, 1, true]); });
-test('a gold bar takes one hit more and pays a coin, a bill takes one off the prize', () => { let { run } = lands(B0, [{ i: spot(6, 3), way: 'gold', gold: 1 }], { fight: 'bigshot' }); assert.equal(run.fight.board[spot(6, 3)].hp, 2); run.fight.board[spot(7, 3)] = null; for (let c = 1; c < 8; c++) run.fight.board[spot(7, c)] = { c: 1, n: 0 }; for (let c = 1; c < 8; c++) run.fight.board[spot(5, c)] = { c: 1, n: 0 }; Object.assign(run.fight, { tray: [{ s: 'dot', c: 1 }, { s: 'dot', c: 1 }, { s: 'dot', c: 1 }], need: 3, marks: null, wait: 9 }); run.coins = 0; assert.deepEqual(one(G.place(run, 0, 7, 0), 'pop').cracked, [spot(6, 3)]); const ev = G.place(run, 1, 5, 0); assert.deepEqual(one(ev, 'pop').broke, [spot(6, 3)]); assert.equal(one(ev, 'coins').coins, 1); assert.equal(run.coins, 1); ({ run } = lands(B0, [{ i: 0, way: 'bill', bill: 1 }, { i: 5, way: 'bill', bill: 1 }], { fight: 'taxman' })); assert.equal(run.fight.prize, 10); run.fight.phase = 'won'; });
 test('the board flips over', () => { const x = lands(['12......', E, E, E, E, E, E, E], [], { moves: [{ k: 'flip' }], fight: 'twins' }); assert.equal(text(x.run)[0], '......21'); assert.equal(text(x.run)[7], '0.......'); });
 test('a car pushes a line one step, and the last square falls off', () => { let x = lands([E, '12.....3', E, E, E, E, E, E], [], { moves: [{ k: 'push', way: 'row', n: 1, by: 1 }], fight: 'stoplight' }); assert.equal(text(x.run)[1], '.12.....'); assert.equal(one(x.ev, 'push').lost.c, 3); x = lands(['.1......', E, E, E, E, E, E, '.2......'], [], { moves: [{ k: 'push', way: 'col', n: 1, by: -1 }], fight: 'mochi' }); assert.deepEqual([text(x.run)[0][1], text(x.run)[6][1]], ['.', '2']); });
 test('lines that are held back do not pop, and all full ones pop at once when the rule changes', () => {
   const run = set(['.1111111', '.2222222', E, E, E, E, E, E], { fight: 'judge', tray: 'dot dot -', frozen: { rows: [0, 1, 2, 3, 4, 5, 6, 7], cols: [] }, marks: [], moves: [{ k: 'light', rows: [], cols: [0, 1, 2, 3, 4, 5, 6, 7] }] });
   assert.equal(G.preview(run, 0, 0, 0).rows.length, 0); assert.equal(all(G.place(run, 0, 0, 0), 'pop').length, 0); const ev = G.place(run, 1, 1, 0); const p = one(ev, 'pop'); assert.deepEqual([p.rows, p.gain], [[0, 1], 250]); assert.deepEqual(run.fight.frozen.cols.length, 8); assert.deepEqual(ev.map((e) => e.t).filter((t) => ['thaw', 'pop', 'freeze'].includes(t)), ['thaw', 'pop', 'freeze']);
 });
-test('frames and rules: which lines wait, and none on a red light', () => { const sees = (id, bar, k) => { const run = G.newRun({ seed: `f${k}`, fights: [id] }); G.start(run); run.fight.bar = bar; run.fight.frozen = { rows: [], cols: [] }; const w = G.phaseOf(run).trick; return [w, G.FIGHTS[id]]; }; for (let k = 0; k < 20; k++) { const run = G.newRun({ seed: `fr${k}`, fights: [['frame', 'judge', 'stoplight'][k % 3]] }); G.start(run); const { rows, cols } = run.fight.frozen; if (run.fight.id === 'frame') { assert.equal(rows.length + cols.length, 1); assert.ok([...rows, ...cols].every((n) => n === 0 || n === 7)); } if (run.fight.id === 'judge') assert.deepEqual([rows.length, cols.length], [0, 8]); if (run.fight.id === 'stoplight') assert.equal(rows.length + cols.length, 0); } assert.deepEqual(sees('frame', 2, 1)[0], { sides: 4 }); });
+test('a ruling: which lines wait, and none on a red light', () => { for (let k = 0; k < 20; k++) { const run = G.newRun({ seed: `fr${k}`, fights: [['judge', 'stoplight'][k % 2]] }); G.start(run); const { rows, cols } = run.fight.frozen; if (run.fight.id === 'judge') assert.deepEqual([rows.length, cols.length], [0, 8]); else assert.equal(rows.length + cols.length, 0); } });
 test('a cat is one stone: he naps only where all of him fits, and one pop beside him sends him off', () => {
   const cells = [0, 1, 2, 8, 9, 10, 16, 17, 18]; const nap = cells.map((i) => ({ i, way: 'nap', g: 0 })); let x = lands([E, E, E, E, E, E, E, '.1111111'], nap, { fight: 'mochi', r: 5, c: 5 }); assert.ok(cells.every((i) => x.run.fight.board[i].k)); assert.equal(new Set(cells.map((i) => x.run.fight.board[i].w)).size, 1);
   for (let c = 1; c < 8; c++) x.run.fight.board[spot(3, c)] = { c: 1, n: 0 }; Object.assign(x.run.fight, { tray: [{ s: 'dot', c: 1 }, null, null], need: 1, marks: null, wait: 9 }); x.run.crowns = [G.fresh('pickaxe')]; const ev = G.place(x.run, 0, 3, 0); assert.equal(one(ev, 'pop').broke.length, 9); assert.equal(all(ev, 'hit').find((h) => h.from === 'stones').gain, N.pickaxe); assert.ok(cells.every((i) => !x.run.fight.board[i]));
@@ -434,8 +433,8 @@ test('a cat is one stone: he naps only where all of him fits, and one pop beside
 });
 test('Peekaboo hides blocks and shows the next one after each block placed', () => { const run = G.newRun({ seed: 'boo', fights: ['peekaboo'] }); G.start(run); run.fight.bar = 1; const f = run.fight; const rand = B.dice('boo'); while (f.no < 3) { const m = B.plan(run, 'careful', rand); G.place(run, m.slot, m.r, m.c); } const hid = () => f.tray.filter((p) => p?.hid).length; assert.equal(hid(), 2); assert.equal(G.place(run, 2, 0, 0), null); let m = B.plan(run, 'careful', rand); assert.equal(m.slot, 0); one(G.place(run, m.slot, m.r, m.c), 'open'); assert.equal(hid(), 1); m = B.plan(run, 'careful', rand); G.place(run, m.slot, m.r, m.c); assert.equal(hid(), 0); });
 test('chains open with a pop, and when nothing else fits', () => { let run = set(ROW, { fight: 'lock', tray: 'dot dot dot' }); run.fight.tray[1].tied = run.fight.tray[2].tied = true; assert.equal(G.place(run, 1, 0, 0), null); const ev = G.place(run, 0, 7, 0); assert.deepEqual(one(ev, 'open'), { t: 'open', slots: [1, 2], why: 'pop' }); run = set(FULL, { fight: 'lock', tray: 'dot dot q3', swaps: 2 }); run.fight.tray[1].tied = true; assert.equal(one(G.place(run, 0, 0, 0), 'open').why, 'last'); });
-test('Snatcher throws the block he wants unless it goes first, or is traded', () => {
-  const make = () => { const run = set(B0, { fight: 'snatcher', tray: 'dot h2 dot', marks: [{ i: 0, g: 0, way: 'snatch', slot: 1 }, { i: 1, g: 0, way: 'snatch', slot: 1 }], moves: [] }); run.fight.tray[1].want = true; return run; };
+test('a grab throws the block it wants unless it goes first, or is traded', () => {
+  const make = () => { const run = set(B0, { fight: 'twins', tray: 'dot h2 dot', marks: [{ i: 0, g: 0, way: 'snatch', slot: 1 }, { i: 1, g: 0, way: 'snatch', slot: 1 }], moves: [] }); run.fight.tray[1].want = true; return run; };
   let run = make(); let ev = G.place(run, 0, 7, 7); const s = one(ev, 'snatch'); assert.deepEqual([s.slot, s.cells, run.fight.tray[1], run.fight.need, text(run)[0]], [1, [0, 1], null, 1, 'oo......']); run = make(); ev = G.place(run, 1, 4, 4); one(ev, 'outwit'); assert.equal(all(ev, 'hit')[0].gain, G.BLOCKED / 2); assert.equal(run.fight.marks, null); run = make(); one(G.swap(run, 1), 'outwit'); assert.equal(text(run)[0], E);
 });
 // ---- the last one
@@ -904,7 +903,8 @@ test('Tweezers: what would pop is what pops', () => {
     const froms = f.board.flatMap((_, i) => (G.canPluck(run, i) ? [i] : [])); const tos = f.board.flatMap((_, i) => (G.canPluck(run, null, i) ? [i] : [])); const near = tos.filter((i) => froms.some((from) => G.pluckSees(run, from, i)));
     for (let t = 0; t < 4; t++) {
       const to = t < 2 && near.length ? near[Math.floor(rand() * near.length)] : tos[Math.floor(rand() * tos.length)]; const from = (t < 2 && near.length && froms.find((i) => G.pluckSees(run, i, to))) || froms[Math.floor(rand() * froms.length)]; if (from == null || to == null) continue;
-      const see = G.pluckSees(run, from, to); const it = copyOf(run); const ev = G.pluck(it, from, to); assert.ok(ev); const p = all(ev, 'pop')[0]; const w = all(ev, 'ripe')[0]; const got = p || w; assert.equal(!!see, !!got && !(w && f.ripe && !p), `${more} ${from} ${to}`);
+      const see = G.pluckSees(run, from, to); const it = copyOf(run); const ev = G.pluck(it, from, to); assert.ok(ev); const p = all(ev, 'pop')[0]; const w = all(ev, 'ripe')[0]; const got = p || w; if (!see && p && f.ripe) { const now = copyOf(run); [now.fight.board[to], now.fight.board[from]] = [now.fight.board[from], null]; assert.ok(G.stuck(now), more); continue; } // nothing fits any more, so what waited pops
+      assert.equal(!!see, !!got && !(w && f.ripe && !p), `${more} ${from} ${to}`);
       if (see) { pops++; assert.deepEqual([see.rows, see.cols, see.areas.flat().sort()], [got.rows, got.cols, (got.areas || []).flat().sort()], more); }
     }
   }, { n: 4, crowns: ['tweezers', ...more.split(' ')] });
@@ -1025,6 +1025,132 @@ test('the first steps show a pop, a big pop, an attack that is stopped, and a st
 });
 test('nobody meets the first steps in a run', () => { assert.ok(!Object.keys(G.FIGHTS).includes('lesson')); for (let k = 0; k < 40; k++) for (const { id } of G.newRun({ seed: 'l' + k, map: G.MAPS[k % 8].id, token: (k % 5) + 1 }).fights) assert.notEqual(id, 'lesson'); });
 test('the very first run starts with three easy crowns to pick from', () => { const run = G.newRun({ seed: 'w', map: 'classic', token: 1 }); M.welcome(run, true); const ids = JSON.stringify(run.gift); for (const id of ['megaphone', 'pickaxe', 'cherrypop']) assert.ok(ids.includes(id), id); });
+
+// ---- the small bosses, each with a rule of his own
+/** A fight against one of them, before he has done anything. */
+const foe = (lines, more) => set(lines, { moves: null, ...more });
+/** What is coming lands with the next tray, which is one square away. */
+const comes = (run, moves, marks = []) => { Object.assign(run.fight, { marks, moves, fuse: 1, wait: 9, tray: [{ s: 'dot', c: 0 }], need: 1 }); };
+test('Sticky: a block has to touch the last one', () => {
+  const run = foe(B0, { fight: 'sticky' }); let ev = G.place(run, 0, 3, 3); assert.deepEqual(one(ev, 'glue').cells, [27]);
+  assert.equal(G.place(run, 1, 0, 0), null); assert.equal(G.place(run, 1, 4, 4), null); assert.equal(G.canGo(run, 'dot'), true); ev = G.place(run, 1, 3, 4); assert.deepEqual(one(ev, 'glue').cells, [28]); assert.equal(G.place(run, 2, 3, 2), null); assert.ok(G.place(run, 2, 2, 4));
+  assert.deepEqual(run.fight.glue, [20]); // over to the next tray
+});
+test('Sticky: a pop sets you free', () => { const run = foe([E, E, E, E, E, E, '1.......', '.1111111'], { fight: 'sticky' }); run.fight.glue = [62]; assert.equal(G.place(run, 0, 0, 0), null); run.fight.glue = [57]; const ev = G.place(run, 0, 7, 0); assert.equal(one(ev, 'glue').cells, null); assert.equal(run.fight.glue, null); assert.ok(G.place(run, 1, 0, 0)); });
+test('Sticky: when nothing can touch it, the gum snaps', () => { const run = foe(['.1......', '1.......', E, E, E, E, E, E], { fight: 'sticky', tray: 'dot q2 q2' }); const ev = G.place(run, 0, 0, 0); assert.deepEqual(all(ev, 'glue').map((e) => [e.cells, e.snap]), [[[0], undefined], [null, true]]); assert.ok(G.place(run, 1, 4, 4)); });
+test('Slimeball: a block only stays where something stops it', () => {
+  const run = foe(B0, { fight: 'slimeball', slip: 'right' }); assert.equal(G.place(run, 0, 3, 3), null); assert.deepEqual(G.glideTo(run.fight.board, 'dot', 3, 3, 'right'), [3, 7]); assert.deepEqual(G.glideTo(run.fight.board, 'h3', 3, 1, 'left'), [3, 0]); assert.deepEqual(G.glideTo(run.fight.board, 'dot', 3, 3, 'up'), [0, 3]);
+  assert.ok(G.place(run, 0, 3, 7)); assert.deepEqual(G.glideTo(run.fight.board, 'dot', 3, 0, 'right'), [3, 6]); assert.ok(G.place(run, 1, 3, 6)); assert.equal(G.place(run, 2, 3, 3), null); const ev = G.place(run, 2, 3, 5); assert.equal(one(ev, 'slip').way, 'left'); assert.equal(run.fight.slip, 'left');
+});
+test('Slimeball: his stones are marked where a block can stop', () => { for (let k = 0; k < 30; k++) { const run = G.newRun({ seed: 'sl' + k, fights: ['slimeball'] }); const rand = B.dice('sl' + k); const see = (ev) => { for (const e of all(ev, 'mark')) for (const m of e.marks) { if (m.way !== 'one') continue; const [r, c] = G.glideTo(run.fight.board, 'dot', m.i >> 3, m.i & 7, run.fight.slip); assert.deepEqual([r, c], [m.i >> 3, m.i & 7]); } }; see(G.start(run)); B.fight(run, 'casual', rand, see, 60); } });
+const speedy = (lines, at, d, more = {}) => foe(lines, { fight: 'speedy', runner: { i: at, d }, ...more });
+test('Speedy: runs on two squares with every block, straight on if he can', () => {
+  const run = speedy([E, E, E, '...S....', E, E, E, E], 27, 'right'); let ev = G.place(run, 0, 0, 0); assert.deepEqual([one(ev, 'dash').way, run.fight.runner], [[28, 29], { i: 29, d: 'right' }]); assert.equal(text(run)[3], '.....S..');
+  ev = G.place(run, 1, 3, 7); assert.deepEqual(one(ev, 'dash').way, [30, 38]); assert.deepEqual(run.fight.runner, { i: 38, d: 'down' });
+});
+test('Speedy: walled in, he is caught', () => { const run = speedy(['.1......', E, E, E, E, E, E, E].map((l, r) => (r === 0 ? 'S.......' : l)), 0, 'left', { tray: 'dot dot dot' }); run.fight.board[1] = { c: 1 }; const ev = G.place(run, 0, 1, 0); one(ev, 'caught'); one(ev, 'knock'); assert.equal(run.fight.runner, null); assert.equal(text(run)[0], '.1......'); assert.ok(run.fight.knock > 0); });
+test('Speedy: popped with a line, he is caught', () => { const run = speedy([E, E, E, E, E, E, E, '.111S111'], 60, 'up'); const ev = G.place(run, 0, 7, 0); one(ev, 'pop'); assert.equal(one(ev, 'caught').popped, true); assert.equal(all(ev, 'dash').length, 0); assert.equal(text(run)[7], E); });
+test('Speedy: he can fill a line himself, and is caught in it', () => { const run = speedy([E, E, E, E, E, '....S...', '111.....', '1111.111'], 44, 'down', { tray: 'dot dot dot' }); const ev = G.place(run, 0, 0, 0); assert.deepEqual(one(ev, 'dash').way, [52, 60]); assert.deepEqual(one(ev, 'pop').rows, [7]); one(ev, 'caught'); });
+test('Speedy: a new tray brings a stone beside him, and him back when he is gone', () => {
+  const run = speedy([E, E, E, '...S....', E, E, E, E], 27, 'right', { tray: 'dot - -' }); const ev = G.place(run, 0, 0, 0); const l = one(ev, 'litter'); assert.ok(G.mapOf(run).beside[29].includes(l.i)); assert.notEqual(l.i, 30); assert.equal(run.fight.board[l.i].k, 'stone');
+  const two = foe(B0, { fight: 'speedy', tray: 'dot - -' }); for (let i = 0; i < 64; i++) if (two.fight.board[i]?.k) two.fight.board[i] = null; two.fight.runner = null; const r = one(G.place(two, 0, 0, 0), 'runner'); assert.deepEqual(two.fight.runner, { i: r.i, d: r.d }); assert.equal(two.fight.board[r.i].k, 'speedy');
+});
+test('Color Thief: what pops of his color turns to stone, and still pays', () => {
+  const run = foe([E, E, E, E, E, E, E, '.1121111'], { fight: 'thief', loot: { c: 2, n: 2 } }); const see = G.preview(run, 0, 7, 0); const p = one(G.place(run, 0, 7, 0), 'pop'); assert.deepEqual([p.looted, see.looted, p.gain, see.gain], [[59], [59], 100, 100]); assert.equal(text(run)[7], '...o....');
+  const many = foe([E, E, E, E, E, E, E, '.2222222'], { fight: 'thief', loot: { c: 2, n: 2 } }); const q = one(G.place(many, 0, 7, 0), 'pop'); const most = G.phaseOf(many).trick.loot; assert.equal(q.looted.length, most); assert.deepEqual(text(many)[7], `.${'o'.repeat(most)}${'.'.repeat(7 - most)}`);
+});
+test('Color Thief: a new color every two trays, never the same and never the one the player picked', () => { for (let k = 0; k < 12; k++) { const run = G.newRun({ seed: 'th' + k, fights: ['thief'] }); const rand = B.dice('th' + k); const seen = []; const see = (ev) => { for (const e of ev) if (e.t === 'loot') seen.push([e.c, run.fight.no]); }; see(G.start(run)); B.fight(run, 'casual', rand, see, 40); const real = seen.filter(([c]) => c != null); assert.ok(real.length > 2); for (let i = 1; i < real.length; i++) if (seen[i][0] != null && seen[i - 1][0] != null) assert.notEqual(seen[i][0], seen[i - 1][0]); } });
+test('Blockhead: the rock in a block lands as a stone', () => {
+  const run = foe(B0, { fight: 'blockhead', tray: 'h3 l1 dot' }); run.fight.tray[0].rock = 1; const see = G.preview(run, 0, 7, 0); const ev = G.place(run, 0, 7, 0); assert.equal(one(ev, 'place').rock, 57); assert.equal(text(run)[7], '0o0.....');
+  const two = foe([E, E, E, E, E, E, E, '...11111'], { fight: 'blockhead', tray: 'h3 dot dot' }); two.fight.tray[0].rock = 2; assert.equal(G.preview(two, 0, 7, 0).n, 0); assert.equal(all(G.place(two, 0, 7, 0), 'pop').length, 0); assert.equal(text(two)[7], '00o11111');
+  const three = foe([E, E, E, E, E, E, E, '.1111111'], { fight: 'blockhead', tray: 'v2 dot dot' }); three.fight.tray[0].rock = 0; const s3 = G.preview(three, 0, 6, 0); const p = one(G.place(three, 0, 6, 0), 'pop'); assert.deepEqual([p.rows, p.broke, s3.breaks], [[7], [48], [48]]); assert.equal(text(three)[6], E); // the pop breaks it right away
+});
+test('Blockhead: a rock turns with its block', () => { for (const id of Object.keys(SHAPES)) { const s = SHAPES[id]; for (let k = 0; k < s.size; k++) { let [id2, rock] = [id, k]; for (let n = 0; n < 4; n++) { const next = G.rockIn(id2, rock); assert.ok(next >= 0); [id2, rock] = [SHAPES[id2].turned, next]; } assert.equal(rock, k, id); } } const t = SHAPES.h2; assert.equal(t.turned, 'v2'); assert.deepEqual([G.rockIn('h2', 0), G.rockIn('h2', 1)], [0, 1]); });
+test('Blockhead: as many rocks as he says, and never in a single square', () => { for (let bar = 0; bar < 3; bar++) { let n = 0; let trays = 0; for (let k = 0; k < 10; k++) { const run = G.newRun({ seed: 'bh' + k, fights: ['blockhead'] }); const rand = B.dice('bh' + k); G.start(run); run.fight.bar = bar; B.fight(run, 'casual', rand, (ev) => { for (const e of all(ev, 'deal')) if (!e.small && run.fight.bar === bar) { trays++; const rocks = e.tray.filter((p) => p.rock != null); n += rocks.length; assert.ok(rocks.length <= G.phaseOf(run).trick.rock); for (const p of rocks) { assert.ok(SHAPES[p.s].size > 1); assert.ok(p.rock < SHAPES[p.s].size); } } }, 50); } assert.ok(n / trays > 0.9, `${bar}: ${n} of ${trays}`); } });
+test('Big Shot: a pop beside his safe is a hit, and the third one opens it', () => {
+  const run = foe([E, E, '..$$....', '..$$....', '.1111111', E, E, E], { fight: 'bigshot', coins: 0 });
+  let ev = G.place(run, 0, 4, 0); assert.deepEqual(one(ev, 'pop').cracked, [18, 19, 26, 27]); assert.equal(text(run)[2], '..$$....'); assert.equal(run.fight.board[18].hp, 2);
+  for (const i of [33, 34, 35, 36, 37, 38, 39]) run.fight.board[i] = { c: 1 };
+  ev = G.place(run, 1, 4, 0); assert.equal(run.fight.board[18].hp, 1); assert.equal(all(ev, 'safe').length, 0);
+  for (const i of [33, 34, 35, 36, 37, 38, 39]) run.fight.board[i] = { c: 1 };
+  ev = G.place(run, 2, 4, 0); assert.deepEqual([one(ev, 'safe').cells, one(ev, 'safe').n], [[18, 19, 26, 27], 3]); assert.equal(run.coins, 3); one(ev, 'knock'); assert.ok(run.fight.knock); assert.equal(run.fight.vault, null); assert.deepEqual(text(run), B0);
+});
+test('Big Shot: no hammer lies on his safe, and a Gong only hits it', () => {
+  const run = foe([E, E, '..$$....', '..$$....', E, E, '.......o', '.1111111'], { fight: 'bigshot', tray: 'q3 dot dot', crowns: 'gong' });
+  assert.equal(G.place(run, 0, 1, 1), null); assert.equal(G.place(run, 0, 2, 2), null); assert.ok(G.fits(run.fight.board, 'q3', 4, 5, { big: true })); const ev = G.place(run, 1, 7, 0); const p = one(ev, 'pop'); assert.deepEqual([p.broke, p.cracked], [[55], [18, 19, 26, 27]]);
+});
+test('Big Shot: the safe comes down and crushes what is there, one at a time', () => {
+  const run = foe(['11......', '11......', E, E, E, E, E, E], { fight: 'bigshot' }); comes(run, [{ k: 'vault', cells: [0, 1, 8, 9], n: 2 }]); const ev = G.place(run, 0, 5, 5); const v = one(ev, 'vault'); assert.deepEqual([v.cells, v.crushed, v.n], [[0, 1, 8, 9], [0, 1, 8, 9], 2]); assert.deepEqual(text(run).slice(0, 2), ['$$......', '$$......']);
+  for (let k = 0; k < 20; k++) { run.fight.wait = 0; run.fight.marks = run.fight.moves = null; run.fight.tray = [{ s: 'dot', c: 0 }]; run.fight.need = 1; const at = run.fight.board.findIndex((x, i) => !x && i > 30); const e2 = G.place(run, 0, at >> 3, at & 7); for (const m of all(e2, 'mark')) assert.ok(!m.moves.some((x) => x.k === 'vault')); if (run.fight.phase !== 'play') break; for (let i = 16; i < 64; i++) run.fight.board[i] = null; }
+});
+test('Big Shot: a booster opens it too, and a broken bar takes it away', () => {
+  const run = foe([E, E, '..$$....', '..$$....', E, E, E, E], { fight: 'bigshot', coins: 0, boosters: ['hammer'] }); const ev = G.use(run, 0, 19); one(ev, 'safe'); one(ev, 'knock'); assert.equal(run.coins, 3);
+  const two = foe([E, E, '..$$....', '..$$....', E, E, E, '.1111111'], { fight: 'bigshot', coins: 0, left: 1 }); const e2 = G.place(two, 0, 7, 0); one(e2, 'bar'); assert.equal(all(e2, 'safe').length, 0); assert.equal(two.fight.vault, null); assert.equal(two.coins, 0);
+  const three = foe([E, E, '..$$....', '..$$....', '.1111111', E, E, E], { fight: 'bigshot', coins: 0, left: 1 }); for (const i of [18, 19, 26, 27]) three.fight.board[i].hp = 1; const e3 = G.place(three, 0, 4, 0); one(e3, 'bar'); one(e3, 'safe'); assert.equal(all(e3, 'knock').length, 0); assert.equal(three.coins, 3);
+});
+test('Big Shot: gravity takes the safe along, or tears it open', () => {
+  const run = foe(['$$......', '$$......', E, E, E, E, E, '11......'], { fight: 'bigshot', coins: 0, boosters: ['gravity', 'gravity'] }); let ev = G.use(run, 0); assert.equal(all(ev, 'safe').length, 0); assert.deepEqual(text(run).slice(5), ['$$......', '$$......', '11......']); assert.deepEqual(run.fight.vault.cells, [40, 41, 48, 49]);
+  const two = foe(['$$......', '$$......', E, E, E, E, E, '1.......'], { fight: 'bigshot', coins: 0, boosters: ['gravity'] }); ev = G.use(two, 0); one(ev, 'safe'); assert.equal(two.coins, 3); assert.deepEqual(text(two).slice(6), [E, '1.......']);
+});
+test('The Frame: two sides close, what was there is gone, and shorter lines pop', () => {
+  const run = foe(['1111....', '1.......', '1.......', '.111111.', E, E, E, E], { fight: 'frame' }); comes(run, [{ k: 'frame', sides: 'rl' }]); const ev = G.place(run, 0, 7, 3); const fr = one(ev, 'frame'); assert.deepEqual([fr.on, fr.gone], ['classic|rl', [0, 8, 16]]); assert.equal(run.fight.on, 'classic|rl'); const p = one(ev, 'pop'); assert.deepEqual([p.rows, p.cols], [[3], []]); assert.equal(p.cells.length, 6);
+  assert.equal(G.mapOf(run).cells.length, 48); assert.equal(G.place(run, 0, 0, 0), null);
+});
+test('The Frame: it goes where it was not, and opens again with a broken bar and a lost heart', () => {
+  const run = foe(B0, { fight: 'frame' }); run.fight.on = 'classic|tl'; G.look(run); for (let k = 0; k < 12; k++) { const f = run.fight; f.marks = f.moves = null; f.wait = 0; f.tray = [{ s: 'dot', c: 0 }]; f.need = 1; for (let i = 0; i < 64; i++) f.board[i] = null; f.left = 1e6; const ev = G.place(run, 0, 3, 3); const m = one(ev, 'mark'); const mv = m.moves.find((x) => x.k === 'frame'); const now = (f.on || '').split('|')[1]; assert.equal(mv.sides.length, 2); assert.ok(![...mv.sides].some((x) => now.includes(x)), `${now} ${mv.sides}`); for (const x of m.marks) assert.ok(G.framed(`classic|${mv.sides}`).on[x.i]); f.wait = 9; f.tray = [{ s: 'dot', c: 0 }]; f.need = 1; const c = f.board.findIndex((x, i) => !x && G.mapOf(run).on[i]); one(G.place(run, 0, c >> 3, c & 7), 'frame'); }
+  const two = foe([E, E, E, E, E, E, E, E], { fight: 'frame', left: 1 }); two.fight.on = 'classic|trbl'; G.look(two); for (const i of [9, 10, 11, 12, 13]) two.fight.board[i] = { c: 1 }; const e2 = G.place(two, 0, 1, 6); one(e2, 'bar'); assert.deepEqual(all(e2, 'frame').map((e) => e.on), [null]); assert.equal(two.fight.on, null); assert.equal(G.mapOf(two).id, 'classic');
+});
+test('The Frame: on every map only sides that can close', () => { for (const id of Object.keys(G.MAP).filter((x) => !x.startsWith('proto'))) { const list = G.framesOf(G.MAP[id]); assert.ok(list.length > 2, id); for (const s of list) { const m = G.framed(`${id}|${s}`); for (const l of [...m.rows, ...m.cols]) assert.ok(!l.length || l.length > 3); } } });
+test('Leaky: under water nothing pops, and every pop lets some out', () => {
+  const run = foe([E, E, E, E, '.1111111', '.1111111', '1.111111', '11111111'], { fight: 'leaky' }); const f = run.fight; f.water = 2; f.frozen = { rows: [6, 7], cols: [0, 1, 2, 3, 4, 5, 6, 7], wet: 6 };
+  const ev = G.place(run, 0, 4, 0); assert.deepEqual(all(ev, 'pop').map((e) => e.rows), [[4]]); assert.deepEqual(all(ev, 'water').map((e) => e.n), [1]); assert.equal(run.fight.water, 1); assert.deepEqual(f.frozen.rows, [7]);
+  assert.deepEqual(all(G.place(run, 1, 6, 1), 'pop').map((e) => e.rows), [[6], [7]]); // it is dry there now, and after that one below it too
+});
+test('Leaky: a row that is dry again pops in a chain', () => {
+  const run = foe([E, E, E, E, '.1111111', E, '11111111', '11111111'], { fight: 'leaky' }); const f = run.fight; f.water = 2; f.frozen = { rows: [6, 7], cols: [0, 1, 2, 3, 4, 5, 6, 7], wet: 6 };
+  const ev = G.place(run, 0, 4, 0); assert.deepEqual(all(ev, 'pop').map((e) => e.rows), [[4], [6], [7]]); assert.equal(f.water, 0); assert.deepEqual(text(run), B0);
+});
+test('Leaky: it rises by a row with every tray, and three rows stay dry', () => {
+  for (const [bar, top] of [[0, 3], [1, 4], [2, 5]]) { const run = foe(B0, { fight: 'leaky' }); const f = run.fight; f.bar = bar; const seen = []; for (let k = 0; k < 8; k++) { f.tray = [{ s: 'dot', c: 0 }]; f.need = 1; f.marks = f.moves = null; f.wait = 9; for (let i = 0; i < 64; i++) f.board[i] = null; f.left = 1e6; for (const e of all(G.place(run, 0, 0, k % 2), 'water')) seen.push(e.n); } assert.deepEqual(seen, Array.from({ length: top }, (_, k) => k + 1)); }
+});
+test('Leaky: a lost heart lets all of it out', () => {
+  const run = foe(Array(8).fill('1.1.1.1.').map((l, r) => (r % 2 ? '.1.1.1.1' : l)), { fight: 'leaky', tray: 'q2 q2 q2', swaps: 0, hearts: 3 }); const f = run.fight; f.water = 3; f.frozen = { rows: [5, 6, 7], cols: [0, 1, 2, 3, 4, 5, 6, 7], wet: 5 }; f.board[0] = f.board[1] = f.board[8] = f.board[9] = null; const ev = G.place(run, 0, 0, 0); one(ev, 'heart'); assert.equal(f.water, 0); assert.deepEqual([f.frozen.rows, f.frozen.cols], [[], []]); assert.deepEqual(all(ev, 'water').map((e) => e.n), [0]); assert.equal(all(ev, 'freeze').length, 0);
+});
+test('The Giant: he steps on your last block', () => {
+  const run = foe([E, E, E, E, E, E, E, E], { fight: 'giant', tray: 'h3 - -', stomp: 1 }); const ev = G.place(run, 0, 3, 2); const s = one(ev, 'stomp'); assert.deepEqual([s.cells, s.stones, s.broke], [[18, 19, 20, 26, 27, 28, 34, 35, 36], [26, 27, 28], []]); assert.equal(text(run)[3], '..ooo...'); assert.equal(run.fight.stomp, 2); assert.equal(run.fight.tread, null);
+  const two = foe([E, E, '..oo.1..', '...o....', E, E, E, E], { fight: 'giant', tray: 'dot - -', stomp: 1 }); const e2 = G.place(two, 0, 2, 4); const s2 = one(e2, 'stomp'); assert.deepEqual([s2.broke, s2.stones], [[19, 27], [20, 21]]); assert.equal(all(e2, 'knock').length, 0);
+  const three = foe([E, E, '..oo....', '..oo....', E, E, E, E], { fight: 'giant', tray: 'dot - -', stomp: 1 }); const e3 = G.place(three, 0, 4, 3); const s3 = one(e3, 'stomp'); assert.equal(s3.broke.length, 2); const four = foe([E, E, '..oo....', '..oo....', E, E, E, E], { fight: 'giant', tray: 'dot - -', stomp: 1 }); four.fight.board[27] = null; const e4 = G.place(four, 0, 3, 3); assert.equal(one(e4, 'stomp').broke.length, 3); one(e4, 'knock');
+});
+test('The Giant: every second tray, and never after the first one', () => { const run = foe(B0, { fight: 'giant' }); const f = run.fight; assert.equal(f.stomp, 2); const at = []; for (let k = 0; k < 7; k++) { f.tray = [{ s: 'dot', c: 0 }]; f.need = 1; f.marks = f.moves = null; f.wait = 9; for (let i = 0; i < 64; i++) f.board[i] = null; f.left = 1e6; at.push(all(G.place(run, 0, 0, 0), 'stomp').length); } assert.deepEqual(at, [0, 1, 0, 1, 0, 1, 0]); });
+test('Taxman: the block that is due goes in his corner, or it costs a coin', () => {
+  const run = foe(B0, { fight: 'taxman', tray: 'dot dot dot' }); const f = run.fight; assert.equal(f.prize, 12); f.tax = { q: 3, slot: 1, open: true }; f.tray[1].due = true; assert.deepEqual(G.cornerOf(0).slice(0, 5), [0, 1, 2, 3, 8]); assert.equal(G.cornerOf(3)[0], 36);
+  let ev = G.place(run, 0, 0, 0); assert.equal(all(ev, 'taxed').length, 0); ev = G.place(run, 1, 7, 7); assert.deepEqual([one(ev, 'taxed').ok, f.prize], [true, 12]); ev = G.place(run, 2, 1, 1); const t = one(ev, 'tax'); assert.notEqual(t.q, 3); assert.equal(f.tray[t.slot].due, true); assert.equal(f.tray.filter((p) => p.due).length, 1); const d = f.tray.findIndex((p) => p.due); const q = G.cornerOf(t.q); const out = G.MAP.classic.cells.find((i) => !q.includes(i) && G.fits(f.board, f.tray[d].s, i >> 3, i & 7, { big: false }) && !SHAPES[f.tray[d].s].cells.some(([y, x]) => q.includes(i + 8 * y + x))); const e3 = G.place(run, d, out >> 3, out & 7); assert.deepEqual([one(e3, 'taxed').ok, f.prize], [false, 11]);
+});
+test('Taxman: the badge goes to another block when it is swapped or put in a pocket', () => {
+  for (let k = 0; k < 20; k++) { const run = foe(B0, { fight: 'taxman', tray: 'dot h2 v2' }); const f = run.fight; run.rng = k * 7777; f.tax = { q: 0, slot: 0, open: true }; f.tray[0].due = true; G.swap(run, 0); assert.equal(f.tray.filter((p) => p.due).length, 1); assert.equal(f.tray[0].due, true); }
+  const two = foe(['11111111', '11111111', '11111111', '11111111', E, E, E, E].map((l) => l.replace('1', '.')), { fight: 'taxman', tray: 'dot q2 q2' }); two.fight.tax = { q: 1, slot: 0, open: true }; two.fight.tray[0].due = true; const ev = G.place(two, 1, 6, 0); assert.deepEqual([all(ev, 'tax').map((e) => e.slot), two.fight.tax.open], [[-1], false]);
+});
+test('Party Pooper: lines wait for the last block, and then pop at once', () => {
+  const run = foe([E, E, E, E, E, '.1111111', '.1111111', '.1111111'], { fight: 'pooper' }); const f = run.fight; assert.equal(f.party, true); let see = G.preview(run, 0, 5, 0); assert.equal(see.n, 0); let ev = G.place(run, 0, 5, 0); assert.equal(all(ev, 'pop').length, 0); assert.deepEqual(one(ev, 'waits').rows, [5]); assert.equal(all(ev, 'miss').length, 0); ev = G.place(run, 1, 6, 0); assert.deepEqual(one(ev, 'waits').rows, [6]); see = G.preview(run, 2, 7, 0); assert.equal(see.n, 3); assert.equal(f.party, true); ev = G.place(run, 2, 7, 0); const p = one(ev, 'pop'); assert.deepEqual([p.rows, p.n, p.gain, p.combo], [[5, 6, 7], 3, see.gain, 3]); assert.deepEqual(all(ev, 'party').map((e) => e.on), [false, true]); assert.equal(f.party, true); assert.equal(f.frozen.all, true);
+});
+test('Party Pooper: what pops like a line with a Checkerboard or a Charm Bracelet waits as well', () => {
+  const nine = foe([E, E, E, E, E, '12......', '231.....', '312.....'], { fight: 'pooper', tray: 'dot dot dot', crowns: 'checkerboard' }); let ev = G.place(nine, 0, 5, 2); let w = one(ev, 'waits');
+  assert.deepEqual([w.rows, w.cols, w.areas.length, w.areas[0].length, w.n], [[], [], 1, 9, 1]); assert.equal(all(ev, 'pop').length, 0); assert.equal(all(G.place(nine, 1, 0, 7), 'waits').length, 0); ev = G.place(nine, 2, 2, 7); assert.equal(one(ev, 'pop').areas.length, 1);
+  const beads = foe([E, E, E, E, E, E, '000.....', '0000....'], { fight: 'pooper', tray: 'dot dot dot', crowns: 'bracelet' }); ev = G.place(beads, 0, 6, 3); w = one(ev, 'waits'); assert.deepEqual([w.rows, w.cols, w.areas.length, w.areas[0].length, w.n], [[], [], 1, 8, 1]);
+  assert.equal(all(G.place(beads, 1, 7, 4), 'waits').length, 0); ev = G.place(beads, 2, 2, 2); assert.equal(one(ev, 'pop').areas[0].length, 9); // the same one, a little longer
+});
+test('Party Pooper: when nothing fits, what waits pops early', () => {
+  const run = foe(Array(8).fill('1.1.1.1.').map((l, r) => (r === 7 ? '.1111111' : r % 2 ? '.1.1.1.1' : l)), { fight: 'pooper', tray: 'dot h5 h5', swaps: 0 }); const ev = G.place(run, 0, 7, 0); one(ev, 'waits'); assert.deepEqual(one(ev, 'pop').rows, [7]); assert.equal(all(ev, 'heart').length, 0); assert.equal(run.fight.party, false); assert.equal(run.hearts, 3);
+});
+test('Party Pooper: a block in a pocket can be the last one too', () => {
+  const run = foe([E, E, E, E, E, E, E, '.1111111'], { fight: 'pooper', tray: 'dot dot -', crowns: 'yoyo pins' }); const f = run.fight; assert.equal(f.need, 2); G.place(run, 0, 7, 0); assert.ok(G.pocketRoom(run)); const ev = G.stash(run, 1); assert.deepEqual(one(ev, 'pop').rows, [7]); assert.equal(f.party, true);
+});
+test('Snatcher: he puts the last block down himself, unless the one before it pops', () => {
+  const run = foe([E, E, E, E, E, E, E, '.1111111'], { fight: 'snatcher' }); const f = run.fight; G.place(run, 0, 0, 0); const ev = G.place(run, 1, 2, 2); const t = one(ev, 'takes'); assert.equal(t.slot, 2); assert.equal(t.cells.length, 1); assert.equal(f.no, 2); assert.equal(f.board[t.cells[0]].c, 0); assert.notEqual(t.cells[0], 56);
+  const two = foe([E, E, E, E, E, E, E, '.1111111'], { fight: 'snatcher' }); G.place(two, 0, 2, 2); const e2 = G.place(two, 1, 7, 0); assert.ok(one(e2, 'pop')); assert.equal(all(e2, 'takes').length, 0); assert.ok(two.fight.tray[2]); assert.equal(two.fight.no, 1);
+  const early = foe([E, E, E, E, E, E, E, '.1111111'], { fight: 'snatcher' }); G.place(early, 0, 7, 0); assert.equal(one(G.place(early, 1, 2, 2), 'takes').slot, 2); // the first one popped, and that is too early
+  const away = foe([E, E, E, E, E, E, E, '.1111111'], { fight: 'snatcher', crowns: 'yoyo pins' }); G.place(away, 0, 2, 2); assert.ok(G.pocketRoom(away)); assert.equal(one(G.stash(away, 1), 'takes').slot, 2); // a pocket doesn't pop
+});
 
 
 for (const line of bad) console.log(`FAILED  ${line}`);
