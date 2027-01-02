@@ -42,6 +42,7 @@ export const N = {
   yoyo: 2, pins: 300, shuffle: 15, lunch: 150, ball: 70, balls: 2, trays: 2, spins: 1,
   duck: 20, socks: 40, tips: 2, egg: 2, buzzer: 150,
   jelly: 2, melt: 90, dominoes: 3, tip: 120, falls: 3, slip: 15, wreck: 100, marble: 70, shot: 120,
+  lanes: 5, gap: 3, shard: 50, nine: 2, disco: 6, back: 2, chain: 8, magic: 1, tweeze: 200,
   glue: 1, shoes: 200, warm: 25, yolk: 280, gavel: 180, green: 3, dozer: 50, sack: 20, slime: 2, box: 15, popper: 25, balloon: 10, claw: 2, key: 1,
   loot: 2, blind: 90, top: 12, topTop: 72, shades: 5, shadesTop: 100, hat: 3, hatTop: 6, can: 4, scepter: 30, rush: 300, locket: 40, pip: 30, hand: 2, two: 2,
 };
@@ -146,6 +147,15 @@ const duos = [
   { id: 'jellymold', name: 'Jelly Mold', duo: ['brink', 'paint'], text: () => `A block can lie on [k:${N.jelly} squares of its own color], for [p:+${N.melt} points] each.` },
   { id: 'marbles', name: 'Marbles', duo: ['paint', 'juggle'], text: () => `Once a tray, a block from your pocket pops with [k:all of its color] that it touches, for [p:+${N.marble} points] a square.`, add: (x) => N.marble * (x.along || 0) },
   { id: 'slingshot', name: 'Slingshot', duo: ['juggle', 'smash'], text: () => `Once a tray, a block from your pocket can land [k:on anything]. It smashes that for [p:+${N.shot} points] a square.` },
+  { id: 'bowling', name: 'Bowling Ball', duo: ['smash', 'streak'], text: () => 'Put a block at the [k:left or right edge] of a row with a stone, and the [k:whole row pops].' },
+  { id: 'mousetrap', name: 'Mousetrap', duo: ['smash', 'brink'], text: () => `If a stone lands in a gap of [k:${N.gap} squares or less], the trap snaps: no stone, and its [k:row and column] pop.` },
+  { id: 'stainedglass', name: 'Stained Glass', duo: ['smash', 'paint'], text: () => `Squares in [k:your color] are glass. When they pop, they [k:blow up] like stones, for [p:${N.shard} points] a square.` },
+  { id: 'checkerboard', name: 'Checkerboard', duo: ['bigpop', 'brink'], text: () => `A full [k:3×3 square] pops too, and counts as [k:${N.nine} lines].` },
+  { id: 'disco', name: 'Disco Ball', duo: ['bigpop', 'paint'], text: () => `A line with [k:${N.disco} squares of one color] pops, even if it has gaps.` },
+  { id: 'boomerang', name: 'Boomerang', duo: ['bigpop', 'juggle'], text: () => `A block that pops [k:${N.back} or more lines] comes back to your [k:pocket].` },
+  { id: 'bracelet', name: 'Charm Bracelet', duo: ['streak', 'paint'], text: () => `When [k:${N.chain} squares of one color] touch, they pop like a line.` },
+  { id: 'magichat', name: 'Magic Hat', duo: ['streak', 'juggle'], text: () => `With a combo going, swap [k:as often as you like]. Each swap costs [x:${N.magic} pop] of your combo.` },
+  { id: 'tweezers', name: 'Tweezers', duo: ['brink', 'juggle'], text: () => `Once a tray, pick [k:1 square] off the board and put it in [k:any gap]. If that pops a line: [p:+${N.tweeze} points].` },
 ];
 list.push(...duos.map((d) => ({ ...d, build: d.duo[0], rar: 2 })));
 export const LIST = list;

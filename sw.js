@@ -2,7 +2,7 @@
 //
 // When any file changes, change VERSION too. The new files are then downloaded in the
 // background, and the game offers a restart once all of them have arrived.
-const VERSION = '3.5.0';
+const VERSION = '3.6.0';
 const CACHE = `popcade-${VERSION}`;
 
 // The songs, in music/. They are big, so they are not part of an update: each one is downloaded once, when it is
@@ -23,7 +23,7 @@ const PICTURES = {
   powers: 'allup belt coupons extratray heavy keeper payday shelf swapper turbo window',
   scenery: 'flag hands-1 hands-2 hands-3 hands-4 hands-5 island1 island2 island3 note1 note2 tornpage',
   titles: '0 1 2 3 4 5 6 7 8 9 bossbattle combo complete logo perfect record runover settings shop stage sweep youwin',
-  tiles: 'trampoline jumprope bubblewrap jackbox rocket slinky megaphone soda scoops trophy kaleido volcano pickaxe anvil glove piledriver steamroller gong sardines parachute tightrope cooker record safetynet cherrypop roller easel chameleon licorice colorbomb yoyo pins spinner shuffler lunchbox crystalball duck tipjar egg teddy socks buzzer gluepot slimejar shoes lootbag bulldozer blindfold top shades pictureframe yolk wateringcan giantsack tophat gavel popper claw skeletonkey scepter thermos sugarbowl locket trafficlight paintballoon cardboardbox loadeddice whiteglove playertwo wrecker domino avalanche jellymold marbles slingshot',
+  tiles: 'trampoline jumprope bubblewrap jackbox rocket slinky megaphone soda scoops trophy kaleido volcano pickaxe anvil glove piledriver steamroller gong sardines parachute tightrope cooker record safetynet cherrypop roller easel chameleon licorice colorbomb yoyo pins spinner shuffler lunchbox crystalball duck tipjar egg teddy socks buzzer gluepot slimejar shoes lootbag bulldozer blindfold top shades pictureframe yolk wateringcan giantsack tophat gavel popper claw skeletonkey scepter thermos sugarbowl locket trafficlight paintballoon cardboardbox loadeddice whiteglove playertwo wrecker domino avalanche jellymold marbles slingshot bowling mousetrap stainedglass checkerboard disco boomerang bracelet magichat tweezers',
 };
 
 const FILES = [
@@ -71,6 +71,7 @@ const FILES = [
   'js/market.js',
   'js/marks.js',
   'js/music.js',
+  'js/pairs.js',
   'js/play.js',
   'js/rng.js',
   'js/rules.js',

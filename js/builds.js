@@ -19,6 +19,19 @@ const inside = (node) => node.clientWidth * 0.8;
 const BONUS = { s: 'dot', c: 1, bonus: 1 };
 /** Will a crown do something with the next block that comes out of a pocket? Each of them does that once a tray. */
 const loaded = (run) => (G.has(run, 'slingshot') && !run.fight.shot) || (G.has(run, 'marbles') && !run.fight.rolled);
+/** The line around some squares that hang together, as one path. */
+export function outline(g, { pad, cell: s, map }, cells) {
+  const own = new Set(cells);
+  g.beginPath();
+  for (const i of cells) {
+    const [r, c] = [G.rowOf(i), G.colOf(i)];
+    const [x, y] = [pad + c * s, pad + r * s];
+    for (const [dr, dc, x0, y0, x1, y1] of [[-1, 0, 0, 0, s, 0], [1, 0, 0, s, s, s], [0, -1, 0, 0, 0, s], [0, 1, s, 0, s, s]]) {
+      const [rr, cc] = [r + dr, c + dc];
+      if (rr < 0 || cc < 0 || rr >= map.h || cc >= map.w || !own.has(G.at(rr, cc))) { g.moveTo(x + x0, y + y0); g.lineTo(x + x1, y + y1); }
+    }
+  }
+}
 /** Shows them as the screen has them now. A block that is in the player's hand, or on its way back, is left out. */
 export function paintSide(play) {
   const { node: { side, low }, run, view: { kept, combo } } = play;
@@ -44,11 +57,12 @@ export function paintSide(play) {
     const k = Number(node.dataset.kept);
     // The next bonus block shows while the first one of the pile is in hand.
     const piece = k !== away ? kept[k] : kept[k].bonus ? kept[gifts[1]] : null;
-    const look = piece ? `${piece.s} ${piece.c}` : '';
+    const glass = !!piece && !!play.look({ c: piece.c }).glass;
+    const look = piece ? `${piece.s} ${piece.c} ${glass}` : '';
     if (node.look !== look) {
       node.look = look;
       $('canvas', node)?.remove();
-      if (piece) node.prepend(blockCanvas(piece, inside(node), across(piece)));
+      if (piece) node.prepend(blockCanvas({ ...piece, glass }, inside(node), across(piece)));
     }
     if (piece) $('canvas', node).classList.toggle('dim', !play.goes(piece, G.KEPT + k));
     node.classList.toggle('loaded', !!piece?.pocket && loaded(run)); // a crown does something with it
@@ -119,6 +133,21 @@ export function drawRipe(play, g, now) {
   for (const line of [ripe, !ripe && coming]) {
     if (!line) continue;
     const q = calm() ? 0.6 : 0.5 + 0.5 * Math.sin(now / 170);
+    const r = 11.5 * dpr * (1 + 0.05 * q);
+    const edges = (path) => { g.globalAlpha = 1; g.lineJoin = g.lineCap = 'round'; for (const [wide, color] of [[s * 0.17, INK], [s * 0.09, line === ripe ? '#ffe14a' : '#fff']]) { g.lineWidth = wide; g.strokeStyle = color; path(); g.stroke(); } };
+    const count = (x, y) => {
+      g.fillStyle = INK; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+      g.fillStyle = '#ffe14a'; g.beginPath(); g.arc(x, y, r * 0.8, 0, 7); g.fill();
+      g.fillStyle = INK; g.font = `400 ${Math.round(r * 1.25)}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(String(line.left), x, y + r * 0.05);
+    };
+    for (const own of line.areas || []) {
+      g.globalAlpha = 0.12 + 0.2 * q; g.fillStyle = '#fff6b0';
+      for (const i of own) g.fillRect(pad + G.colOf(i) * s, pad + G.rowOf(i) * s, s, s);
+      edges(() => outline(g, play, own));
+      const corner = own.reduce((a, b) => (G.rowOf(b) < G.rowOf(a) || (G.rowOf(b) === G.rowOf(a) && b > a) ? b : a)); // at the right end of its top edge
+      count(Math.min(pad + (G.colOf(corner) + 1) * s, g.canvas.width - r - 1), Math.max(pad + G.rowOf(corner) * s, r + 1));
+    }
     for (const [way, list] of [['row', line.rows], ['col', line.cols]]) for (const n of list) {
       const [a, b] = G.endsOf(way, G.lineOf(way, n));
       const flat = way === 'row';
@@ -137,19 +166,14 @@ export function drawRipe(play, g, now) {
           g.restore();
         }
       }
-      g.globalAlpha = 1; g.lineJoin = 'round';
-      for (const [wide, color] of [[s * 0.17, INK], [s * 0.09, line === ripe ? '#ffe14a' : '#fff']]) { g.lineWidth = wide; g.strokeStyle = color; box(s * 0.02); g.stroke(); }
+      edges(() => box(s * 0.02));
       // The number sits on the edge of the board, where it hides no square.
-      const r = 11.5 * dpr * (1 + 0.05 * q);
       // While the block in hand lies over that end, it sits on the other one.
       const over = line !== ripe && drag.ghost.cells.some((i) => (flat ? G.rowOf(i) === n && G.colOf(i) === b - 1 : G.colOf(i) === n && G.rowOf(i) === a));
       const far = flat !== over; // at the right end, or at the bottom
       const edge = flat ? (far ? Math.min(x + w + r * 0.35, g.canvas.width - r - 1) : Math.max(x - r * 0.35, r + 1)) : far ? Math.min(y + h + r * 0.35, g.canvas.height - r - 1) : Math.max(y - r * 0.35, r + 1);
       const [cx, cy] = flat ? [edge, y + h / 2] : [x + w / 2, edge];
-      g.fillStyle = INK; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill();
-      g.fillStyle = '#ffe14a'; g.beginPath(); g.arc(cx, cy, r * 0.8, 0, 7); g.fill();
-      g.fillStyle = INK; g.font = `400 ${Math.round(r * 1.25)}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText(String(line.left), cx, cy + r * 0.05);
+      count(cx, cy);
     }
   }
   g.globalAlpha = 1;
@@ -161,7 +185,8 @@ export function tapLine(play, e) {
   const [bx, by] = play.toBoard(e.clientX, e.clientY);
   const [c, r] = [(bx - play.frameWide) / play.css, (by - play.frameWide) / play.css];
   const near = (list, at, along, all) => list.some((n) => at > n - 0.3 && at < n + 1.3 && along > -0.8 && along < all + 0.8);
-  if (!near(ripe.rows, r, c, play.map.w) && !near(ripe.cols, c, r, play.map.h)) return false;
+  const on = r >= 0 && c >= 0 && ripe.areas?.some((own) => own.includes(G.at(Math.floor(r), Math.floor(c))));
+  if (!on && !near(ripe.rows, r, c, play.map.w) && !near(ripe.cols, c, r, play.map.h)) return false;
   play.from = null;
   if (!play.act(() => G.release(play.run))) return false;
   play.app.seen('set-bigpop');
@@ -170,8 +195,8 @@ export function tapLine(play, e) {
 
 // ================================================================ stones are bombs
 
-/** Stones go off, one after another. `blown`: the squares they take along, `had`: what was there. `wait(i)`: when a stone breaks. */
-export function blast(play, from, blown, had, wait, { word = true } = {}) {
+/** Stones go off, one after another. `blown`: the squares they take along, `had`: what was there. `wait(i)`: when a stone breaks. `glass`: those that are glass, and only burst. */
+export function blast(play, from, blown, had, wait, { word = true, glass = [] } = {}) {
   const { fx, css } = play;
   const far = (i, j) => Math.hypot(G.rowOf(i) - G.rowOf(j), G.colOf(i) - G.colOf(j));
   const near = (i) => from.reduce((a, b) => (far(b, i) < far(a, i) ? b : a), from[0]);
@@ -179,6 +204,7 @@ export function blast(play, from, blown, had, wait, { word = true } = {}) {
   bombs.forEach((i, k) => {
     const [x, y] = play.spot(i);
     const ms = wait(i);
+    if (glass.includes(i)) { fx.ring(x, y, css * 0.3, css * 1.6, { color: '#fff', width: 7, life: 0.34, wait: ms }); return; }
     fx.ring(x, y, css * 0.3, css * 1.9, { color: '#ffe14a', width: 13, life: 0.42, wait: ms });
     fx.ring(x, y, css * 0.15, css * 1.25, { color: '#fff', width: 8, life: 0.34, wait: ms + 40 });
     fx.stars(x, y, 7, { power: 1.2, size: 16, colors: ['#fff6b0', '#ffc41c', '#ff7a1a', '#fff'], wait: ms });
@@ -210,7 +236,7 @@ export function askColor(play) {
   const n = G.setOf(run, 'paint', G.T.tint);
   const all = n > 9 || G.has(run, 'easel');
   hues.innerHTML = `<div><b class="fat">Pick your color!</b><span>${G.huesOf(run).map((c) => `<button data-hue="${c}" class="${run.hue === c ? 'last' : ''}" style="--k:${c}" aria-label="${NAMES[c]}"></button>`).join('')}</span><small>${all ? 'All your blocks get it.' : `${plural(n, 'block')} of every tray ${n > 1 ? 'have' : 'has'} it.`}</small></div>`;
-  for (const node of $$('button', hues)) node.append(squareCanvas({ c: Number(node.dataset.hue) }, 40));
+  for (const node of $$('button', hues)) node.append(squareCanvas({ c: Number(node.dataset.hue), glass: G.has(run, 'stainedglass') }, 40));
   hues.hidden = false;
   sound.deal();
 }
@@ -270,10 +296,9 @@ export const ON = {
   ripe(play, e) {
     play.step(e.first ? 330 : 40, (fast) => {
       const { view: v, fx, css } = play;
-      v.ripe = { rows: e.rows, cols: e.cols, left: e.left };
+      v.ripe = { rows: e.rows, cols: e.cols, areas: e.areas || [], left: e.left };
       if (fast || !e.first) return;
-      const [way, n] = e.rows.length ? ['row', e.rows[0]] : ['col', e.cols[0]];
-      const line = G.lineOf(way, n);
+      const line = e.rows.length ? G.lineOf('row', e.rows[0]) : e.cols.length ? G.lineOf('col', e.cols[0]) : e.areas[0];
       line.forEach((i, k) => { if (v.board[i]) play.start('hop', i, 360, { wait: k * 26 }); });
       const [x, y] = play.spot(line[line.length >> 1]);
       fx.label(x, y - css * 0.9, 'Wait for it…', { size: 26, ...GOLD, life: 1, rise: 10 });
