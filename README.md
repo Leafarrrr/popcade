@@ -51,7 +51,7 @@ The shop also tells you who is next and what they do, so you can get ready.
 
 Each boss along the way leaves a prize as well, a pick from three rare crowns: Towers after the first one, and Monuments after the next.
 
-There are 75 crowns in six builds, from common Bricks to rare Monuments, plus 11 Blockprints, 21 boosters, 17 bosses and 8 champions. Some crowns stay locked until you do something that suits them, and every boss opens a crown of its own. The daily run is the same for everyone, map included, and one tap shares how you did: a picture, a few words and a link that opens the same daily. A run that is won can go on for as long as you last.
+There are 84 crowns in six builds, from common Bricks to rare Monuments, plus 11 Blockprints, 21 boosters, 17 bosses and 8 champions. Some crowns stay locked until you do something that suits them, and every boss opens a crown of its own. The daily run is the same for everyone, map included, and one tap shares how you did: a picture, a few words and a link that opens the same daily. A run that is won can go on for as long as you last.
 
 ### Builds and their tricks
 
@@ -68,7 +68,7 @@ Two crowns of one build turn on its trick, and a third and a fourth make it bett
 
 ### Duo crowns
 
-A duo crown belongs to two builds. It counts for both of their tricks, and it changes a rule. One can turn up as soon as you have a crown of each.
+A duo crown belongs to two builds. It counts for both of their tricks, and it changes a rule. There is one for every pair of builds, and it can turn up as soon as you have a crown of each.
 
 | Duo crown | Builds | What it does |
 | --- | --- | --- |
@@ -78,6 +78,15 @@ A duo crown belongs to two builds. It counts for both of their tricks, and it ch
 | Jelly Mold | Brink and Paint | A block can lie on two squares of its own color |
 | Marbles | Paint and Juggle | Once a tray, a block from your pocket pops with all of its color that it touches |
 | Slingshot | Juggle and Smash | Once a tray, a block from your pocket can land on anything, and smashes it |
+| Bowling Ball | Smash and Streak | Put a block at the left or right edge of a row with a stone, and the whole row pops |
+| Mousetrap | Smash and Brink | A stone that lands in a gap of three squares or less is caught, and its row and column pop |
+| Stained Glass | Smash and Paint | Squares in your color are glass: when they pop, they blow up like stones |
+| Checkerboard | Big Pop and Brink | A full 3×3 square pops too, and counts as two lines |
+| Disco Ball | Big Pop and Paint | A line with six squares of one color pops, even if it has gaps |
+| Boomerang | Big Pop and Juggle | A block that pops two or more lines comes back to your pocket |
+| Charm Bracelet | Streak and Paint | Eight squares of one color that touch pop like a line |
+| Magic Hat | Streak and Juggle | While a combo runs you can swap as often as you like, for one pop of the combo each |
+| Tweezers | Brink and Juggle | Once a tray, you can move one square from the board into any gap |
 
 ### Big moments and achievements
 
@@ -112,7 +121,7 @@ Installed copies keep their own files, so **change `VERSION` in `sw.js` whenever
 | `js/play.js` | The board: dragging, and playing back what happened |
 | `js/marks.js`, `js/tricks.js`, `js/foes.js` | How attacks are shown, how they land, and how bosses come and go |
 | `js/finals.js` | The champions' big tricks on the screen |
-| `js/gear.js`, `js/helps.js` | What boosters and crowns look like at work |
+| `js/gear.js`, `js/helps.js`, `js/pairs.js` | What boosters and crowns look like at work |
 | `js/ground.js` | Boards with a rule of their own: golden lines, moving belts and falling blocks |
 | `js/shop.js`, `js/cards.js` | The shop, and cards to pick from |
 | `js/title.js`, `js/screens.js` | The title screen and every other screen |
