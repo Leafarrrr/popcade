@@ -344,8 +344,26 @@ MAP.prototype = survey({ ...his, id: 'prototype', art: MAPS[0].art });
 /** While he plays like a champion there, it is on the board of that one's map: its shape, and what its columns count. By champion. */
 export const LENT = Object.fromEntries(MAPS.map(({ id, champ, art, tall, bars, frame }) => [champ, survey({ ...his, id: `prototype-${id}`, art, tall, bars, frame, like: id })]));
 for (const map of Object.values(LENT)) MAP[map.id] = map;
-/** The map a run is played on, or the board his game has changed to. A run from before there were maps is on Classic. */
-export const mapOf = (run) => MAP[run?.fight?.on || run?.map] || MAP.classic;
+/** The sides of a board that The Frame can close: the outermost row or column there. */
+const EDGE = { t: ['rows', 0], r: ['cols', -1], b: ['rows', -1], l: ['cols', 0] };
+const FRAMED = {};
+/**
+ * A map whose frame has closed in, as `classic|tl`: without the squares of these sides, and all the rest of it just the
+ * same. They are made when somebody asks for them, and are in no list. Null if this isn't one.
+ */
+export function framed(id) {
+  if (FRAMED[id]) return FRAMED[id];
+  const [base, sides] = `${id}`.split('|');
+  if (!sides || !MAP[base]) return null;
+  const { all, ...map } = MAP[base]; // `all`: its pictures
+  const shut = [...sides].flatMap((side) => { const [way, n] = EDGE[side]; return map[way].filter((line) => line.length).at(n); });
+  FRAMED[id] = survey({ ...map, id, base, art: map.art.map((line, r) => [...line].map((ch, c) => (shut.includes(at(r, c)) ? '.' : ch)).join('')) });
+  return FRAMED[id];
+}
+/** The map a run is played on, or the board its fight has changed to. A run from before there were maps is on Classic. */
+export const mapOf = (run) => MAP[run?.fight?.on || run?.map] || framed(run?.fight?.on) || MAP.classic;
+/** The whole board, also when its frame has closed in. */
+export const wholeOf = (map) => MAP[map.base] || map;
 /** A block of this many squares has a hammer: it crushes the stones it lands on. */
 export const BIG = 5;
 

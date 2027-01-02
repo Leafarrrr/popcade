@@ -28,7 +28,7 @@ const act = (play, frames, ms = 520) => swing(play.node.face, [{ transform: 'non
 /** He throws stones at these squares, from (x, y) on the page: in a bow, one after the other. */
 function hurl(play, cells, x, y, T, gap = 70) {
   const { view: v, css: s, fx } = play;
-  const art = square(play.look(play.stoneAt({})), s * fx.dpr);
+  const art = square(play.look(play.stoneAt()), s * fx.dpr);
   cells.forEach((i, k) => {
     const [tx, ty] = play.spot(i);
     play.fly({
@@ -40,7 +40,7 @@ function hurl(play, cells, x, y, T, gap = 70) {
         g.drawImage(art, -q / 2, -q / 2, q, q);
       },
     });
-    play.must(k * gap + T, () => { v.board[i] = play.stoneAt({}); play.start('drop', i, 360); play.paintLine(); if (k < 4) sound.stone(k); buzz.go(10); });
+    play.must(k * gap + T, () => { v.board[i] = play.stoneAt(); play.start('drop', i, 360); play.paintLine(); if (k < 4) sound.stone(k); buzz.go(10); });
   });
 }
 
@@ -174,7 +174,7 @@ const falling = {
       done(play, 'crane');
       const land = () => {
         const had = e.cells.map((i) => v.board[i]);
-        for (const i of e.cells) v.board[i] = e.stones.includes(i) ? play.stoneAt({}) : { c: -1, k: 'beam' };
+        for (const i of e.cells) v.board[i] = e.stones.includes(i) ? play.stoneAt() : { c: -1, k: 'beam' };
         play.paintLine();
         return had;
       };
@@ -224,7 +224,7 @@ const falling = {
       const hit = () => {
         const had = all.map((i) => v.board[i]);
         for (const i of broke) v.board[i] = null;
-        for (const i of cells) v.board[i] = play.stoneAt({});
+        for (const i of cells) v.board[i] = play.stoneAt();
         play.paintLine();
         return had;
       };
@@ -374,7 +374,7 @@ const eating = {
       const { view: v, fx, css: s } = play;
       v.fed = 0;
       v.board[i] = null;
-      if (fast) { for (const k of cells) v.board[k] = play.stoneAt({}); play.paintLine(); return; }
+      if (fast) { for (const k of cells) v.board[k] = play.stoneAt(); play.paintLine(); return; }
       const [x, y] = play.spot(i);
       play.leaving = true;
       goHome(play, 'mouse', i, false, 120);
@@ -515,7 +515,7 @@ const loving = {
     play.step(T + 260, (fast) => {
       const { view: v, fx, css: s } = play;
       const alone = strikeOut(play, (m) => m.way === 'half' && hearts.includes(m.g)).filter((m) => !m.off);
-      const put = () => { for (const i of cells) v.board[i] = play.stoneAt({}); play.paintLine(); };
+      const put = () => { for (const i of cells) v.board[i] = play.stoneAt(); play.paintLine(); };
       if (fast) { put(); return; }
       for (const m of alone) {
         const [x, y] = play.spot(m.i);
@@ -630,7 +630,7 @@ const traffic = {
   cones(play, { cells }) {
     const [T, GAP] = [420, 80];
     play.step(T + GAP * cells.length + 150, (fast) => {
-      if (fast) { for (const i of cells) play.view.board[i] = play.stoneAt({}); play.paintLine(); return; }
+      if (fast) { for (const i of cells) play.view.board[i] = play.stoneAt(); play.paintLine(); return; }
       const [x, y] = middle(play.node.face);
       play.fx.label(x + 56, y + 38, 'It was red!', { size: 21, colors: ['#fff', '#ff6a5a'], life: 1, rise: -10, tilt: -0.05 });
       act(play, [{ transform: 'rotate(-16deg) scale(1.1)', offset: 0.25 }, { transform: 'rotate(18deg) scale(1.22)', offset: 0.55 }], 520);

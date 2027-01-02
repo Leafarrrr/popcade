@@ -2,7 +2,7 @@
 //
 // When any file changes, change VERSION too. The new files are then downloaded in the
 // background, and the game offers a restart once all of them have arrived.
-const VERSION = '3.6.0';
+const VERSION = '3.7.0';
 const CACHE = `popcade-${VERSION}`;
 
 // The songs, in music/. They are big, so they are not part of an update: each one is downloaded once, when it is
@@ -70,6 +70,7 @@ const FILES = [
   'js/maps.js',
   'js/market.js',
   'js/marks.js',
+  'js/minis.js',
   'js/music.js',
   'js/pairs.js',
   'js/play.js',

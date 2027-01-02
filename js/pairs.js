@@ -173,7 +173,7 @@ function drawTraps(play, g, now, ghost) {
 export function caught(play, m, fast) {
   const { view: v } = play;
   if (m.open || v.board[m.i] || !has(play, 'mousetrap') || G.PARTS[m.way] !== 'cover' || G.WHOLE.has(m.way)) return false;
-  if (m.way !== 'drip') v.board[m.i] = m.d ? { c: -1, k: 'guard', d: m.d } : m.c != null ? { c: m.c } : play.stoneAt(m);
+  if (m.way !== 'drip') v.board[m.i] = m.d ? { c: -1, k: 'guard', d: m.d } : m.c != null ? { c: m.c } : play.stoneAt();
   if (fast) return true;
   const [x, y] = play.spot(m.i);
   play.start('drop', m.d ? `m${m.i}` : m.i, 300);

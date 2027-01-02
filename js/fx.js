@@ -325,7 +325,8 @@ export class FX {
     const art = lettering(text, Math.round(size * this.dpr), colors, edge);
     const fit = Math.min(1, max / (art.width / this.dpr));
     const [w, h] = [(art.width / this.dpr) * fit, (art.height / this.dpr) * fit];
-    const keep = clamp(x, w / 2 + 2, this.w - w / 2 - 2);
+    const half = Math.min(this.w / 2, w * 0.57 + 2); // for a moment it is bigger than that
+    const keep = clamp(x, half, this.w - half);
     this.add({
       life, wait,
       draw(g, t, p) {

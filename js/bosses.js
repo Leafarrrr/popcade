@@ -16,20 +16,20 @@
 export const PARTS = {
   // On a free square: a block there stops it.
   one: 'cover', pair: 'cover', clump: 'cover', slab: 'cover', col: 'cover', row: 'cover',
-  gold: 'cover', bill: 'cover', ooze: 'cover', dust: 'cover', splat: 'cover', drip: 'cover', nap: 'cover', stretch: 'cover', p2: 'cover', take: 'cover',
+  dust: 'cover', splat: 'cover', drip: 'cover', nap: 'cover', stretch: 'cover', p2: 'cover', take: 'cover',
   // Two stones, each the other's mirror image. And the King's guards: `guard` comes in from above, `flank` from a side.
   mirror: 'cover', guard: 'cover', flank: 'cover',
   // On one of your squares: pop it in time. `burrow` is where Sprinkles jumps in, `half` one half of Sweetheart's heart,
   // and `swat` what Mochi is about to push off the table.
-  gum: 'pop', grab: 'pop', lift: 'pop', burrow: 'pop', half: 'pop', swat: 'pop',
-  // A place: what is there when it comes down turns to stone.
-  foot: 'clear',
+  gum: 'pop', lift: 'pop', burrow: 'pop', half: 'pop', swat: 'pop',
   // A block of your tray: place it first.
   snatch: 'tray',
   // The board itself, or the glass over it.
   flip: 'move', push: 'move', light: 'move', slam: 'move', print: 'move', tumble: 'move', king: 'move',
   // Rivet's crane, whose load falls where the player lets it, and the paint of Spark & Splash.
   crane: 'move', brush: 'move',
+  // Big Shot's safe, and the sides that The Frame closes.
+  vault: 'move', frame: 'move',
   // What is around the board. Each of these has a way to stop it: see `STOP`.
   rew: 'move', bin: 'move', trade: 'move',
 };
@@ -123,41 +123,46 @@ export const FIGHTS = Object.fromEntries([
   twist('huge', 'Big blocks', { huge: 2 }, 'Big blocks, but only 2 a tray', { tune: 1.2 }),
 
   // ---- bosses of the first stage
-  boss('sticky', 'Sticky', 'Sticks gum on your squares. A pop only takes the gum off: the square stays. So pop them before the gum lands.',
+  // Each of them has a rule of his own that holds all the time (`trick`), and it is what makes one fight feel different
+  // from the next. His attacks are mostly single stones.
+  // `stick`: a block has to touch the last one. `slip`: blocks slide on, to the left and the right, and with a 2 up and down
+  // as well. `runs`: he is on the board himself, and runs on by so many squares with every block. `loot`: one color turns to
+  // stone when it pops, up to so many squares at a time. `rock`: this many blocks of a tray have a stone in them.
+  boss('sticky', 'Sticky', 'Every block must touch the last one. A pop sets you free, and so does a tray that can’t touch it.',
     { hello: 'You’re stuck with me now!', mark: ['Chew on this!', 'Sticky time!', 'Gum for everyone!'], blocked: 'Hey, my gum!', gloat: 'Stuck? Hee hee!', wins: 'Stuck forever!', bye: 'Ugh, I came unstuck!' },
     [
-      { every: EVERY, attack: 'gum*3 one', does: 'Sticks gum on 3 squares', what: 'Gum' },
-      { every: EVERY, attack: 'gum*4 one', does: 'Sticks gum on 4 squares', what: 'Gum' },
-      { every: EVERY, attack: 'gum*6 one*2', does: 'Sticks gum on 6 squares', what: 'Gum' },
-    ]),
-  boss('slimeball', 'Slimeball', 'His slime grows on the squares next to it. Break it early, before it spreads.',
-    { hello: 'Hope you like slime!', mark: ['Blorp!', 'Grow, my slimies!', 'More slime!'], blocked: 'Blorp?!', gloat: 'Slimed ya!', wins: 'All slime, all mine!', bye: 'Blorp… I’m all dried up!' },
+      { every: EVERY, attack: 'one*2', trick: { stick: 1 }, does: 'Each block must touch the last', what: 'Stones' },
+      { every: EVERY, attack: 'one*3', trick: { stick: 1 }, does: 'Each block must touch the last', what: 'Stones' },
+      { every: EVERY, attack: 'pair*2', trick: { stick: 1 }, does: 'Still sticky, and he throws pairs', what: 'Pairs' },
+    ], { tune: 0.95 }),
+  boss('slimeball', 'Slimeball', 'His slime is slippery: blocks slide on until something stops them. With every tray it flows another way.',
+    { hello: 'Hope you like slime!', mark: ['Blorp!', 'Slip and slide!', 'More slime!'], blocked: 'Blorp?!', gloat: 'Slimed ya!', wins: 'All slime, all mine!', bye: 'Blorp… I’m all dried up!' },
     [
-      { every: EVERY, attack: 'ooze*3', does: 'Slime grows by 3 squares', what: 'Slime' },
-      { every: EVERY, attack: 'ooze*4', does: 'Slime grows by 4 squares', what: 'Slime' },
-      { every: EVERY, attack: 'ooze*6', does: 'Slime grows by 6 squares', what: 'Slime' },
-    ], { skin: 'slime', begins: 2 }),
-  boss('speedy', 'Speedy', 'Something lands every tray. Small, but he never takes a break.',
+      { every: EVERY, attack: 'one*2', trick: { slip: 1 }, does: 'Blocks slide to one side', what: 'Stones' },
+      { every: EVERY, attack: 'one*2', trick: { slip: 2 }, does: 'Blocks slide in any direction', what: 'Stones' },
+      { every: EVERY, attack: 'one*3', trick: { slip: 2 }, does: 'Slippery, with more stones', what: 'Stones' },
+    ], { begins: 2, tune: 0.97 }),
+  boss('speedy', 'Speedy', 'He runs on with every block you place, and drops a stone with every new tray.',
     { hello: 'Better be quick, slowpoke!', mark: ['Zoom!', 'Too slow!', 'Next!', 'Keep up!'], blocked: 'Whoa, quick!', gloat: 'Out of breath?', wins: 'Fastest win ever!', bye: 'Too fast for me?!' },
     [
-      { every: [2, 1, 1], attack: ['one', 'one', 'one*2'], does: ['A stone lands {trays}', 'A stone lands {trays}', '2 stones land {trays}'], what: ['A stone', 'A stone', 'Stones'] },
-      { every: [1, 1, 1], attack: ['one', 'one*2', 'one*2'], does: ['A stone lands {trays}', '2 stones land {trays}', '2 stones land {trays}'], what: ['A stone', 'Stones', 'Stones'] },
-      { every: [1, 1, 1], attack: ['one*2', 'one*3', 'one*3'], does: ['2 stones land {trays}', '3 stones land {trays}', '3 stones land {trays}'], what: 'Stones' },
-    ]),
-  boss('thief', 'Color Thief', 'Steals one color: the shaking squares turn to stone, unless you pop them first.',
+      { every: EVERY, attack: 'one', trick: { runs: 2 }, does: 'Runs on with every block', what: 'A stone' },
+      { every: EVERY, attack: 'one*2', trick: { runs: 2 }, does: 'Runs on, with more stones', what: 'Stones' },
+      { every: EVERY, attack: 'one*2', trick: { runs: 3 }, does: 'Runs even faster', what: 'Stones' },
+    ], { tune: 1.15, knock: 'Wall him in, or pop a line with him in it, and he is [k:knocked out]!' }),
+  boss('thief', 'Color Thief', 'One color is his: what you pop of it turns to stone. After two trays he wants another one.',
     { hello: 'Ooh, I’ll take that color!', mark: ['Mine, all mine!', 'What a pretty color!', 'Yoink!'], blocked: 'My colors!', gloat: 'So grey. So lovely.', wins: 'The whole rainbow is mine!', bye: 'Fine, have your colors back!' },
     [
-      { every: EVERY, attack: 'grab:3 one', does: 'Turns 3 of a color to stone', what: 'A theft' },
-      { every: EVERY, attack: 'grab:4 one*2', does: 'Turns 4 of a color to stone', what: 'A theft' },
-      { every: EVERY, attack: 'grab:6 one*2', does: 'Turns 6 of a color to stone', what: 'A big theft' },
+      { every: EVERY, attack: 'one', trick: { loot: 2 }, does: 'One color turns to stone', what: 'A stone' },
+      { every: EVERY, attack: 'one', trick: { loot: 3 }, does: 'More of it turns to stone', what: 'A stone' },
+      { every: EVERY, attack: 'one*2', trick: { loot: 4 }, does: 'Even more turns to stone', what: 'Stones' },
     ], { tune: 0.92 }),
-  boss('blockhead', 'Blockhead', 'Throws clumps of stones, and they get bigger.',
+  boss('blockhead', 'Blockhead', 'Puts a rock in one of your blocks. You decide where it lands.',
     { hello: 'Try breaking these rocks!', mark: ['Rock incoming!', 'Catch!', 'Here comes a big one!'], blocked: 'Hey! No fair!', gloat: 'Ha! Rock solid!', wins: 'Rocks rule!', bye: 'My poor rocks!' },
     [
-      { every: EVERY, attack: 'clump', does: 'Throws clumps of stones', what: 'A clump' },
-      { every: EVERY, attack: 'slab', does: 'Throws bigger clumps', what: 'A big clump' },
-      { every: EVERY, attack: 'clump*2', does: 'Throws two clumps at once', what: 'Two clumps' },
-    ], { board: ['44....44', '4......4', '........', '...oo...', '...oo...', '........', '4......4', '44....44'] }),
+      { every: EVERY, attack: 'one', trick: { rock: 1 }, does: 'Puts a rock in one block', what: 'A stone' },
+      { every: EVERY, attack: 'one', trick: { rock: 1 }, does: 'Puts a rock in one block', what: 'A stone' },
+      { every: EVERY, attack: 'one*2', trick: { rock: 1 }, does: 'Still rocks, and more stones', what: 'Stones' },
+    ], { tune: 0.75, board: ['44....44', '4......4', '........', '........', '........', '........', '4......4', '44....44'] }),
   boss('peekaboo', 'Peekaboo', 'Hides blocks of your tray. You see the next one after you place one.',
     { hello: 'Peekaboo! Guess what’s next!', mark: ['Guess where!', 'No peeking!', 'Boo!'], blocked: 'You looked!', gloat: 'Surprise!', wins: 'Never saw it coming!', bye: 'You peeked, didn’t you?' },
     [
@@ -174,19 +179,20 @@ export const FIGHTS = Object.fromEntries([
     ], { tune: 1.06, walls: true, knock: 'Let nothing turn to stone, and he is [k:knocked out]!' }),
 
   // ---- bosses of the second stage
-  boss('bigshot', 'Big Shot', 'Throws gold bars. They take one hit more than a stone, and pay a coin when they break.',
-    { hello: 'Stones? How cheap. I throw gold.', mark: ['Keep the change!', 'Pocket money!', 'Big money!'], blocked: 'Hey, that was gold!', gloat: 'Money talks!', wins: 'Everything has a price!', bye: 'Okay, that was a big shot.' },
+  // `vault`: his safe, with so many coins in it. There is never more than one. `frame`: so many sides close, and the next time others.
+  boss('bigshot', 'Big Shot', 'His safe blocks your lines. Pop beside it 3 times to crack it open and take the coins.',
+    { hello: 'Stones? How cheap. I bring a safe.', mark: ['Keep the change!', 'Pocket money!', 'Big money!'], blocked: 'Hey, that was my gold!', gloat: 'Money talks!', wins: 'Everything has a price!', bye: 'Okay, that was a big shot.' },
     [
-      { every: EVERY, attack: 'gold one*2', does: 'Throws a gold bar', what: 'Gold' },
-      { every: EVERY, attack: 'gold*2 one*2', does: 'Throws 2 gold bars', what: 'Gold' },
-      { every: EVERY, attack: 'gold*3 one*2', does: 'Throws 3 gold bars', what: 'Gold' },
-    ]),
-  boss('frame', 'The Frame', 'A framed side can’t pop. When the frame moves on, all that is full there pops at once.',
+      { every: EVERY, attack: 'vault:4 one', does: 'His safe blocks your lines', what: 'A delivery' },
+      { every: EVERY, attack: 'vault:5 one*2', does: 'His safe blocks your lines', what: 'A delivery' },
+      { every: EVERY, attack: 'vault:6 one*3', does: 'His safe blocks your lines', what: 'A delivery' },
+    ], { tune: 0.95, knock: 'Crack his safe, and he is [k:knocked out]!' }),
+  boss('frame', 'The Frame', 'His frame closes in over the edges of your board. Less room, but shorter lines.',
     { hello: 'Nobody touches my edges!', mark: ['Picture perfect!', 'Straighten up!', 'Stay in the frame!'], blocked: 'You smudged it!', gloat: 'Framed!', wins: 'A masterpiece!', bye: 'Hey! You framed me!' },
     [
-      { every: EVERY, attack: 'light one*3', trick: { sides: 1 }, does: '1 framed side can’t pop', what: 'The frame moves' },
-      { every: EVERY, attack: 'light one*4', trick: { sides: 2 }, does: '2 framed sides can’t pop', what: 'The frame moves' },
-      { every: EVERY, attack: 'light pair*2', trick: { sides: 4 }, does: 'The 4 sides can’t pop', what: 'The frame lifts' },
+      { every: EVERY, attack: 'frame:2 one*2', does: 'His frame closes 2 sides', what: 'The frame' },
+      { every: EVERY, attack: 'frame:2 one*3', does: 'His frame closes 2 sides', what: 'The frame' },
+      { every: EVERY, attack: 'frame:4 one*3', does: 'His frame closes in even more', what: 'The frame' },
     ]),
   boss('double', 'Double Trouble', 'Every block you place lands twice, mirrored. So do their stones.',
     { hello: 'Seeing double? We’re the real ones!', mark: ['Two for you!', 'Double, double!', 'Twice the fun!'], blocked: 'Not twice!', gloat: 'Two against one!', wins: 'Double win!', bye: 'Double trouble? No trouble.' },
@@ -195,26 +201,28 @@ export const FIGHTS = Object.fromEntries([
       { every: [2, 1, 1], attack: 'mirror', trick: { twice: 1 }, does: 'Everything lands twice', what: 'Twin stones' },
       { every: [2, 2, 2], attack: 'mirror*2', trick: { twice: 1 }, does: 'Everything lands twice', what: '2 pairs of stones' },
     ], { tune: 2.4, even: true, walls: true, knock: 'Block all of their stones, and they are [k:knocked out]!' }),
-  boss('leaky', 'Leaky', 'Water drips onto your board. Block the drops, or each one refills his bar a little.',
+  // `water`: it rises by a row with every tray, up to so many. `stomp`: he steps where the last block went, every so many
+  // trays. `tax`: one block of the tray goes in his corner.
+  boss('leaky', 'Leaky', 'Only lines above the water pop. It rises with every tray, and every pop lets some out.',
     { hello: 'Free refills today!', mark: ['Drip… drip…', 'Got a bucket?', 'Here comes the rain!'], blocked: 'All plugged up!', gloat: 'What a mess!', wins: 'Washed away!', bye: 'Drip… drip… done.' },
     [
-      { every: EVERY, attack: 'drip*2 one*2', does: 'Drips that land refill his bar', what: 'Drips' },
-      { every: EVERY, attack: 'drip*3 one*2', does: 'Drips that land refill his bar', what: 'Drips' },
-      { every: EVERY, attack: 'drip*4 one*3', does: 'Drips that land refill his bar', what: 'Drips' },
-    ], { tune: 0.9 }),
-  boss('giant', 'The Giant', 'Steps on the board. Squares under his foot turn to stone, so pop them or keep out.',
+      { every: EVERY, attack: 'one', trick: { water: 3 }, does: 'The water keeps rising', what: 'A stone' },
+      { every: EVERY, attack: 'one*2', trick: { water: 4 }, does: 'The water rises even higher', what: 'Stones' },
+      { every: EVERY, attack: 'one*2', trick: { water: 5 }, does: 'The water rises even higher', what: 'Stones' },
+    ], { tune: 0.84 }),
+  boss('giant', 'The Giant', 'He steps where you put the last block of a tray, and turns it to stone. Aim for his own stones!',
     { hello: 'Think bigger, tiny!', mark: ['Fee, fi, fo…', 'Watch your toes!', 'Big step!'], blocked: 'Ow! My toe!', gloat: 'Tiny problem?', wins: 'Fum!', bye: 'The bigger they are…' },
     [
-      { every: EVERY, attack: 'foot one', does: 'Steps on 9 squares', what: 'His foot' },
-      { every: EVERY, attack: 'foot one*3', does: 'Steps on 9 squares, stones too', what: 'His foot' },
-      { every: EVERY, attack: 'foot*2 one*2', does: 'Steps with both feet', what: 'Both feet' },
-    ], { tune: 0.94 }),
-  boss('taxman', 'Taxman', 'Beating him pays 12 coins, but each bill that lands takes 1 off. Block them!',
+      { every: EVERY, attack: 'one*2', trick: { stomp: 2 }, does: 'Steps on your last block', what: 'Stones' },
+      { every: EVERY, attack: 'one*3', trick: { stomp: 2 }, does: 'Steps on your last block', what: 'Stones' },
+      { every: EVERY, attack: 'one*3', trick: { stomp: 1 }, does: 'Steps on every last block', what: 'Stones' },
+    ], { tune: 0.87, knock: 'Make him step on 3 stones at once, and he is [k:knocked out]!' }),
+  boss('taxman', 'Taxman', 'Beating him pays 12 coins. One block of every tray goes in his corner, or you pay a coin.',
     { hello: 'There’s a prize. After taxes.', mark: ['Tax day!', 'Sign here, please!', 'And one for me!'], blocked: 'Tax fraud!', gloat: 'It all adds up!', wins: 'Paid in full!', bye: 'Keep the change!' },
     [
-      { every: EVERY, attack: 'bill*2 one', does: 'Each bill costs 1 coin', what: 'Bills' },
-      { every: EVERY, attack: 'bill*3 one*2', does: 'Each bill costs 1 coin', what: 'Bills' },
-      { every: EVERY, attack: 'bill*5 one', does: 'Each bill costs 1 coin', what: 'Bills' },
+      { every: EVERY, attack: 'one*2', trick: { tax: 1 }, does: 'A block goes in his corner', what: 'Stones' },
+      { every: EVERY, attack: 'one*3', trick: { tax: 1 }, does: 'A block goes in his corner', what: 'Stones' },
+      { every: EVERY, attack: 'pair*2', trick: { tax: 1 }, does: 'Still taxes, and he throws pairs', what: 'Pairs' },
     ], { prize: 12 }),
   boss('judge', 'The Judge', 'Only rows can pop, then only columns. When the rule changes, the lines that waited pop at once.',
     { hello: 'Order on the board!', mark: ['New ruling!', 'Order! Order!', 'The court has decided!'], blocked: 'Objection!', gloat: 'Guilty!', wins: 'Case closed!', bye: 'Case dismissed!' },
@@ -223,20 +231,21 @@ export const FIGHTS = Object.fromEntries([
       { every: [3, 2, 2], attack: 'light one*3', trick: { rule: 1 }, does: 'Only rows, then only columns', what: 'A new rule' },
       { every: [2, 1, 1], attack: 'light one*2', trick: { rule: 1 }, does: 'A new rule {trays}', what: 'A new rule' },
     ], { tune: 0.97 }),
-  boss('pooper', 'Party Pooper', 'Blows confetti all over the board. If it fills a line, that line pops.',
-    { hello: 'No fun allowed!', mark: ['Party’s over!', 'Bah, confetti!', 'Surprise… not.'], blocked: 'You swept it up?!', gloat: 'Told you. No fun.', wins: 'Everybody go home!', bye: 'Fine… party on.' },
+  // `party`: no line pops before the last block of the tray. `takes`: he places the last one himself, if the one before it didn't pop.
+  boss('pooper', 'Party Pooper', 'Nothing pops until your tray is empty. Then it all goes at once!',
+    { hello: 'No fun allowed!', mark: ['Party’s over!', 'Not yet!', 'Surprise… not.'], blocked: 'You swept it up?!', gloat: 'Told you. No fun.', wins: 'Everybody go home!', bye: 'Fine… party on.' },
     [
-      { every: EVERY, attack: 'dust*4 one', does: 'Blows 4 squares of confetti', what: 'Confetti' },
-      { every: EVERY, attack: 'dust*6 one', does: 'Blows 6 squares of confetti', what: 'Confetti' },
-      { every: EVERY, attack: 'dust*8 one*2', does: 'Blows 8 squares of confetti', what: 'Confetti' },
-    ], { tune: 1.06 }),
-  boss('snatcher', 'Snatcher', 'Wants a block of your tray. Place it first, or he throws it on the board as stones.',
+      { every: EVERY, attack: 'one*3', trick: { party: 1 }, does: 'Lines wait for your last block', what: 'Stones' },
+      { every: EVERY, attack: 'pair*2', trick: { party: 1 }, does: 'Lines wait, and he throws pairs', what: 'Pairs' },
+      { every: EVERY, attack: 'pair*3', trick: { party: 1 }, does: 'Lines wait, and he throws pairs', what: 'Pairs' },
+    ], { tune: 1.25 }),
+  boss('snatcher', 'Snatcher', 'Puts the last block of your tray down himself, unless the one before it pops.',
     { hello: 'Ooh, shiny block. Mine!', mark: ['I’ll take that one!', 'Finders keepers!', 'Ooh, gimme!'], blocked: 'I wanted that!', gloat: 'Easy pickings!', wins: 'Into the sack with you!', bye: 'Here, have it back!' },
     [
-      { every: EVERY, attack: 'snatch one', does: 'Snatches a block of your tray', what: 'A snatch' },
-      { every: [3, 2, 2], attack: 'snatch one*2', does: 'Snatches a block of your tray', what: 'A snatch' },
-      { every: [2, 2, 1], attack: 'snatch one*3', does: 'Snatches more often', what: 'A snatch' },
-    ], { tune: 1.05 }),
+      { every: EVERY, attack: 'one*2', trick: { takes: 1 }, does: 'He plays your last block', what: 'Stones' },
+      { every: EVERY, attack: 'one*3', trick: { takes: 1 }, does: 'He plays your last block', what: 'Stones' },
+      { every: EVERY, attack: 'pair*2', trick: { takes: 1 }, does: 'Still does, and throws pairs', what: 'Pairs' },
+    ]),
   boss('lock', 'The Lock', 'Puts chains on your blocks. A pop opens them.',
     { hello: 'No way out!', mark: ['Clink!', 'Lock and load!', 'Where’s your key?'], blocked: 'Not my chains!', gloat: 'Locked out!', wins: 'I threw away the key!', bye: 'How did you get the key?!' },
     [

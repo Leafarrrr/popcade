@@ -58,11 +58,12 @@ export function paintSide(play) {
     // The next bonus block shows while the first one of the pile is in hand.
     const piece = k !== away ? kept[k] : kept[k].bonus ? kept[gifts[1]] : null;
     const glass = !!piece && !!play.look({ c: piece.c }).glass;
-    const look = piece ? `${piece.s} ${piece.c} ${glass}` : '';
+    const stone = piece?.rock != null ? play.look(play.stoneAt()) : null;
+    const look = piece ? `${piece.s} ${piece.c} ${glass} ${stone ? piece.rock : ''}` : '';
     if (node.look !== look) {
       node.look = look;
       $('canvas', node)?.remove();
-      if (piece) node.prepend(blockCanvas({ ...piece, glass }, inside(node), across(piece)));
+      if (piece) node.prepend(blockCanvas({ ...piece, glass, stone }, inside(node), across(piece)));
     }
     if (piece) $('canvas', node).classList.toggle('dim', !play.goes(piece, G.KEPT + k));
     node.classList.toggle('loaded', !!piece?.pocket && loaded(run)); // a crown does something with it

@@ -150,7 +150,7 @@ const SMASH = {
       const had = e.cells.map((i) => v.board[i]);
       for (const i of e.cells) v.board[i] = null;
       play.spare(e.cells);
-      const last = () => { v.board[e.spot] = play.stoneAt({}); play.paintLine(); };
+      const last = () => { v.board[e.spot] = play.stoneAt(); play.paintLine(); };
       if (fast) { last(); return; }
       const [x, y] = play.spot(e.spot);
       e.cells.forEach((i, k) => {
@@ -467,7 +467,7 @@ export const ON = {
     const last = 0.62 + (count - 1) * GAP + (e.slot >= 0 ? 0.12 : 0);
     play.step((last + 0.74) * 1000, (fast) => {
       const { view: v, fx, css } = play;
-      const food = e.cells.map((i, k) => { const [x, y] = play.spot(i); const cell = play.look(v.board[i] || play.stoneAt({})); return { i, x, y, cells: [[0, 0]], w: 1, h: 1, s: css, color: cell.s || -1, art: square(cell, css * fx.dpr), leaves: 0.24 + k * GAP, lands: 0.62 + k * GAP }; });
+      const food = e.cells.map((i, k) => { const [x, y] = play.spot(i); const cell = play.look(v.board[i] || play.stoneAt()); return { i, x, y, cells: [[0, 0]], w: 1, h: 1, s: css, color: cell.s || -1, art: square(cell, css * fx.dpr), leaves: 0.24 + k * GAP, lands: 0.62 + k * GAP }; });
       if (e.slot >= 0 && v.tray[e.slot]) {
         const p = v.tray[e.slot];
         const [x, y] = play.slotCenter(e.slot);

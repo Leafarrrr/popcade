@@ -558,7 +558,8 @@ export function dress(play) {
   if (his) { face.append(tube('ask')); tubes(face); showHis(play); }
   if (who) $('img', face).src = `img/bosses/${who.id}.webp`;
   name.textContent = who ? who.name : his ? G.FIGHTS[HE].name : '';
-  name.classList.toggle('long', name.textContent.length > 13);
+  name.classList.toggle('long', name.textContent.length > 11);
+  play.fitLine();
   face.style.opacity = guest === '' || play.out ? 0 : ''; // nobody there yet, or the King is out on the board
 }
 /** What each of his blocks is made of. */
