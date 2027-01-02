@@ -88,7 +88,6 @@ function* pressing(play) {
     if (G.trapsOf(play.run).length) yield ['duo-trap', 'That one comes down in a small gap. <b>Leave it open</b>: the trap snaps, and its row and column pop!'];
     if (kinds.has('cover')) yield ['mark', 'It lands there after this tray. Put a block in its place first!'];
     if (kinds.has('pop') && !ways.has('half')) yield ['mark-pop', `${heIs} after your shaking squares. Pop them before this tray is empty!`];
-    if (kinds.has('clear')) yield ['mark-foot', `${he} come${he === 'They' ? '' : 's'} down on that shadow. Keep it empty, and nothing breaks!`];
     if (kinds.has('tray')) yield ['mark-tray', `${he} ${wants} the shaking block. Place it first, or it comes back as stones!`];
     const k = v.moves?.[0]?.k;
     if (k && !D.HINTS[k]) {
@@ -107,7 +106,7 @@ function* pressing(play) {
   if (f.tray.some((p) => p?.tied)) yield ['tied', 'That block is tied up. Pop a line to free it, or swap it.'];
   if (v.ripe) yield ['set-bigpop', `A full line, and it waits for <b>${plural(v.ripe.left, 'block')}</b>! Fill another one to pop both.`];
   if (v.kept.some((p) => p.bonus)) yield ['set-streak', 'A <b>bonus block</b>! It waits beside Swap. Use it whenever you like.'];
-  if (v.frozen.rows.length + v.frozen.cols.length) yield ['frozen', foe.id === 'judge' ? 'Only the lines with blue lamps can pop. Full ones wait their turn.' : 'Lines at the golden side can’t pop. Full ones wait!'];
+  if (v.frozen.rows.length + v.frozen.cols.length && !v.water && !v.party) yield ['frozen', 'Only the lines with blue lamps can pop. Full ones wait their turn.']; // what water and a party do is on the line
   if (f.board.some((cell) => cell?.g)) yield ['gum', `A square with ${play.gum === 'kiss' ? 'a kiss' : 'gum'} needs two pops: the first one cleans it.`];
   if (f.board.some(isStone)) yield ['stone', 'A stone stops its lines. Pop a line right beside it to break it!'];
   // A block fits nowhere, but others do: that is what swaps are for.
@@ -119,7 +118,8 @@ function* restful(play) {
   const stones = f.board.some(isStone);
   if (foe.boss && f.no === 1) yield ['boss', `A boss! Break all <b>${foe.phases.length} bars</b>. One pop breaks one at most.`];
   if (run.stats.blocks < 1) yield ['three', `Now you get <b>${plural(f.tray.length, 'block')}</b> at a time. Use them all, and new ones come.`];
-  if (TWIST[map.id]) yield [`map-${map.id}`, TWIST[map.id]];
+  const { id } = G.wholeOf(map);
+  if (TWIST[id]) yield [`map-${id}`, TWIST[id]];
   if (run.stats.pops > 0) yield ['bar', foe.boss ? 'Pops empty his red bars. Break them all to win!' : 'Pops fill the yellow bar. Fill it up to win!'];
   // The trick of a build, the first time it is on.
   const [set] = G.setsOf(run);

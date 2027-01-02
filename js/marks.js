@@ -92,7 +92,7 @@ export const gumArt = (kind, s) => drawn(`gum|${kind}`, s, s, (g) => paintGum(g,
 
 // ================================================================ all the marks
 
-/** Nothing will come of this mark, as things are now: it is covered, popped, or there is nothing under the foot. */
+/** Nothing will come of this mark, as things are now: it is covered, or popped. */
 export function met(board, marks, m) {
   const cell = board[m.i];
   const mine = !!cell && !isStone(cell);
@@ -101,7 +101,6 @@ export function met(board, marks, m) {
   if (G.WHOLE.has(m.way)) return marks.some((x) => x.g === m.g && x.way === m.way && (m.way === 'lift' ? !board[x.i] || isStone(board[x.i]) || !!board[x.to] : !!board[x.i]));
   switch (G.PARTS[m.way]) {
     case 'pop': return !mine;
-    case 'clear': return !mine;
     case 'tray': return false;
     default: return !!cell;
   }
@@ -113,7 +112,7 @@ function whatOf(play, m) {
   if (m.way === 'take') return { c: -1, k: 'crown', id: m.id };
   if (m.way === 'p2') return { c: -1, k: 'p2' };
   if (m.c != null) return { c: m.c };
-  return play.stoneAt(m);
+  return play.stoneAt();
 }
 /** The picture of it, `s` wide. */
 export function artOf(play, m, s) {
@@ -129,7 +128,7 @@ export function drawMarks(play, g, now, ghost) {
   const held = new Set([...(ghost?.cells || []), ...(ghost?.twin || [])]);
   const full = (i) => !!v.board[i] || held.has(i);
   const traps = trapped(play, ghost); // what hangs over one of these falls right into it
-  const whole = new Map(); // a foot, a nap and a whole block are one thing each
+  const whole = new Map(); // a nap and a whole block are one thing each
   const men = [];
   for (const m of v.marks) {
     const p = since(m, now);
@@ -160,11 +159,11 @@ export function drawMarks(play, g, now, ghost) {
     g.globalAlpha = Math.min(1, p * 2.5) * seen(play) * 0.88;
     drawGuard(g, x + (0.5 + dc * go) * s, y + (0.93 + dr * go) * s, s, m.d, { up: above(play, now, m.i, p) * 0.5 + go });
   }
-  for (const list of whole.values()) AS_ONE[list[0].way](play, g, list, now, { full, ghost, held });
+  for (const list of whole.values()) AS_ONE[list[0].way](play, g, list, now, { full, ghost });
   g.globalAlpha = 1;
 }
 /** What is drawn in one piece, over all of its squares. */
-const AS_ONE = { foot: drawFoot, nap: drawNap, stretch: drawNap, play: drawBlock, p2: drawBlock, lift: drawLift };
+const AS_ONE = { nap: drawNap, stretch: drawNap, play: drawBlock, p2: drawBlock, lift: drawLift };
 
 /** What is over a square of yours before it happens to it. finals.js has more of them. */
 export const STICK = {
@@ -194,8 +193,7 @@ export function nerves(play, now, ghost) {
   const shiver = (i, k = 0.6 + 0.7 * near, more = {}) => mind(i, { dx: Math.sin(now / 33 + i * 1.7) * 0.02 * k, dy: Math.cos(now / 39 + i * 2.3) * 0.014 * k, turn: Math.sin(now / 46 + i * 2.9) * 0.045 * k, ...more });
   for (const m of play.distracted ? [] : v.marks || []) {
     if (m.off || now < (m.t0 || 0) || isStone(v.board[m.i])) continue;
-    if (m.way === 'grab') shiver(m.i, undefined, { pale: 0.2 + 0.3 * near + 0.24 * Math.sin(now / 260) }); // the color drains out of it, and comes back
-    else if (G.PARTS[m.way] === 'pop' || G.PARTS[m.way] === 'clear') shiver(m.i);
+    if (G.PARTS[m.way] === 'pop') shiver(m.i);
   }
   if (!play.landing) {
     for (const m of v.moves || []) if (!m.off) UPSET[m.k]?.(play, m, now, { mind, shiver, ghost });
@@ -246,26 +244,6 @@ const span = (list) => {
   const [r0, r1, c0, c1] = [Math.min(...rs), Math.max(...rs) + 1, Math.min(...cs), Math.max(...cs) + 1];
   return { r0, c0, h: r1 - r0, w: c1 - c0 };
 };
-
-/** Something big comes down here. It hurts only the squares under it, so an empty place is a safe one. */
-function drawFoot(play, g, list, now, { ghost, held }) {
-  const { cell: s, view: v } = play;
-  const p = since(list[0], now);
-  const { r0, c0, w, h } = span(list);
-  const hurts = list.some(({ i }) => (held.has(i) || (v.board[i] && !isStone(v.board[i]))) && !ghost?.lines.has(i));
-  const [x, y, up, alpha] = [X(play, c0), Y(play, r0), above(play, now, list[0].g, p) * 1.8, Math.min(1, p * 2)];
-  g.save();
-  shadow(g, x, y, w * s, h * s, s, up * 0.8, alpha, 0.9);
-  rim(g, x, y, w * s, h * s, s, !hurts, alpha * (hurts ? 0.4 : 0.8));
-  g.globalAlpha = alpha * (hurts ? seen(play) : 0.34);
-  drawShoe(g, x + (w * s) / 2, y + (h * s) / 2 - up * s, w * s * (0.88 + 0.2 * up));
-  g.restore();
-}
-function drawShoe(g, x, y, w) {
-  if (paintProp(g, 'boots', x, y, w * 0.86)) return;
-  g.fillStyle = 'rgba(20,24,74,.7)';
-  for (const d of [-1, 1]) { g.beginPath(); g.ellipse(x + d * w * 0.2, y + d * w * 0.06, w * 0.15, w * 0.3, 0, 0, TAU); g.fill(); }
-}
 
 /** Where the cat is going to sleep: one block on any of these squares, and he finds another bed. Or where he is going to stretch out, wherever there is room. */
 function drawNap(play, g, list, now, { full }) {
@@ -338,6 +316,8 @@ function trace(g, loops, s, q, r) {
   }
 }
 /** Some squares as one thing, cells [r, c] from their top left corner: what is on them, or `line`, the way around them. */
+/** The way around squares that touch, each as [row, column], from the top left corner of the board: `q` inside of it, with corners as round as `r`. */
+export const outline = (g, cells, s, q, r) => trace(g, around(cells), s, q, r);
 const keyOf = (cells) => cells.map((c) => c.join('.')).join('|');
 const sizeOf = (cells, s) => [(Math.max(...cells.map(([, c]) => c)) + 1) * s, (Math.max(...cells.map(([r]) => r)) + 1) * s];
 const lookArt = (cells, looks, s) => drawn(`looks|${keyOf(cells)}|${looks.map((x) => [x.k, x.c, x.s, x.hp].join('.')).join('|')}`, ...sizeOf(cells, s), (g) => cells.forEach(([r, c], k) => g.drawImage(square(looks[k], s), c * s, r * s, s, s)));
@@ -492,6 +472,7 @@ export function drawGuard(g, x, y, s, d, { up = 0, turn = 0, sx = 1, sy = 1, air
  */
 export const OUT = {
   king: { id: 'king', pic: 'bosses/king', high: 2.42, wide: 2 }, // his crown sticks out
+  speedy: { id: 'speedy', pic: 'bosses/speedy', high: 1.36, wide: 1, turns: true }, // he looks where he runs
   mouse: { id: 'mouse', pic: 'bosses/mouse', high: 1.24, wide: 1 },
   loaf: { id: 'mochi', pic: 'props/nap', high: 1.56, wide: 2 },
 };
@@ -530,6 +511,7 @@ export function drawMen(play, g, now, ghost) {
     const as = { up: a.up + (m.big ? 0 : 0.02 * (1 + sway)), turn: a.spin + (scared ? Math.sin(now / 27) * 0.09 : sway * 0.03), sx: a.sx * (1 - 0.012 * sway), sy: a.sy * (1 + 0.02 * sway) };
     g.globalAlpha = a.fade;
     const [x, y] = [X(play, G.colOf(m.i) + (m.big ? 1 : 0.5) + a.dx), Y(play, row(m) + 0.93 + a.dy)];
+    if (m.who && OUT[m.who].turns && (a.flip ?? v.faces === 'left')) as.sx *= -1;
     if (m.big || m.who) drawOut(g, m.who || 'king', x, y, s, m.who === 'mouse' ? { ...as, fat: v.fed } : as); else drawGuard(g, x, y, s, m.d, as);
   }
   g.globalAlpha = 1;
@@ -606,12 +588,6 @@ export const PLAN = {
     g.translate(((dx ? map.w : map.h) / -2) * s - s * (0.12 + far * 1.6), 0); g.rotate(Math.PI / 2);
     paintPose(g, t > 0.12 && t < 0.4 ? 32 : 31, 0, s * 0.62, (s / 40) * UNIT * 0.92);
   },
-  /** The sides the frame goes to next. */
-  light(play, g, now, next) {
-    if (play.actor.id !== 'frame') return; // the other one has lamps for it
-    g.globalAlpha = 0.34 + 0.2 * Math.sin(now / 260);
-    for (const lane of lanes(play, next)) gilded(g, play.cell, lane, 0.08, '#ffd23a');
-  },
   /** The King is coming down himself: his shadow is there before him. */
   king(play, g, now, { cells }) {
     const { cell: s, near } = play;
@@ -650,13 +626,11 @@ const boxesOf = (play, way, n) => G.spansOf(way, G.lineOf(way, n)).map(([a, b]) 
   ? { x: X(play, a), y: Y(play, n), w: play.cell * (b - a), h: play.cell }
   : { x: X(play, n), y: Y(play, a), w: play.cell, h: play.cell * (b - a) }));
 const fillLine = (play, g, way, n) => { for (const { x, y, w, h } of boxesOf(play, way, n)) g.fillRect(x, y, w, h); };
-/** All the lines that can't pop, as such boxes. */
-const lanes = (play, { rows, cols }) => [...rows.flatMap((n) => boxesOf(play, 'row', n)), ...cols.flatMap((n) => boxesOf(play, 'col', n))];
 const isFull = (board, way, n) => G.lineOf(way, n).every((i) => board[i] && !isStone(board[i]));
 
 export function drawFrozen(play, g, now) {
   const { frozen, board } = play.view;
-  if (!frozen || !(frozen.rows.length + frozen.cols.length)) return;
+  if (!frozen || frozen.all || !(frozen.rows.length + frozen.cols.length)) return; // with Party Pooper they have a look of their own
   g.save();
   // A full line that has to wait glows: it goes as soon as it may.
   const glow = 0.5 + 0.5 * Math.sin(now / 150);
@@ -665,16 +639,8 @@ export function drawFrozen(play, g, now) {
     g.fillStyle = `rgba(255,255,255,${0.14 + 0.24 * glow})`;
     fillLine(play, g, way, n);
   }
-  if (play.actor.id !== 'judge') { // his are told by the lamps
-    // A slim picture frame of gold, around the sides that can't pop.
-    const all = lanes(play, frozen);
-    g.fillStyle = 'rgba(255,196,28,.1)';
-    for (const { x, y, w, h } of all) g.fillRect(x, y, w, h);
-    for (const [wide, color] of [[0.17, INK], [0.1, '#ffc41c'], [0.03, '#fff6c0']]) for (const lane of all) gilded(g, play.cell, lane, wide, color);
-  }
   g.restore();
 }
-const gilded = (g, s, { x, y, w, h }, wide, color) => { g.strokeStyle = color; g.lineWidth = s * wide; box(g, x + s * 0.09, y + s * 0.09, w - s * 0.18, h - s * 0.18, s * 0.16); g.stroke(); };
 
 // ================================================================ the tray
 

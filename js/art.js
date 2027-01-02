@@ -24,9 +24,8 @@ const TONES = {
   fur: { hi: '#fffdf6', lite: '#fff3df', base: '#f8e2c2', dark: '#e2bf92', deep: '#a8805a' },
   lead: { hi: '#ccd1dd', lite: '#969db1', base: '#70778c', dark: '#4c5266', deep: '#2b2f3e' },
   gold: { hi: '#fffbd0', lite: '#ffe77a', base: '#ffc93c', dark: '#e39a16', deep: '#8f5606' },
-  bill: { hi: '#ffffff', lite: '#fcfdf4', base: '#eef3df', dark: '#c3cfa9', deep: '#6f7d57' },
-  // Not on the board: what flies off a Slimeball and off the cat.
-  slime: { hi: '#f0ffb0', lite: '#d8ff5c', base: '#a8e02e', dark: '#7cb812', deep: '#4c7a00' },
+  safe: { hi: '#fffbd0', lite: '#ffe77a', base: '#ffc93c', dark: '#e39a16', deep: '#8f5606' }, // in pieces
+  // Not on the board: what flies off the cat.
   cat: { hi: '#fffdf6', lite: '#fff3df', base: '#f8e2c2', dark: '#e2bf92', deep: '#a8805a' },
   // These are no stones: a crown of yours that was put on the board, a square of Player 2, and one that somebody has played there on his turn.
   gilt: { hi: '#fff8cc', lite: '#ffe47a', base: '#ffc83a', dark: '#e09514', deep: '#8f5606' },
@@ -267,21 +266,6 @@ export const heart = (g, x, y, r) => {
   g.closePath();
 };
 
-function eye(g, x, y, r) {
-  g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
-  g.fillStyle = INK; g.beginPath(); g.arc(x + r * 0.2, y + r * 0.22, r * 0.58, 0, 7); g.fill();
-  g.fillStyle = '#fff'; g.beginPath(); g.arc(x + r * 0.02, y - r * 0.02, r * 0.2, 0, 7); g.fill();
-}
-/** One of Slimeball's little ones. */
-function paintSlime(g, s) {
-  g.fillStyle = '#4c7a00'; box(g, s * 0.04, s * 0.1, s * 0.92, s * 0.87, s * 0.3); g.fill();
-  g.fillStyle = fade(g, 0, s, '#d8ff5c', '#8ed11a'); box(g, s * 0.04, s * 0.05, s * 0.92, s * 0.84, s * 0.32); g.fill();
-  g.fillStyle = 'rgba(255,255,255,.65)'; g.beginPath(); g.ellipse(s * 0.3, s * 0.18, s * 0.14, s * 0.06, -0.3, 0, 7); g.fill();
-  eye(g, s * 0.34, s * 0.46, s * 0.13); eye(g, s * 0.66, s * 0.46, s * 0.13);
-  g.strokeStyle = '#3f6400'; g.lineWidth = s * 0.055; g.lineCap = 'round';
-  g.beginPath(); g.arc(s * 0.5, s * 0.6, s * 0.11, 0.2, Math.PI - 0.2); g.stroke();
-}
-
 /** What sets each boss's stones apart, drawn over their colored squares. */
 const SKIN_ART = {
   // Player Two's own: grey, with "2P" on it in the cabinet's letters.
@@ -357,23 +341,6 @@ const SKIN_ART = {
     g.fillStyle = '#8a91a6'; g.beginPath(); g.arc(s * 0.5, s * 0.44, s * 0.29, 0, 7); g.fill();
     star(g, s * 0.5, s * 0.45, s * 0.17); g.fillStyle = '#5c6378'; g.fill();
   },
-  // Big Shot's gold bars: the stamp of the mint, and a glint.
-  gold(g, s) {
-    g.strokeStyle = '#b87410'; g.lineWidth = s * 0.045; g.lineJoin = 'round';
-    box(g, s * 0.22, s * 0.24, s * 0.56, s * 0.42, s * 0.08); g.stroke();
-    star(g, s * 0.5, s * 0.46, s * 0.15); g.fillStyle = '#b87410'; g.fill();
-    g.fillStyle = '#ffffff'; sparkle(g, s * 0.76, s * 0.2, s * 0.13);
-  },
-  // Taxman's bills: a few lines nobody reads, and a red stamp.
-  bill(g, s) {
-    g.fillStyle = '#9fae83';
-    for (const [y, w] of [[0.2, 0.44], [0.34, 0.6], [0.48, 0.3]]) g.fillRect(s * 0.2, s * y, s * w, s * 0.055);
-    g.save(); g.translate(s * 0.64, s * 0.6); g.rotate(-0.3);
-    g.strokeStyle = g.fillStyle = '#e0283f'; g.lineWidth = s * 0.05;
-    g.beginPath(); g.arc(0, 0, s * 0.17, 0, 7); g.stroke();
-    g.font = `${s * 0.24}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('%', 0, s * 0.015);
-    g.restore();
-  },
 };
 
 /** What sticks to a square: chewing gum, or one of Sweetheart's kisses. */
@@ -427,12 +394,12 @@ export function paintGum(g, s, kind) {
  * whole one has bolts or a gold rim, and a last hit away it is cracked.
  */
 function paintStone(g, s, hp, skin) {
-  if (skin === 'slime') paintSlime(g, s); else paintTile(g, s, skin === 'cat' ? 'fur' : skin || (hp ? 'iron' : -1));
+  paintTile(g, s, skin === 'cat' ? 'fur' : skin || (hp ? 'iron' : -1));
   g.save();
   box(g, s * 0.03, s * 0.03, s * 0.94, s * 0.87, s * 0.2); g.clip();
   if (skin) {
     SKIN_ART[skin]?.(g, s);
-    if (hp > (skin === 'gold' ? 2 : 1)) { g.strokeStyle = skin === 'gold' ? '#ffffff' : '#ffc41c'; g.lineWidth = s * 0.075; box(g, s * 0.11, s * 0.1, s * 0.78, s * 0.72, s * 0.13); g.stroke(); }
+    if (hp > 1) { g.strokeStyle = '#ffc41c'; g.lineWidth = s * 0.075; box(g, s * 0.11, s * 0.1, s * 0.78, s * 0.72, s * 0.13); g.stroke(); }
   } else {
     g.fillStyle = hp ? 'rgba(20,26,58,.3)' : 'rgba(60,70,100,.28)';
     for (const [x, y, z] of DOTS) { g.beginPath(); g.ellipse(x * s, y * s, z * s * 1.1, z * s * 0.8, 0.4, 0, 7); g.fill(); }
@@ -508,10 +475,11 @@ export function hammer(s) {
   return canvas;
 }
 
-/** Draw a block with its top-left corner at (x, y), `cell` pixels per square. */
+/** Draw a block with its top-left corner at (x, y), `cell` pixels per square. `piece.stone`: how the rock in it looks, if it has one. */
 export function drawBlock(g, piece, x, y, cell, sharp = 1) {
   const sprite = square({ c: piece.c, glass: piece.glass }, cell * sharp);
-  for (const [r, c] of SHAPES[piece.s].cells) g.drawImage(sprite, x + c * cell, y + r * cell, cell, cell);
+  const rock = piece.stone && square(piece.stone, cell * sharp);
+  SHAPES[piece.s].cells.forEach(([r, c], k) => g.drawImage(rock && k === piece.rock ? rock : sprite, x + c * cell, y + r * cell, cell, cell));
 }
 
 /** A canvas element showing one block, for menus. `size` is its size in CSS pixels. */

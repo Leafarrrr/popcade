@@ -51,10 +51,10 @@ export function arrive(play, m, fast) {
     else if (m.way === 'swat') v.board[m.i] = null;
     else if (m.way === 'burrow') v.board[m.i] = { c: -1, k: 'mouse' };
     else if (m.way === 'lift') { v.board[m.i] = null; v.board[m.to] = was; }
-    else if (m.way === 'nap' || m.way === 'stretch') v.board[m.i] = { ...play.stoneAt({}), s: 'cat', w: play.fight.link };
+    else if (m.way === 'nap' || m.way === 'stretch') v.board[m.i] = { ...play.stoneAt(), s: 'cat', w: play.fight.link };
     else if (m.d) v.board[m.i] = { c: -1, k: 'guard', d: m.d };
     else if (m.c != null) v.board[m.i] = { c: m.c };
-    else if (m.way !== 'drip') v.board[m.i] = play.stoneAt(m);
+    else if (m.way !== 'drip') v.board[m.i] = play.stoneAt();
   }
   play.paintLine();
   if (fast) return;
@@ -72,13 +72,6 @@ export function arrive(play, m, fast) {
       sound.splat(); buzz.go(12);
       return;
     }
-    if (m.way === 'grab') {
-      play.start('jelly', m.i, 460);
-      fx.orb(x, y, ...play.faceSpot(), { color: paintOf(was?.c).lite, size: 22, life: 0.42 });
-      fx.cubes(x, y, css * 0.7, was?.c ?? 3, 3, 0.7);
-      sound.square(m.k || 0); buzz.go(10);
-      return;
-    }
     if (m.way === 'drip') {
       fx.ring(x, y + css * 0.2, css * 0.1, css * 0.8, { color: '#8fdcff', width: 7, life: 0.4 });
       fx.stars(x, y, 6, { power: 0.9, size: 12, colors: ['#3fc1ff', '#a8ecff', '#fff'], spread: css * 0.2 });
@@ -87,16 +80,16 @@ export function arrive(play, m, fast) {
       return;
     }
     const color = m.c != null;
-    play.start(m.way === 'ooze' ? 'grow' : 'drop', m.i, m.way === 'ooze' ? 420 : 360);
+    play.start('drop', m.i, 360);
     if (!m.quiet) play.waves.push({ x: G.colOf(m.i) + 0.5, y: G.rowOf(m.i) + 0.5, t0: performance.now(), power: 0.12 });
     fx.stars(x, y + css * 0.35, m.quiet ? 3 : 5, { power: 0.8, size: 14, colors: color ? [paintOf(m.c).lite, '#fff'] : ['#eef1f8', '#c9d0e0', '#fff'], spread: css * 0.3, fall: 40 });
     if (m.quiet) return; // part of something bigger, that makes its own noise
-    if (m.way === 'splat') { fx.cubes(x, y, css * 0.6, m.c, 4, 0.8); sound.splat(); } else if (color) sound.square(m.k || 0); else if (m.way === 'ooze') sound.grow(); else sound.stone(m.k);
+    if (m.way === 'splat') { fx.cubes(x, y, css * 0.6, m.c, 4, 0.8); sound.splat(); } else if (color) sound.square(m.k || 0); else sound.stone(m.k);
     if (!color) play.punch(1.6);
     buzz.go(14);
     return;
   }
-  if (pops || m.silent) return; // its square went in time: nothing is left to happen
+  if (pops) return; // its square went in time: nothing is left to happen
   if (v.board[m.i]) play.start('jelly', m.i, 480);
   fx.ring(x, y, css * 0.35, css * 1.2, { color: '#7dffa0', width: 9 });
   fx.stars(x, y, 7, { power: 1.1, size: 14, colors: ['#fff', '#b8ffcb', '#43e06a'] });
@@ -202,7 +195,7 @@ function toss(play, all) {
 
 /** Thrown one after another from his hands, in a high arc. Paper flutters down like leaves. Who has two heads throws with both at once. */
 function lob(play, all) {
-  const leaf = (m) => m.way === 'dust' || !!m.bill;
+  const leaf = (m) => m.way === 'dust';
   const quick = play.actor.id === 'speedy';
   const [WIND, T] = [quick ? 90 : 150, quick ? 290 : all.some(leaf) ? 680 : 430];
   const groups = groupsOf(all);
@@ -251,35 +244,6 @@ function lob(play, all) {
   };
 }
 
-/** Slime needs no flight: it creeps over from the square beside it. */
-function ooze(play, all) {
-  const GAP = 110;
-  all.forEach((m, k) => { m.k = k; });
-  return {
-    ms: 260 + all.length * GAP,
-    go(at) {
-      swing(play.node.face, Array.from({ length: 7 }, (_, k) => ({ transform: k % 2 ? 'scale(1.2, .84)' : 'scale(.9, 1.16)' })), { duration: 700, easing: 'ease-in-out' });
-      all.forEach((m, k) => {
-        const [x, y] = play.spot(m.i);
-        play.later(at + k * GAP, () => { if (m.open) play.fx.stars(x, y, 5, { power: 0.7, size: 13, colors: ['#d8ff5c', '#8ed11a', '#fff'], spread: play.css * 0.4 }); });
-        play.must(at + k * GAP + 90, () => arrive(play, m, false));
-      });
-    },
-  };
-}
-
-/** He takes the color out of your squares, and it flies to him. */
-function grab(play, all) {
-  all.forEach((m, k) => { m.k = k; });
-  return {
-    ms: 260 + all.length * 80,
-    go(at) {
-      play.later(at, () => { swing(play.node.face, [{ transform: 'none' }, { transform: 'translate(10px, 14px) scale(1.3) rotate(8deg)', offset: 0.3 }, { transform: 'translate(0, -4px) scale(1.2)', offset: 0.7 }, { transform: 'none' }], { duration: 620 }); sound.swat(); });
-      all.forEach((m, k) => play.must(at + 160 + k * 80, () => arrive(play, m, false)));
-    },
-  };
-}
-
 /** Which edge of the board these are closer to: 1 for the left one, -1 for the right one. */
 const sideOf = (play, list) => (mean(list.map((m) => G.colOf(m.i))) < (play.map.w - 1) / 2 ? 1 : -1);
 /** Along a row from the closer edge, hopping: Stoplight's barriers. */
@@ -316,40 +280,6 @@ function slideIn(play, all) {
 
 // ---- something big comes down
 
-/** All nine squares of this foot, whether there was anything on them or not. */
-function patchOf(play, list) {
-  const nine = play.view.marks?.filter((m) => m.way === 'foot' && m.g === list[0].g) || [];
-  const cells = (nine.length ? nine : list).map((m) => m.i);
-  const [rs, cs] = [cells.map(G.rowOf), cells.map(G.colOf)];
-  return { r: (Math.min(...rs) + Math.max(...rs) + 1) / 2, c: (Math.min(...cs) + Math.max(...cs) + 1) / 2, cells };
-}
-function foot(play, all) {
-  const [T, GAP] = [520, 380];
-  const feet = groupsOf(all).map((list) => ({ list, ...patchOf(play, list) }));
-  return {
-    ms: T + (feet.length - 1) * GAP + 160,
-    go(start) {
-      const { fx, css: s } = play;
-      feet.forEach(({ list, r, c, cells }, n) => {
-        const at = start + n * GAP;
-        const [x, y] = play.fromBoard(14 + c * s, 14 + r * s);
-        const open = list.filter((m) => m.open);
-        COMES.giant(play, at, T, x, y, s);
-        play.must(at + T, () => {
-          list.forEach((m, k) => { m.k = k; m.quiet = true; m.silent = true; arrive(play, m, false); });
-          play.view.marks = play.view.marks?.filter((m) => m.way !== 'foot' || !cells.includes(m.i)) || null;
-          fx.ring(x, y + s * 0.3, s, s * 3.6, { width: 16, life: 0.5, color: open.length ? '#fff' : '#7dffa0' });
-          fx.stars(x, y + s, 14, { power: 1.4, size: 17, colors: ['#eef1f8', '#c9d0e0', '#fff'], spread: s * 1.2, fall: 60 });
-          play.waves.push({ x: c, y: r, t0: performance.now(), power: 0.5 });
-          play.punch(10);
-          sound.smash();
-          buzz.go([50, 30, 40]);
-          if (!open.length) { play.later(120, () => { fx.label(x, y - s * 1.4, 'Missed!', { size: 32, colors: ['#fff', '#b8ff9a'], life: 1, rise: 20, tilt: -0.08 }); sound.shield(2); }); }
-        });
-      });
-    },
-  };
-}
 /** Something big hits the board, `T` ms after it was seen, with its middle at (x, y). */
 export const COMES = {
   /** A shoe as big as nine squares. Its shadow comes first, then its sole. */
@@ -486,8 +416,9 @@ export const feet = (play, i, wide = 2) => { const [x, y] = play.spot(i); return
  */
 export function goHome(play, who, i, struck, wait = 0) {
   const { face } = play.node;
-  const { id, high, wide } = OUT[who];
-  const tall = who === 'king' ? high : wide * 1.24; // how high his own picture is, out there
+  const { id, pic, high, wide, turns } = OUT[who];
+  const tall = pic === `bosses/${id}` ? high : wide * 1.24; // how high his own picture is, out there
+  const sx = turns && play.view.faces === 'left' ? -1 : 1;
   const [x, y] = feet(play, i, wide);
   const s = play.css;
   const T = struck ? 760 : 520;
@@ -497,8 +428,8 @@ export function goHome(play, who, i, struck, wait = 0) {
     life: (wait + T) / 1000, front: true,
     draw(g, t) {
       const p = clamp((t * 1000 - wait) / T, 0, 1);
-      if (!p) { drawOut(g, who, x, y, s); return; }
-      const img = (struck && picture(`bosses/${id}dazed`)) || picture(`bosses/${id}`);
+      if (!p) { drawOut(g, who, x, y, s, { sx }); return; }
+      const img = (struck && G.FIGHTS[id].last && picture(`bosses/${id}dazed`)) || picture(`bosses/${id}`);
       const h = s * tall + (small - s * tall) * p;
       const w = img ? (h * img.naturalWidth) / img.naturalHeight : h;
       g.translate(x + (x1 - x) * p, y - (s * tall) / 2 + (y1 - y + (s * tall) / 2) * p - Math.sin(Math.PI * p) * (struck ? 110 : 60));
@@ -522,9 +453,6 @@ function showOf(play, list) {
   if (d) return parade;
   if (SHOWS[way]) return SHOWS[way];
   switch (way) {
-    case 'foot': return foot;
-    case 'grab': return grab;
-    case 'ooze': return ooze;
     case 'nap': return nap;
     case 'stretch': return stretch;
     default:
@@ -534,7 +462,7 @@ function showOf(play, list) {
   return list.length > 1 && way !== 'mirror' ? toss : lob;
 }
 /** What the arena behind the game does about it. */
-const CUES = { foot: 'champSay', burrow: 'champEat', half: 'champLove', gum: 'champLove', drip: 'champLove', swat: 'champSwat', splat: 'champPaint', nap: 'champNap', stretch: 'champStretch' };
+const CUES = { burrow: 'champEat', half: 'champLove', gum: 'champLove', drip: 'champLove', swat: 'champSwat', splat: 'champPaint', nap: 'champNap', stretch: 'champStretch' };
 
 /** Brings what was marked to the board, each boss his own way. */
 export function land(play, e) {
@@ -595,6 +523,7 @@ export function strikeOf(men) {
   const who = men.find((cell) => cell.k !== 'guard')?.k;
   if (who === 'mouse') return ['Gotcha!', 'Now it all comes back out'];
   if (who === 'loaf') return ['Purrfect!', 'If it fits, he sits'];
+  if (who === 'speedy') return ['Caught!', 'Too slow this time'];
   return strikeWords(men.length, who === 'king');
 }
 
@@ -623,7 +552,7 @@ export const ON = {
       for (const [i] of falls) board[i] = null;
       falls.forEach(([, to], k) => { board[to] = cells[k]; });
       const before = stones.map((i) => board[i]);
-      for (const i of stones) board[i] = play.stoneAt({});
+      for (const i of stones) board[i] = play.stoneAt();
       v.board = board;
       done(play, 'tumble');
       return before;
@@ -731,7 +660,7 @@ export const ON = {
       const boss = cells.map((i) => v.board[i]).find((cell) => OUT[cell?.k]);
       if (boss && !fast) goHome(play, boss.k, Math.min(...cells.filter((i) => v.board[i]?.k === boss.k)), false);
       const bed = boss?.k === 'loaf' ? { s: 'cat', w: boss.w } : {};
-      for (const i of cells) v.board[i] = { ...play.stoneAt({}), ...bed };
+      for (const i of cells) v.board[i] = { ...play.stoneAt(), ...bed };
       play.paintLine();
       if (fast) return;
       cells.forEach((i, k) => {
@@ -822,6 +751,7 @@ export const ON = {
       play.hush(); // that leaves him speechless
       play.daze();
       if (fast) return;
+      if (play.shout) play.shout.life = 0; // one sign at a time
       const [x, y] = play.center();
       const [px, py] = play.faceSpot();
       fx.boom(x, y - s * 0.6, 'Knocked out!', { ...GOLDEN, sub: 'Pops count double!', size: Math.min(50, innerWidth / 8.4), life: 1.6 });
@@ -889,7 +819,7 @@ export const ON = {
     });
   },
 
-  /** Lines that can't pop from now on. */
+  /** A ruling: lines that can't pop from now on. */
   freeze(play, e) {
     const some = e.rows.length + e.cols.length > 0;
     play.step(some ? 520 : 0, (fast) => {
@@ -900,18 +830,10 @@ export const ON = {
       play.paintLine();
       if (fast || !some || same) return;
       const [x, y] = play.center();
-      const { id } = play.actor;
-      if (id === 'judge') {
-        const rows = e.cols.length > 0;
-        fx.boom(x, y - s * 0.4, rows ? 'Only rows!' : 'Only columns!', { sub: rows ? 'Columns have to wait' : 'Rows have to wait', color: '#2f8dff', lite: '#b8dcff', size: Math.min(46, innerWidth / 8.6), life: 1.15 });
-        for (const k of [0, 130]) play.later(k, () => { sound.knock(); play.punch(4); });
-        swing(play.node.face, [{ transform: 'none' }, { transform: 'translateY(-10px) rotate(-14deg) scale(1.2)', offset: 0.3 }, { transform: 'translateY(8px) rotate(10deg) scale(1.1)', offset: 0.5 }, { transform: 'none' }], { duration: 420 });
-        return;
-      }
-      const cells = [...new Set([...e.rows.flatMap((n) => G.lineOf('row', n)), ...e.cols.flatMap((n) => G.lineOf('col', n))])];
-      for (const i of cells) if (Math.random() < 0.6) fx.stars(...play.spot(i), 1, { power: 0.6, size: 14, colors: id === 'frame' ? ['#fff6b0', '#ffc41c'] : ['#ff9aa8', '#fff'], spread: s * 0.4 });
-      if (id === 'frame') { sound.clang(); fx.label(x, y, e.rows.length + e.cols.length > 3 ? 'All framed!' : 'Framed!', { size: 34, colors: ['#fff6b0', '#ffc41c'], life: 0.95 }); } else { sound.ding(); fx.label(x, y, 'Red light!', { size: 34, colors: ['#fff', '#ff8a9e'], life: 0.95 }); arena.cue('champLights'); }
-      buzz.go(14);
+      const rows = e.cols.length > 0;
+      fx.boom(x, y - s * 0.4, rows ? 'Only rows!' : 'Only columns!', { sub: rows ? 'Columns have to wait' : 'Rows have to wait', color: '#2f8dff', lite: '#b8dcff', size: Math.min(46, innerWidth / 8.6), life: 1.15 });
+      for (const k of [0, 130]) play.later(k, () => { sound.knock(); play.punch(4); });
+      swing(play.node.face, [{ transform: 'none' }, { transform: 'translateY(-10px) rotate(-14deg) scale(1.2)', offset: 0.3 }, { transform: 'translateY(8px) rotate(10deg) scale(1.1)', offset: 0.5 }, { transform: 'none' }], { duration: 420 });
     });
   },
   thaw(play, e, next) {
@@ -967,7 +889,7 @@ export const ON = {
       v.marks = marks.filter((m) => m.way !== 'snatch');
       if (!v.marks.length && !v.moves?.length) v.marks = null;
       const put = (quick) => {
-        e.cells.forEach((i, k) => { v.board[i] = play.stoneAt({}); if (quick) return; play.start('drop', i, 360); play.rubble(i, null); if (k < 3) play.later(k * 40, () => sound.stone(k)); });
+        e.cells.forEach((i, k) => { v.board[i] = play.stoneAt(); if (quick) return; play.start('drop', i, 360); play.rubble(i, null); if (k < 3) play.later(k * 40, () => sound.stone(k)); });
       };
       if (fast || !piece) { put(true); return; }
       const [x0, y0] = play.slotCenter(e.slot);
@@ -988,7 +910,7 @@ export const ON = {
       sound.swat();
       play.later(TAKE, () => { sound.chomp(2); fx.cubes(x1, y1, 20, piece.c, 6, 0.9); });
       play.later(TAKE + HOLD, () => sound.throw());
-      const stone = square(play.stoneAt({}), s * fx.dpr);
+      const stone = square(play.stoneAt(), s * fx.dpr);
       for (const i of e.cells) {
         const [x, y] = play.spot(i);
         play.fly({ wait: TAKE + HOLD, life: T / 1000, front: true, draw(g, t, p) { shade(g, x, y, s, p * p); g.translate(x1 + (x - x1) * p, y1 + (y - y1) * (0.35 * p + 0.65 * p * p) - Math.sin(Math.PI * p) * (40 + s)); g.rotate(TAU * (1 - p)); const k = 0.5 + 0.5 * p + 0.3 * Math.sin(Math.PI * p); g.scale(k, k); g.drawImage(stone, -s / 2, -s / 2, s, s); } });

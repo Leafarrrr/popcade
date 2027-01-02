@@ -30,6 +30,7 @@ function title(play, n = G.stepOf(play.run) ? play.fight.no - 1 : 0) {
   const { name, rule } = steps[n];
   const { does } = play.node;
   play.node.name.textContent = name;
+  play.node.name.style.fontSize = '';
   play.lined = null; // a real fight writes something else there
   does.className = does.style.cssText = '';
   does.textContent = rule;
