@@ -137,10 +137,39 @@ const DOTS = [[0.24, 0.3, 0.09], [0.7, 0.22, 0.06], [0.78, 0.62, 0.1], [0.36, 0.
 function paintSquare(g, s, cell) {
   if (cell.k === 'stone') { paintStone(g, s, cell.hp, cell.s); return; }
   if (cell.k === 'beam') { paintStone(g, s, 0, 'girder'); return; } // a girder that fills a line
-  paintTile(g, s, { crown: 'gilt', p2: 'rival', his: 'his' }[cell.k] || cell.c);
+  if (cell.glass) paintGlass(g, s, cell.c); else paintTile(g, s, { crown: 'gilt', p2: 'rival', his: 'his' }[cell.k] || cell.c);
   if (cell.k === 'p2') paintCut(g, s);
   if (cell.k === 'his') paintAsk(g, s);
   if (cell.g) paintGum(g, s, cell.g);
+}
+
+/** A square of colored glass, set in lead: a diamond between four corners, and each of them catches the light in its own way. */
+function paintGlass(g, s, c) {
+  const p = paintOf(c);
+  const [a, b] = [s * 0.085, s * 0.915];
+  const [low, mx, my] = [b - s * 0.05, s / 2, (a + b - s * 0.05) / 2];
+  box(g, s * 0.022, s * 0.022, s * 0.956, s * 0.956, s * 0.2); g.fillStyle = '#10133a'; g.fill();
+  box(g, s * 0.022, s * 0.022, s * 0.956, s * 0.9, s * 0.2); g.fillStyle = '#39407c'; g.fill();
+  g.save();
+  box(g, a, a, b - a, low - a, s * 0.14); g.clip();
+  const pane = (spots, from, to) => { g.fillStyle = fade(g, a, low, from, to); poly(g, spots); g.fill(); };
+  pane([[a, a], [b, a], [b, low], [a, low]], p.lite, p.base);
+  pane([[a, a], [mx, a], [a, my]], '#ffffff', p.hi);
+  pane([[mx, a], [b, a], [b, my]], p.lite, p.base);
+  pane([[a, my], [mx, low], [a, low]], p.base, p.dark);
+  pane([[b, my], [b, low], [mx, low]], p.dark, p.dark);
+  const inner = g.createRadialGradient(mx - s * 0.1, my - s * 0.14, s * 0.02, mx, my, s * 0.44);
+  inner.addColorStop(0, p.hi); inner.addColorStop(0.45, p.lite); inner.addColorStop(1, p.base);
+  g.fillStyle = inner; poly(g, [[mx, a], [b, my], [mx, low], [a, my]]); g.fill();
+  // A band of light goes right through all of it.
+  g.globalAlpha = 0.34; g.fillStyle = '#fff'; poly(g, [[a, low - s * 0.2], [low - s * 0.2, a], [low - s * 0.06, a], [a, low - s * 0.06]]); g.fill();
+  g.globalAlpha = 1;
+  if (symbols && PAINT[c]) symbol(g, c, mx, my, 0.24 * s, p.deep);
+  g.strokeStyle = '#262c62'; g.lineWidth = s * 0.06; g.lineJoin = 'miter'; poly(g, [[mx, a], [b, my], [mx, low], [a, my]]); g.stroke();
+  g.restore();
+  g.strokeStyle = '#fff'; g.lineCap = 'round'; g.lineWidth = s * 0.05; g.globalAlpha = 0.95;
+  g.beginPath(); g.moveTo(mx - s * 0.17, my - s * 0.03); g.lineTo(mx - s * 0.03, my - s * 0.17); g.stroke();
+  g.globalAlpha = 1;
 }
 
 /** The question mark on all that is his, in big pixels. */
@@ -434,7 +463,7 @@ const cache = new Map();
 /** A ready-drawn square, `s` device pixels wide. */
 export function square(cell, s) {
   const size = Math.max(4, Math.round(s));
-  const key = `${cell.c}|${cell.k || ''}|${cell.hp || ''}|${cell.s || ''}|${cell.g || ''}|${size}|${symbols ? 1 : 0}`;
+  const key = `${cell.c}|${cell.k || ''}|${cell.hp || ''}|${cell.s || ''}|${cell.g || ''}|${cell.glass || ''}|${size}|${symbols ? 1 : 0}`;
   let canvas = cache.get(key);
   if (!canvas) {
     canvas = document.createElement('canvas');
@@ -481,7 +510,7 @@ export function hammer(s) {
 
 /** Draw a block with its top-left corner at (x, y), `cell` pixels per square. */
 export function drawBlock(g, piece, x, y, cell, sharp = 1) {
-  const sprite = square({ c: piece.c }, cell * sharp);
+  const sprite = square({ c: piece.c, glass: piece.glass }, cell * sharp);
   for (const [r, c] of SHAPES[piece.s].cells) g.drawImage(sprite, x + c * cell, y + r * cell, cell, cell);
 }
 

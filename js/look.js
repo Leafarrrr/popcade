@@ -2,7 +2,7 @@
 // the shelf with the slots beside it.
 import { BUILDS, CROWNS, N, RARITY, buildsOf, erupts, halfOf, here, homesOf, lampsOf, matching, scoops, shelfOf, steps } from './crowns.js';
 import { BOOSTER, CHAOS_IDS, slotsOf } from './goods.js';
-import { phaseOf } from './rules.js';
+import { alleysOf, canPluck, chainsOf, magic, phaseOf, pocketRoom, trapsOf } from './rules.js';
 import { SET, SETS, gradeOf, manyOf, setsOf } from './sets.js';
 import { starPath } from './stickers.js';
 
@@ -157,6 +157,12 @@ export function signOf(run, me) {
     case 'whiteglove': return { text: '', ready: f.no % N.hand === N.hand - 1 };
     case 'marbles': return { text: '', ready: !f.rolled && !!f.kept?.some((p) => p.pocket) };
     case 'slingshot': return { text: '', ready: !f.shot && !!f.kept?.some((p) => p.pocket) };
+    case 'bowling': return { text: '', ready: alleysOf(run).length > 0 };
+    case 'mousetrap': return { text: '', ready: trapsOf(run).length > 0 };
+    case 'boomerang': return { text: '', ready: pocketRoom(run) > 0 };
+    case 'bracelet': { const most = Math.max(0, ...chainsOf(f.board).map((own) => own.length)); return { text: Math.max(0, N.chain - most) || '', ready: most >= N.chain - 2 }; }
+    case 'magichat': return { text: '', ready: magic(run) };
+    case 'tweezers': return { text: '', ready: canPluck(run) };
     case 'playertwo': return { text: `×${N.two}`, ready: true };
     default: return { text: '' };
   }

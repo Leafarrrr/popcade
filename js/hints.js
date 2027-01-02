@@ -36,6 +36,14 @@ function* duos({ run, fight: f }) {
   if (pocket && G.has(run, 'slingshot') && !f.shot) yield ['duo-slingshot', 'Your pocket is loaded! Drag its block <b>onto anything</b> to smash it.'];
   if (pocket && G.has(run, 'marbles') && !f.rolled) yield ['duo-marbles', 'Drop the block from your pocket next to <b>squares of its color</b>: all of them pop!'];
   if (G.has(run, 'jellymold')) yield ['duo-jelly', `Blocks can lie on ${G.N.jelly} squares of <b>their own color</b> now. Try it!`];
+  if (G.alleysOf(run).length) yield ['duo-bowling', 'See the ball? Put a block at <b>that end of its row</b>, and the whole row pops!'];
+  if (G.hueOf(run) != null && G.has(run, 'stainedglass')) yield ['duo-glass', 'Your color is <b>glass</b>! When it pops, it blows up all that touches it.'];
+  if (G.has(run, 'checkerboard')) yield ['duo-checker', `Fill a <b>3×3 square</b>: it pops too, and counts as ${G.N.nine} lines!`];
+  if (G.has(run, 'disco')) yield ['duo-disco', `A line with <b>${G.N.disco} squares of one color</b> pops, even with gaps in it!`];
+  if (G.has(run, 'boomerang') && G.pocketRoom(run)) yield ['duo-boomerang', `Pop <b>${G.N.back} lines</b> with one block, and it comes back to your pocket!`];
+  if (G.has(run, 'bracelet')) yield ['duo-bracelet', `Let <b>${G.N.chain} squares of one color</b> touch: they pop like a line!`];
+  if (G.magic(run)) yield ['duo-hat', 'Your Swap button is <b>magic</b> now! Each swap only takes 1 pop off your combo.'];
+  if (G.canPluck(run) && f.board.some((cell) => cell && !cell.k)) yield ['duo-tweezers', 'Once a tray, <b>drag a square</b> off the board into any gap. Try it!'];
 }
 /** What happens to the whole board. */
 const MOVE = {
@@ -77,6 +85,7 @@ function* pressing(play) {
     const ways = new Set(v.marks.map((m) => m.way));
     if (ways.has('guard') || ways.has('flank')) yield ['guards', 'Block their way in, or trap a guard in a full line: <b>strike</b>!'];
     const kinds = new Set(v.marks.filter((m) => !D.HINTS[m.way] && !m.d).map((m) => G.PARTS[m.way]));
+    if (G.trapsOf(play.run).length) yield ['duo-trap', 'That one comes down in a small gap. <b>Leave it open</b>: the trap snaps, and its row and column pop!'];
     if (kinds.has('cover')) yield ['mark', 'It lands there after this tray. Put a block in its place first!'];
     if (kinds.has('pop') && !ways.has('half')) yield ['mark-pop', `${heIs} after your shaking squares. Pop them before this tray is empty!`];
     if (kinds.has('clear')) yield ['mark-foot', `${he} come${he === 'They' ? '' : 's'} down on that shadow. Keep it empty, and nothing breaks!`];
@@ -102,7 +111,7 @@ function* pressing(play) {
   if (f.board.some((cell) => cell?.g)) yield ['gum', `A square with ${play.gum === 'kiss' ? 'a kiss' : 'gum'} needs two pops: the first one cleans it.`];
   if (f.board.some(isStone)) yield ['stone', 'A stone stops its lines. Pop a line right beside it to break it!'];
   // A block fits nowhere, but others do: that is what swaps are for.
-  if (v.swaps > 0 && !v.binned && f.tray.some((p, k) => p && !p.held && !G.slotGoes(play.run, k))) yield ['swap', 'A faded block fits nowhere. Tap <b>Swap</b>, then the block!'];
+  if (G.canSwap(play.run) && f.tray.some((p, k) => p && !p.held && !G.slotGoes(play.run, k))) yield ['swap', 'A faded block fits nowhere. Tap <b>Swap</b>, then the block!'];
 }
 /** What is good to know: one thing to a tray, and only while nothing is coming down. */
 function* restful(play) {
@@ -135,10 +144,10 @@ export function coach(play) {
   if (L.on(play)) { L.coach(play); return; }
   const { run, fight: f, app: { known } } = play;
   if (f.phase === 'play' && G.stuck(run)) {
-    const [swaps, boosters, pocket] = [f.swaps > 0 && !f.binned && f.board.some((cell) => !cell), G.helpers(run).length > 0, G.pocketHelps(run)];
+    const [swaps, boosters, pocket, pluck] = [G.canSwap(run) && f.board.some((cell) => !cell), G.helpers(run).length > 0, G.pocketHelps(run), G.pluckHelps(run)];
     play.node.bin.classList.toggle('need', swaps);
     const keep = `Nothing fits! Drag ${f.need > 1 ? 'blocks into your <b>pockets</b>' : 'a block into your <b>pocket</b>'}`;
-    play.hint(pocket ? `${keep}${swaps ? ', or tap <b>Swap</b>' : ''}.` : swaps ? `Nothing fits! Tap <b>Swap</b>, then a block${boosters ? ', or use a booster' : ''}.` : 'Nothing fits! Use a <b>booster</b> <button class="link" data-do="giveup">or lose a heart</button>');
+    play.hint(pocket ? `${keep}${swaps ? ', or tap <b>Swap</b>' : ''}.` : pluck ? `Nothing fits! Drag <b>a square</b> off the board into a gap${swaps ? ', or tap <b>Swap</b>' : ''}.` : swaps ? `Nothing fits! Tap <b>Swap</b>, then a block${boosters ? ', or use a booster' : ''}.` : 'Nothing fits! Use a <b>booster</b> <button class="link" data-do="giveup">or lose a heart</button>');
     return;
   }
   const next = (list) => { for (const it of list) if (!known[it[0]]) return it; return null; };

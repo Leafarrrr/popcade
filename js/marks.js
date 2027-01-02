@@ -13,6 +13,7 @@ import { drawPrint } from './demo.js';
 import { clamp, out } from './fx.js';
 import { UNIT, paintPose } from './hand.js';
 import { pixelText, textWidth } from './letters.js';
+import { trapped } from './pairs.js';
 
 const TAU = Math.PI * 2;
 const NIGHT = '#04061f';   // a shadow on the board
@@ -127,6 +128,7 @@ export function drawMarks(play, g, now, ghost) {
   if (!v.marks || play.distracted) return; // he has seen something better: nothing of this will come
   const held = new Set([...(ghost?.cells || []), ...(ghost?.twin || [])]);
   const full = (i) => !!v.board[i] || held.has(i);
+  const traps = trapped(play, ghost); // what hangs over one of these falls right into it
   const whole = new Map(); // a foot, a nap and a whole block are one thing each
   const men = [];
   for (const m of v.marks) {
@@ -139,6 +141,12 @@ export function drawMarks(play, g, now, ghost) {
     if (full(m.i)) { rim(g, x, y, s, s, s, true, 0.8 * alpha); continue; }
     if (m.d) { if (!play.landing) men.push(m); continue; } // now they hop in
     const up = above(play, now, m.i, p);
+    if (traps.has(m.i)) {
+      rim(g, x, y, s, s, s, true, 0.8 * alpha);
+      const w = s * (0.62 + 0.2 * up);
+      g.globalAlpha = 0.72 * alpha; g.drawImage(artOf(play, m, s), x + (s - w) / 2, y - s * (0.28 + 0.6 * up), w, w);
+      continue;
+    }
     hang(g, artOf(play, m, s), x, y, s, up, alpha * seen(play));
     if (m.way === 'take') { g.globalAlpha = alpha; drawCrown(g, m.id, x + s / 2, y + s * (0.5 - up), s * (0.78 + 0.26 * up)); } // which one he is after
   }

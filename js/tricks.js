@@ -10,6 +10,7 @@ import { INK, paintOf, paintProp, picture, prop, square } from './art.js';
 import * as D from './demo.js';
 import { calm, clamp, out, rnd, tempo } from './fx.js';
 import { OUT, artOf, drawGuard, drawOut, pusher } from './marks.js';
+import { caught } from './pairs.js';
 import { SHAPES } from './shapes.js';
 import { buzz, sound } from './sound.js';
 import { bump, fmt, middle, move, plural } from './ui.js';
@@ -44,6 +45,7 @@ export function arrive(play, m, fast) {
   if (!v.marks?.length) v.marks = null;
   const pops = G.PARTS[m.way] === 'pop';
   const was = v.board[m.i];
+  if (caught(play, m, fast)) { play.paintLine(); return; } // a Mousetrap is under it
   if (m.open) {
     if (m.way === 'gum') { if (was) v.board[m.i] = { ...was, g: 1 }; }
     else if (m.way === 'swat') v.board[m.i] = null;
